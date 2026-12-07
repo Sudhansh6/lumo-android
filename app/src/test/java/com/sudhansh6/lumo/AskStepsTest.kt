@@ -25,6 +25,12 @@ class AskStepsTest {
         assertEquals("Flights · “SFO · LAS · 2026-12-20” · nothing found", AskSteps.label(flights, null))
     }
 
+    /** R35: a read with its own live card (flights) is shown, not "nothing found". */
+    @Test fun aReadWithItsOwnCardIsShown() {
+        val request = buildJsonObject { put("id", "flights"); put("args", buildJsonObject { put("from", "SFO"); put("to", "LAS"); put("date", "2026-12-20") }) }
+        assertEquals("Flights · “SFO · LAS · 2026-12-20” · shown", AskSteps.label(request, AskTurn(0, AskRole.LUMO, "", ui = "root = Stack([])")))
+    }
+
     @Test fun aStepWithNothingFoundHasNothingToOpen() {
         val step = AskSteps.step(request, null)
         assertEquals("Search · “grand canyon” · nothing found", step.label)

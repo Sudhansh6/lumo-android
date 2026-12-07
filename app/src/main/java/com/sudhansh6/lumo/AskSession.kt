@@ -770,7 +770,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                         val step = AskSteps.step(request, result)
                         val replay = proposal.replay
                         // Agent loop: the read goes back to the model, which answers from it (at most MAX_TOOL_ROUNDS reads).
-                        if (replay != null && followUp.size / 2 < AskSteps.MAX_TOOL_ROUNDS) {
+                        // A read that brings its own live card (flights) is the answer: the model never saw its rows, so it
+                        // could only contradict them. Other reads go back to the model.
+                        if (replay != null && result?.ui.isNullOrBlank() && followUp.size / 2 < AskSteps.MAX_TOOL_ROUNDS) {
                             val output = withContext(Dispatchers.IO) { AskSteps.output(app, proposal.callId, result) }
                             replace(pending.id) { it.copy(steps = it.steps + step, text = "", card = null, state = AskTurnState.STREAMING) }
                             answerCloud(history, pending, turnFocus, mode, directFieldAction, phoneBlock, followUp +
