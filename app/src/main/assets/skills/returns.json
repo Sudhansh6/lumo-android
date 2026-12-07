@@ -1,0 +1,70 @@
+{
+  "id": "returns",
+  "label": "Returns to do",
+  "match": [
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification",
+      "not": [
+        {
+          "facts": [
+            "ongoing"
+          ]
+        }
+      ]
+    }
+  ],
+  "ask": {
+    "kind": {
+      "type": "choice",
+      "instructions": "What is this personal item? Use other for promotions, newsletters, generic app status, cancelled bookings and unrelated text.",
+      "criteria": {
+        "flight": "A confirmed personal flight",
+        "trip": "A dated personal trip",
+        "stay": "A booked stay",
+        "car": "A rental car booking",
+        "reservation": "A confirmed reservation or ticket",
+        "restaurant": "A restaurant reservation",
+        "food": "An active food order",
+        "shipment": "An order, shipment, delivery, return or refund update",
+        "bill": "A bill requiring review",
+        "missed_call": "A missed personal call",
+        "other": "None of these"
+      }
+    },
+    "stage": {
+      "type": "choice",
+      "instructions": "Where is this order or return now? Use today only when the message says it arrives, is out for delivery or was delivered today; use return when the user still has to drop off or ship an item back.",
+      "criteria": {
+        "today": "Arriving, out for delivery or delivered today",
+        "return": "A return the user still has to drop off or ship back",
+        "update": "Ordered, shipped, in transit, cancelled, refunded or otherwise informational"
+      }
+    }
+  },
+  "when": {
+    "answers": {
+      "kind": {
+        "eq": "shipment",
+        "confidence": 0.8
+      },
+      "stage": {
+        "eq": "return",
+        "confidence": 0.8
+      }
+    }
+  },
+  "show": {
+    "section": "todo",
+    "priority": 75,
+    "max_age": 1209600,
+    "actions": [
+      {
+        "tool": "open",
+        "label": "Open return"
+      }
+    ]
+  }
+}

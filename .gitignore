@@ -1,0 +1,16 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+/build/
+/app/build/
+.kotlin/
+.DS_Store
+# Real-device screenshots can show personal messages; keep them local.
+docs/**/*.png
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.mp4
+# Internal agent hand-off notes.
+docs/handoff/
+docs/tasks/

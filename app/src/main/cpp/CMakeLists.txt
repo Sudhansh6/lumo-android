@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.22)
+project(lumo_speech LANGUAGES C CXX)
+
+if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+    message(FATAL_ERROR "Lumo speech is built for Android arm64-v8a only")
+endif()
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+
+# Local archive of the unmodified upstream CPU library sources, pinned in docs/SECURITY_AUDIT.md.
+set(upstream "${CMAKE_CURRENT_BINARY_DIR}/upstream")
+set(whisper_archive "${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp-v1.9.5.tar.gz")
+file(SHA256 "${whisper_archive}" whisper_sha)
+if(NOT whisper_sha STREQUAL "a9173a2255e36ed467d9472f7d9688d2d50faba93f6097ec33ef64ae8652fbb5")
+    message(FATAL_ERROR "whisper.cpp archive checksum mismatch")
+endif()
+file(ARCHIVE_EXTRACT INPUT "${whisper_archive}" DESTINATION "${upstream}")
+add_subdirectory("${upstream}" whisper EXCLUDE_FROM_ALL)
+
+add_library(lumo_speech SHARED speech_jni.cpp)
+target_compile_features(lumo_speech PRIVATE cxx_std_17)
+target_link_libraries(lumo_speech PRIVATE whisper)
+target_link_options(lumo_speech PRIVATE "-Wl,--exclude-libs,ALL")

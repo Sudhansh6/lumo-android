@@ -1,0 +1,3 @@
+<resources>
+    <string name="shell_accessibility_description">Swipe down on the fingerprint sensor to open notifications while using Lumo. If Samsung handles the gesture, tap Notifications or pull down from the left side of the Lumo status row instead. This service reports the foreground app and window class, not screen content.</string>
+</resources>

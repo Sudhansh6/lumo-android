@@ -1,0 +1,22 @@
+{
+  "id": "codes",
+  "label": "Security codes stay in their source",
+  "match": [
+    {
+      "facts": [
+        "code"
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 90,
+    "max_age": 600,
+    "title": "Security code received",
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+- `in_progress_list.jpg` ← https://images.ctfassets.net/8su2tbn87fck/1PTDtmbLz5UniYBk2Z1UdZ/b174d5042bc118389bd6c568f513edb6/4079-16871.png (in https://chatgpt.com/features/dots/)
+- `mobile_chat_update.jpg` ← https://images.ctfassets.net/8su2tbn87fck/5X0ipZ7JVX2t9vUauLapER/ba8aec858c22945b4566119340dc018b/4079-17172.png (in https://chatgpt.com/features/dots/)
+- `mobile_chat_approval.jpg` ← https://images.ctfassets.net/8su2tbn87fck/37wPsSXArypekovvVNZClR/a682ecbe197b8ca8d827e304d53b196f/4079-19585.png (in https://chatgpt.com/features/dots/)
+- `slack_agent_message.jpg` ← https://images.ctfassets.net/8su2tbn87fck/1zdZIlSJEK4EoaS156Z3ej/d56253bec7059c47f518d9bb29216d0c/4079-17521.png (in https://chatgpt.com/features/dots/)
+- `desktop_activity.jpg` ← https://images.ctfassets.net/8su2tbn87fck/4evpwC7Yb4tWfERrhRTQTE/6df96fb695476fe7fe9273fab6ed1fa2/4079-19586.png (in https://chatgpt.com/features/dots/)
+- `connections.jpg` ← https://images.ctfassets.net/8su2tbn87fck/5K07997pyLuvpW1RE8MEZp/94c7f0d99cc239cb2bc765fa501b65a8/4079-16765.png (in https://chatgpt.com/features/dots/)
+- `characters_poster.jpg` ← https://images.ctfassets.net/8su2tbn87fck/37YWOTK3AfU1iLm0TFg1CG/3375c0ed4ac3186994bff05e6c2d453a/Orbit_LP_Page_16x9_SEO_v2.png (in https://chatgpt.com/features/dots/)

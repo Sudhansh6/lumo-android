@@ -1,0 +1,44 @@
+{
+  "id": "updates",
+  "label": "Updates",
+  "match": [
+    {
+      "source": "notification",
+      "not": [
+        {
+          "facts": [
+            "person"
+          ]
+        },
+        {
+          "facts": [
+            "ongoing"
+          ]
+        }
+      ]
+    }
+  ],
+  "show": {
+    "section": "updates",
+    "priority": 40,
+    "max_age": 86400,
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  },
+  "ask": {
+    "matters": {
+      "type": "noul",
+      "instructions": "Is this a meaningful personal update such as a bill, delivery or transaction, not a promotion or a routine system status?"
+    }
+  },
+  "when": {
+    "answers": {
+      "matters": {
+        "gte": 0.8
+      }
+    }
+  }
+}

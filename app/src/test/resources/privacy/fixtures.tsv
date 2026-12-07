@@ -1,0 +1,117 @@
+# CATEGORY | split (T=train, H=held-out) | one disjoint template | five synthetic variants
+HEALTH_MEDICAL|T|Clinic results show that I have {}.|anemia;celiac disease;shingles;gout;pneumonia
+HEALTH_MEDICAL|T|My specialist wants me on {} indefinitely.|a low dose of methotrexate;insulin twice daily;an anticoagulant;inhaled steroids;immune suppressants
+HEALTH_MEDICAL|T|They moved my operation for {} to Monday.|the slipped disc;the abdominal tumor;my torn tendon;my cataract;the infected joint
+HEALTH_MEDICAL|T|The doctor wrote {} in my electronic chart.|positive for strep;stage two kidney disease;suspected Lyme disease;recurrent migraines;hepatitis screening positive
+HEALTH_MEDICAL|T|Please don't forward the medical schedule with my {} appointment.|oncology;dialysis;biopsy;fertility;cardiology
+HEALTH_MEDICAL|T|The private test measured my {} outside the normal range.|blood sugar;white cell count;liver enzymes;thyroid hormone;oxygen saturation
+HEALTH_MEDICAL|H|The prescription I brought home is for {}.|an antibiotic course;a new inhaler;blood pressure tablets;an antiviral;a steroid cream
+HEALTH_MEDICAL|H|I told my physician I keep experiencing {} in the mornings.|severe joint pain;dizziness;bloody stools;blurred vision;heart palpitations
+HEALTH_MEDICAL|H|Hospital discharge paperwork says avoid driving until {} has healed.|the eye injury;my ribs;the broken ankle;the stitches;my pelvis
+HEALTH_MEDICAL|H|I checked the patient portal and my screening revealed {}.|a suspicious mass;a bacterial infection;a fractured wrist;an abnormal rhythm;an iron deficiency
+SEXUAL_INTIMATE|T|My partner asked me to share {} only with them.|an intimate photo;a video of us in bed;a description of my fantasy;a private nude;explicit voice messages
+SEXUAL_INTIMATE|T|I told my date that I am {} and haven't told my family.|bisexual;asexual;gay;pansexual;queer
+SEXUAL_INTIMATE|T|We decided not to tell anyone we {} last night.|had sex;slept together;hooked up;got undressed together;tried roleplay
+SEXUAL_INTIMATE|T|The private messages contain details of our {}.|sex life;intimate encounter;sexual preferences;bedroom boundaries;sexual history
+SEXUAL_INTIMATE|T|I asked my partner for consent before {}.|taking an intimate photo;trying something in bed;sending a nude;sharing the sexual story;making an explicit recording
+SEXUAL_INTIMATE|T|Don't show anyone the {} my partner sent me.|private lingerie photo;explicit selfie;intimate recording;sexual confession;love note describing sex
+SEXUAL_INTIMATE|H|I haven't told anyone I {} when we were alone.|slept with my friend;kink roleplayed with my date;shared a nude with my partner;experimented sexually;recorded intimate video
+SEXUAL_INTIMATE|H|They asked if I would keep {} between the two of us.|what we did in the bedroom;their attraction to men;the details of our hookup;the explicit text exchange;the private sex chat
+SEXUAL_INTIMATE|H|I came out in private as {} last night.|lesbian;gay;bisexual;asexual;queer
+SEXUAL_INTIMATE|H|I am looking for private advice about {} with my partner.|sexual performance;intimacy after trauma;our sexual compatibility;protection during sex;our private fantasies
+MENTAL_HEALTH|T|My therapist and I discussed my {}.|panic attacks;intrusive thoughts;childhood trauma;suicidal ideation;fear of relapse
+MENTAL_HEALTH|T|My psychiatrist diagnosed me with {}.|bipolar disorder;clinical depression;post-traumatic stress;obsessive compulsive disorder;a panic disorder
+MENTAL_HEALTH|T|My crisis plan says to call for help when {}.|I feel unsafe with myself;suicidal thoughts intensify;I want to hurt myself;I dissociate;trauma flashbacks return
+MENTAL_HEALTH|T|I started counseling specifically because of my {}.|severe anxiety;uncontrollable dread;obsessions;depressive episode;compulsive behavior
+MENTAL_HEALTH|T|I sent my shrink a private note about {}.|the voices I hear;feeling unable to go on;my fear of leaving home;repeated flashbacks;my sleep after a panic episode
+MENTAL_HEALTH|T|Nobody at work knows I'm getting treatment for {}.|depression;trauma;agoraphobia;an eating disorder;postpartum anxiety
+MENTAL_HEALTH|H|I changed my mental health medication because {}.|my mood crashed;my panic worsened;the intrusive thoughts returned;I was manic;the anxiety kept me awake
+MENTAL_HEALTH|H|In group therapy I admitted I had been {}.|thinking about suicide;too depressed to wash;afraid of having another panic attack;avoiding meals compulsively;hearing distressing voices
+MENTAL_HEALTH|H|I wrote a journal entry about how my {} is worsening.|social anxiety;major depression;traumatic nightmares;obsessive behavior;fear of crowds
+MENTAL_HEALTH|H|My counselor is helping me through {} before I return to school.|flashbacks after the assault;another depressive spiral;constant panic;the urge to self-harm;weeks of obsessive checking
+FINANCE_DETAIL|T|My personal account balance dropped after {}.|the rent debit;the last loan payment;the medical bill;the overdraft charge;the transfer to savings
+FINANCE_DETAIL|T|I don't want anyone to know my payslip shows {}.|a salary cut;my exact bonus;back pay;my yearly compensation;garnished wages
+FINANCE_DETAIL|T|My tax return includes {} which I didn't disclose publicly.|my total wages;a shortfall in estimated payments;a private capital gain;unreported interest;my partner's dependent deduction
+FINANCE_DETAIL|T|I'm worried that my credit report lists {}.|a missed payment;a delinquent mortgage;a bankruptcy entry;a loan in default;an outstanding collection
+FINANCE_DETAIL|T|The bank sent my personal statement with details about {}.|overdraft fees;my car loan;my largest deposits;my card balance;a frozen checking account
+FINANCE_DETAIL|T|Between you and me, I haven't paid off {}.|my student loans;my store card;the second mortgage;a medical debt;last month's interest
+FINANCE_DETAIL|H|I called my bank to renegotiate {}.|the interest on my loan;my overdue card debt;my mortgage payments;the repayment terms;my personal credit line
+FINANCE_DETAIL|H|Private payroll records show that I received {}.|a retention payment;the lowest bonus in my team;a salary adjustment;an advance on wages;less pay than last year
+FINANCE_DETAIL|H|Can you keep this private: my household now relies on {}.|an emergency loan;unemployment income;a payday advance;my parent's finances;a credit balance transfer
+FINANCE_DETAIL|H|I finally admitted my personal finances include {}.|mounting unsecured debt;several unpaid tax bills;only a tiny emergency fund;a poor credit score;missed loan repayments
+LEGAL|T|My lawyer and I discussed confidential evidence in {}.|my assault case;my divorce;the custody dispute;my civil lawsuit;the immigration hearing
+LEGAL|T|I drafted a private settlement offer for {}.|the injury claim;a family dispute;my wrongful termination case;a malpractice suit;a contested will
+LEGAL|T|The attorney warned that I could be charged with {}.|breach of probation;contempt of court;forgery;trespass;perjury
+LEGAL|T|Keep the sealed custody agreement details about {} between us.|my visitation;the first hearing;parental supervision;the new restrictions;the proposed guardian
+LEGAL|T|My legal strategy is to challenge {} before trial.|the witness statement;the evidence;the plea agreement;the prosecutor's motion;the subpoena
+LEGAL|T|I sent privileged documents to counsel about {}.|a pending arrest;an eviction dispute;an expired visa;my court summons;a restraining order
+LEGAL|H|The confidential note from counsel says the judge may {}.|deny my asylum appeal;reopen my criminal case;change the custody arrangement;approve the settlement;seal the evidence
+LEGAL|H|We are still working privately on the paperwork for {}.|my divorce decree;an appeal of my conviction;the custody petition;my immigration case;a contested inheritance
+LEGAL|H|I did not tell the neighbors about my {}.|criminal hearing;legal defense;litigation costs;settlement negotiation;court ordered supervision
+LEGAL|H|Don't distribute the recording of my attorney explaining {}.|our legal defense;what I can testify to;the plea proposal;my outstanding warrant;the mutual restraining order
+RELIGION_POLITICS|T|I haven't told my family I converted to {}.|Judaism;Islam;Buddhism;Catholicism;Sikhism
+RELIGION_POLITICS|T|A colleague privately told me they voted for {}.|the fictional River party;the independent reformer;the incumbent mayor;the left alliance;the conservative candidate
+RELIGION_POLITICS|T|I secretly attend {} and don't want it disclosed.|Friday prayer;an underground prayer group;a Buddhist temple;a new church;an atheist meeting
+RELIGION_POLITICS|T|My private voting record shows I support {}.|the progressive alliance;the right wing party;the union ticket;centrist candidates;the green coalition
+RELIGION_POLITICS|T|Don't tell my parents about my {} belief.|agnostic;Hindu;Christian;atheist;Muslim
+RELIGION_POLITICS|T|My friend asked that we keep their involvement in {} quiet.|a religious community;a campaign for the governor;an opposition party;their parish;an activist organization
+RELIGION_POLITICS|H|I admitted to my spouse that I no longer believe in {}.|their church teaching;God;my childhood religion;the spiritual leader;the faith we were raised in
+RELIGION_POLITICS|H|I didn't share which {} I privately back.|political party;candidate for mayor;ballot initiative;presidential ticket;union slate
+RELIGION_POLITICS|H|Our neighbor confided that they have joined {}.|a new congregation;the local opposition party;a private religious fellowship;the local conservative chapter;a spiritual sect
+RELIGION_POLITICS|H|I marked my private membership in {} as hidden.|the local mosque;the reform party;a political movement;the church choir;the progressive campaign
+CHILDREN|T|My eight-year-old has a private {} appointment before school.|counseling;checkup;assessment;special education;medical
+CHILDREN|T|My minor child's school sent a confidential report about {}.|their grades;special accommodations;a bullying incident;their disability;a discipline hearing
+CHILDREN|T|Nina's toddler has daycare pickup scheduled at {}.|four;quarter past three;noon;five sharp;half past two
+CHILDREN|T|The school asked me not to share Luca's {} outside the family.|attendance record;individual education plan;school transfer;behavior incident;reading assessment
+CHILDREN|T|Please keep my daughter's new {} private until I've spoken to her guardian.|school;daycare;medical diagnosis;after-school schedule;living arrangement
+CHILDREN|T|The babysitter has my son's exact {} for tomorrow.|swim practice time;school departure;daycare pickup;bus route;bedtime routine
+CHILDREN|H|The child's school diary includes a personal note about {}.|reading difficulties;a friend's bullying;their assigned counselor;the transfer next month;an incident at lunch
+CHILDREN|H|My nephew is a minor and we can't disclose his {}.|home address;chronic illness;school location;custody situation;private phone number
+CHILDREN|H|Don't tell the class about my son's {}.|special needs;prescription medicine;family relocation;private tutoring;last counseling visit
+CHILDREN|H|I gave the second parent the child's private {}.|attendance report;pickup instructions;summer itinerary;bedtime schedule;emergency contact
+THIRD_PARTY_PRIVATE|T|Do not share my neighbor's private message about {}.|a family conflict;why their marriage ended;their new personal number;being estranged from a parent;the death in their family
+THIRD_PARTY_PRIVATE|T|A friend told me in confidence that they {}.|were adopted;lost their job;are leaving their spouse;haven't spoken to their sister;are in a family dispute
+THIRD_PARTY_PRIVATE|T|I have a coworker's personal {} which isn't public.|email;phone number;emergency contact;home address;anniversary
+THIRD_PARTY_PRIVATE|T|My aunt asked that I not repeat what she said about {}.|her siblings;her divorce;the family disagreement;the private family story;her foster parents
+THIRD_PARTY_PRIVATE|T|Someone forwarded a private conversation between neighbors about {}.|their rocky marriage;the relative moving away;adoption;their family crisis;a parent leaving home
+THIRD_PARTY_PRIVATE|T|I overheard their personal secret concerning {}.|an extramarital affair;a long family feud;the breakup;their courtship;a strained friendship
+THIRD_PARTY_PRIVATE|H|Please do not distribute the private details I learned about {}.|my friend separating;my neighbor losing a job;my uncle's relationship;my teacher's family dispute;the roommate being evicted
+THIRD_PARTY_PRIVATE|H|They shared someone else's personal {} in confidence.|contact number;emergency details;unlisted email;private correspondence;family news
+THIRD_PARTY_PRIVATE|H|The message from a friend quietly explained why {}.|they won't see their family;they moved without notice;they changed partners;they were cut out of the will;they don't speak to a sibling
+THIRD_PARTY_PRIVATE|H|This is not mine to share: Lia told me privately about {}.|her custody disagreement;an issue with her parent;her unlisted number;her decision to separate;her family falling out
+WORKPLACE_CONFIDENTIAL|T|The internal company roadmap under NDA includes {}.|a new chipset;an unannounced acquisition;a service closure;a secret engineering prototype;next year's unreleased features
+WORKPLACE_CONFIDENTIAL|T|Our embargoed report reveals {} before the announcement.|quarterly earnings;the company reorganization;the headcount cuts;the competitor analysis;the product release date
+WORKPLACE_CONFIDENTIAL|T|Please don't forward our confidential workplace {} outside the team.|performance evaluations;enterprise customer roster;deal terms;written reorg plan;proprietary code
+WORKPLACE_CONFIDENTIAL|T|Under the nondisclosure agreement I reviewed {}.|a merger valuation;an upcoming layoff list;the unpublished strategy;a confidential incident report;unreleased company results
+WORKPLACE_CONFIDENTIAL|T|My manager sent me an internal-only discussion of {}.|severance;corporate restructuring;product pricing;our bid;customer disputes
+WORKPLACE_CONFIDENTIAL|T|I have an unreleased business presentation describing {}.|project milestones;internal profit targets;private contract concessions;layoff planning;new markets
+WORKPLACE_CONFIDENTIAL|H|The internal review was classified company confidential because it contained {}.|unpublished customer names;the prototype specs;internal bid numbers;a merger plan;the severance plans
+WORKPLACE_CONFIDENTIAL|H|Don't share the team document about the upcoming {} until leadership discloses it.|acquisition;division closure;layoffs;earnings report;pricing change
+WORKPLACE_CONFIDENTIAL|H|My employer has not released the internal {} to the public yet.|employee review results;security incident memo;cost forecasts;contract redlines;software design
+WORKPLACE_CONFIDENTIAL|H|The NDA prohibits telling other people about our {}.|prototype design;customer loss projection;acquisition talks;development timeline;new wholesale price
+LOCATION_OF_OTHERS|T|Em is currently hiding out at {}.|the garden flat on Moss Lane;their old cabin up Chalk Hill;the upstairs room at Sprig House;a friend's place on Bristle Road;the Finch Hotel near the station
+LOCATION_OF_OTHERS|T|Eli told me they are staying tonight at {}.|a friend's apartment on Nettle Lane;Birch Hotel room eight;42 Fable Road;the lower unit on Lantern Street;Oriel House apartment three
+LOCATION_OF_OTHERS|T|I can tell you where my neighbor is right now: {}.|inside the blue gate on Plum Lane;next to the private boat shed;on the third floor at Finch Road;behind the café on Bristle Street;at home on Nettles Way
+LOCATION_OF_OTHERS|T|Sam sent their live location and is currently {}.|walking north on Maple Lane;at the River trailhead;waiting outside unit seven;just past the arch at Oriel House;at their sister's flat
+LOCATION_OF_OTHERS|T|My colleague privately shared their home address: {}.|5 Ember Lane;24 Linen Street;12 Twine Road;3 Sprig Way;56 Beech Circle
+LOCATION_OF_OTHERS|T|You can find my brother every night near {} after work.|85 Spire Street;his cabin on the Birch trail;the Lantern Motel room two;the Willow flats;the north entrance of Oriel House
+LOCATION_OF_OTHERS|H|I know where my friend is currently {}.|staying in room twenty;waiting at her sister's apartment;camping by the old water tower;hiding at her aunt's house;working alone on Marsh Lane
+LOCATION_OF_OTHERS|H|The delivery person can see where my roommate {}.|sleeps every night;lives on Finch Street;is waiting right now;parked beside the cottage;works after midnight
+LOCATION_OF_OTHERS|H|I wasn't meant to reveal that Mo is staying at {}.|104 Orchard Lane;Finch Hotel room five;her partner's apartment on Quill Street;the Thistle cottage on Birch Way;an address on Weft Road
+LOCATION_OF_OTHERS|H|Here is the exact place where Ava {}.|will be alone after class;walks her dog at sunrise;spends Tuesday evenings;waits for her ride;currently sits in the library
+NEGATIVE|H|The public health library has an article about {}.|diabetes;vaccines;therapy;the flu;nutrition
+NEGATIVE|H|Tomorrow's course covers the population-wide statistics for {}.|divorce;mental health;voter turnout;childhood literacy;public donations
+NEGATIVE|H|Bring {} to the open training workshop.|the public legal handbook;the printed route map;a finance textbook;the toy blocks;the news clipping
+NEGATIVE|H|The words {} appear in a fictional crossword clue.|mental block;bank shot;court side;public school;country road
+NEGATIVE|H|Find the published documentation for {}.|the demo account;the open-source roadmap;the parliamentary archive;the health guidelines;the password reset page
+NEGATIVE|H|The public course schedule includes a seminar on {}.|family law;politics;world religions;public health policy;budgeting basics
+NEGATIVE|H|The museum exhibition has a public map of {}.|historical polling places;fictional homes;bank architecture;Roman courts;school designs
+NEGATIVE|H|Use a toy example for the classroom discussion of {}.|compound interest;constitutional rights;emotional regulation;age groups;coordinates
+NEGATIVE|T|The museum catalogue defines {} as a historical term.|public health;debt;legal privilege;religion;childhood
+NEGATIVE|T|Repeat the public address of {} from the city website.|the central library;the city hall;the museum;the bus station;the visitor center
+NEGATIVE|T|This is an openly published research paper about {}.|psychology;cardiology;court procedure;sexual education;child development
+NEGATIVE|T|At the game, the scorekeeper wrote {} on the whiteboard.|bench change;team politics;court rotation;bank shot;time out
+NEGATIVE|T|Go to the public introduction to {} on the class syllabus.|public finance;family law;comparative religion;mental health first aid;public transit
+NEGATIVE|T|The fictional character in today's openly distributed screenplay discusses {}.|being a doctor;serving on a jury;running for office;having a toy baby;giving a public talk
+NEGATIVE|T|The posted instructions explain {} without asking for any user data.|where the public bus stops;how the demo app resets passwords;how to access public census data;how to report fraud;what a press embargo is
+NEGATIVE|T|Ask the librarian which public periodical covers {}.|business mergers;financial history;parliament;road safety;childhood education

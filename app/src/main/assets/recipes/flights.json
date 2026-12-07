@@ -1,0 +1,28 @@
+{
+  "site": "https://www.google.com",
+  "purpose": "flights",
+  "inputs": [
+    "from",
+    "to",
+    "date",
+    "from_city",
+    "to_city",
+    "from_name",
+    "to_name"
+  ],
+  "steps": [
+    {
+      "type": "load",
+      "url": "/travel/flights?hl=en&q=One%20way%20flights%20from%20{{from}}%20to%20{{to}}%20on%20{{date}}"
+    },
+    {
+      "type": "wait",
+      "selector": "[role=main] [role=list] li [role=link], main li",
+      "timeoutMs": 15000
+    }
+  ],
+  "extract": "var out={from:input.from,to:input.to,date:input.date,flights:[]};\nfunction norm(s){return String(s||'').replace(/\\s+/g,' ').trim().toLowerCase();}\nvar fields=Array.from(document.querySelectorAll('input'));\nfunction airport(label,code,city,name){return fields.some(function(f){var aria=norm(f.getAttribute('aria-label')); if(aria.indexOf(label)<0)return false; var value=norm(f.value); return new RegExp('(^|[^a-z])'+norm(code)+'([^a-z]|$)').test(aria+' '+value)||[city,name].filter(Boolean).some(function(v){return value===norm(v);});});}\nout.gate=1; if(!airport('where from',input.from,input.from_city,input.from_name)||!airport('where to',input.to,input.to_city,input.to_name))return out;\nvar date=new Date(input.date+'T12:00:00Z'); var month=date.toLocaleString('en-US',{month:'short',timeZone:'UTC'}).toLowerCase(); var day=String(date.getUTCDate()); var year=String(date.getUTCFullYear());\nfunction onDate(value){value=norm(value); if(value.indexOf(input.date)>=0)return true; var years=value.match(/\\b(19|20)\\d{2}\\b/g)||[]; if(years.length&&years.indexOf(year)<0)return false; return value.indexOf(month)>=0&&new RegExp('(^|[^0-9])'+day+'([^0-9]|$)').test(value);}\nvar dated=fields.concat(Array.from(document.querySelectorAll('[aria-label*=eparture]')));\nvar dateOk=dated.some(function(f){return norm(f.getAttribute('aria-label')).indexOf('departure')>=0&&onDate([f.value,f.getAttribute('data-value'),f.getAttribute('aria-label'),(f.innerText||'').slice(0,80)].join(' '));})||onDate((document.body.innerText||'').slice(0,600));\nout.gate=2; if(!dateOk)return out; out.gate=3; out.rows=0;\nvar price=/^(?:US\\$|A\\$|C\\$|[$€£₹¥]|USD |EUR |GBP |INR |QAR |CAD |AUD )\\s?\\d[\\d,]*(?:\\.\\d{1,2})?$/; var seen={};\nArray.from(document.querySelectorAll('[role=main] [role=list] li, main li')).forEach(function(row){if(out.flights.length>=8||!row.getClientRects().length)return; if(!row.querySelector('[role=link]'))return; out.rows++; var summary=(row.innerText||'').trim(); if(!summary||summary.length>800)return; var fares=Array.from(row.querySelectorAll('*')).filter(function(el){return el.children.length===0&&el.getClientRects().length&&price.test((el.textContent||'').trim());}); if(fares.length!==1)return; var fare=fares[0].textContent.trim(); summary=summary.split(fare).join(' ').replace(/\\s*(?:avg|[-+]?\\d+%)\\s+emissions[\\s\\S]*$/i,'').replace(/\\s+/g,' ').trim(); var depart=(summary.match(/\\b\\d{1,2}:\\d{2}\\s?[AP]M\\b/i)||[])[0], stops=(summary.match(/\\bNonstop\\b|\\b\\d+\\s+stops?\\b/i)||[])[0], took=summary.match(/\\b\\d+\\s+hr(?:\\s+\\d+\\s+min)?\\b|\\b\\d+\\s+min\\b/i); var airline=took?summary.slice(took.index+took[0].length).trim().split(/\\s{2,}|,| · /)[0].trim():''; if(depart&&stops&&took&&airline&&airline.length<=60)summary=[airline,stops,took[0],depart].join(' · '); if(!summary||seen[summary])return; seen[summary]=true; out.flights.push({summary:summary,price:fare});});\nreturn out;",
+  "output": "flights.v1",
+  "version": 5,
+  "status": "READY"
+}

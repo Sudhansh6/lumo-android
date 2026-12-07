@@ -1,0 +1,26 @@
+{
+  "id": "charge",
+  "label": "Charge before heading out",
+  "match": [
+    {
+      "source": "device",
+      "facts": [
+        "battery_low",
+        "outing"
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 99,
+    "max_age": 3600,
+    "title": "Charge before you head out",
+    "actions": [
+      {
+        "tool": "open",
+        "target": "com.android.settings",
+        "label": "Battery settings"
+      }
+    ]
+  }
+}

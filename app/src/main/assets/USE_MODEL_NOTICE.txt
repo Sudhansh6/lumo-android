@@ -1,0 +1,12 @@
+Universal Sentence Encoder (MediaPipe Text Embedder) model
+
+Model: universal_sentence_encoder.tflite (6,120,274 bytes)
+Downloaded from Google's official MediaPipe model storage:
+https://storage.googleapis.com/mediapipe-models/text_embedder/universal_sentence_encoder/float32/latest/universal_sentence_encoder.tflite
+SHA-256: 89ad3c74175dd8caa398cc22b657296d94302d20c525c12b58b29420f7249749
+
+The TensorFlow-published Universal Sentence Encoder Lite model card lists the model license as Apache 2.0:
+https://www.kaggle.com/models/tensorflow/universal-sentence-encoder/tfJs/lite/1?tfhub-redirect=true
+
+The Apache License 2.0 text is included as USE_MODEL_LICENSE-2.0.txt. The MediaPipe Text Embedder Android setup and the official model storage URL are documented at:
+https://ai.google.dev/edge/mediapipe/solutions/text/text_embedder

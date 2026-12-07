@@ -1,0 +1,7 @@
+- `daily_hub.jpg` ← https://techcrunch.com/wp-content/uploads/2025/08/daily-hub.png (in https://techcrunch.com/2025/08/20/google-doubles-down-on-ai-phones-with-its-pixel-10-series/)
+- `magic_cue_call.jpg` ← https://techcrunch.com/wp-content/uploads/2025/08/magic-cue-airline.jpg?w=900 (in https://techcrunch.com/2025/08/20/google-doubles-down-on-ai-phones-with-its-pixel-10-series/)
+- `magic_cue_hero.jpg` ← https://storage.googleapis.com/gweb-uniblog-publish-prod/images/4_ways_Magic_Cue_Hero.width-1200.format-webp.webp (in https://blog.google/products-and-platforms/devices/pixel/google-pixel-magic-cue-ai-feature/)
+- `magic_cue_messages.jpg` ← https://storage.googleapis.com/gweb-uniblog-publish-prod/images/4_ways_Magic_Cue_Inline2.width-1200.format-webp.webp (in https://blog.google/products-and-platforms/devices/pixel/google-pixel-magic-cue-ai-feature/)
+- `journal_entries.jpg` ← https://techcrunch.com/wp-content/uploads/2025/08/Pixel-Journal-feat.jpg?w=900 (in https://techcrunch.com/2025/08/20/google-doubles-down-on-ai-phones-with-its-pixel-10-series/)
+- `journal_suggestions.jpg` ← https://9to5google.com/wp-content/uploads/sites/4/2025/08/Pixel-10-Pixel-Journal-Insights-Suggestions.jpg?w=900 (in https://9to5google.com/2025/08/20/pixel-10-journal-app/)
+- `journal_calendar.jpg` ← https://9to5google.com/wp-content/uploads/sites/4/2025/08/Pixel-10-Pixel-Journal-Calendar-View.jpg?w=900 (in https://9to5google.com/2025/08/20/pixel-10-journal-app/)

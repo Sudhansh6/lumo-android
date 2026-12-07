@@ -1,0 +1,24 @@
+{
+  "id": "arrival",
+  "label": "Welcome home",
+  "match": [
+    {
+      "source": "device",
+      "facts": [
+        "arrival"
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 100,
+    "max_age": 10800,
+    "actions": [
+      {
+        "tool": "ride",
+        "label": "Ride home",
+        "to": "home"
+      }
+    ]
+  }
+}

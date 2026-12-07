@@ -1,0 +1,7 @@
+- `feed.png` ← on-device screenshot by the user (muse.ai/feed in Chrome, 19 Nov 2026 06:46 local); previously docs/research/muse/
+- `feed_2.png` ← on-device screenshot by the user (muse.ai/feed, scrolled, 06:46)
+- `ideas.png` ← on-device screenshot by the user (muse.ai/ideas, 06:46)
+- `ideas_2.png` ← on-device screenshot by the user (muse.ai/ideas, scrolled, 06:47)
+- `goals.png` ← on-device screenshot by the user (muse.ai/goals, 06:47)
+- `goals_2.png` ← on-device screenshot by the user (06:47); blank page, status bar only; not embedded
+- `spaces.png` ← on-device screenshot by the user (muse.ai/library, 06:46)

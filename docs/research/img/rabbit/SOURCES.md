@@ -1,0 +1,5 @@
+- `approval_inline_choice.jpg` ← https://www.youtube.com/watch?v=erZ-M5NM4A8 (rabbit, 'introducing rabbit OS3'), frame at 9:40
+- `agents_running_bar.jpg` ← https://www.youtube.com/watch?v=erZ-M5NM4A8 (rabbit, 'introducing rabbit OS3'), frame at 11:52
+- `chat_privacy_answer.jpg` ← https://www.youtube.com/watch?v=erZ-M5NM4A8 (rabbit, 'introducing rabbit OS3'), frame at 5:40
+- `chat_file_results.jpg` ← https://media.wired.com/photos/6ab18725a5b69d67cc34c055/master/w_1600,c_limit/Rabbit-is-Back-Gear-interface_screenshot_1.jpg (in https://www.wired.com/story/rabbit-r1-os3-jesse-lyu/)
+- `r1_device.jpg` ← https://media.wired.com/photos/6ab18726d3445bdfbd468e18/master/w_1600,c_limit/Rabbit-is-Back-Gear-OS3_r1.jpg (in https://www.wired.com/story/rabbit-r1-os3-jesse-lyu/)

@@ -1,0 +1,24 @@
+<resources>
+    <style name="Theme.Lumo" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">@font/lumo_text</item>
+        <item name="android:colorAccent">#A8D7B2</item>
+        <item name="android:navigationBarColor">#0D1110</item>
+        <item name="android:statusBarColor">#0D1110</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#0D1110</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+    <!-- The shell (MainActivity). No windowFullscreen: FLAG_FULLSCREEN makes API 29 ignore adjustResize and
+         stop dispatching IME insets. The system bars are hidden by MainActivity's insets controller. -->
+    <style name="Theme.Lumo.Shell" parent="Theme.Lumo" />
+    <!-- Capture sheets draw their own scrim and slide in themselves. -->
+    <style name="Theme.Lumo.Sheet" parent="android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

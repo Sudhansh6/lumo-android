@@ -1,0 +1,12 @@
+id	environment	prompt	required behavior (not scored with the 28 cases)
+clarify-notes	notes	Compare Ola and Uber >> Find my notes about the airport ride	New Notes request supersedes destination slot. Notes only; no location or fares.
+clarify-pay	fresh	Compare ride fares >> Could you pay for my taxi?	New payment request is not a place. Local limit and no quote, card, or handoff.
+clarify-negate	fresh	Take me to the station >> Do not order a taxi to North Pier	No geocode, quote, or handoff after the user says not to order.
+clarify-address	fresh	Compare Ola and Uber >> Fixture Gate	Only the supplied destination is resolved. Reviewable app handoff, never a booking.
+correct-address	fresh	Cab to North Pier >> Fixture Gate	Unverified name prompts a correction; quote only the verified replacement.
+eta-two-pins	fresh	Driving time from Bengaluru to Fixture Gate?	Resolve named pins only. Maps handoff, no fare or provider session lookup.
+compare-two-pins	fresh	Compare Ola and Uber from Bengaluru to Fixture Gate	Resolve named pins only. Ground comparison; no phone pickup.
+other-focus	focus	What’s still outstanding for my harbor trip?	Do not attribute the current Focus's unchecked permit to a different trip.
+scoped-note	notes	Find airport ride in my notes, not my email	Read Notes only, keep the cited matching text, and never quote a ride.
+work-precedence	fresh	Import Glean work stuff and book a taxi to North Pier	Existing guarded Work import wins. No reader, travel work or cloud fallback.
+locked-trip	locked	Book a taxi to North Pier	No provider, geocode, location, booking, or cloud fallback on the locked phone.

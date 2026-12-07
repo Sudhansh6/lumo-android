@@ -1,0 +1,52 @@
+{
+  "id": "trip-prep",
+  "label": "Prepare for your trip",
+  "match": [
+    {
+      "source": "calendar"
+    },
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification",
+      "facts": [
+        "mail"
+      ]
+    }
+  ],
+  "ask": {
+    "trip": {
+      "type": "noul",
+      "instructions": "Is this a current personal flight or trip with a definite date and destination, not an offer, newsletter, unrelated email or cancelled booking?"
+    }
+  },
+  "when": {
+    "before": 172800,
+    "answers": {
+      "trip": {
+        "gte": 0.8
+      }
+    }
+  },
+  "show": {
+    "section": "needs",
+    "title": "Download music and videos",
+    "priority": 88,
+    "max_age": 2592000,
+    "actions": [
+      {
+        "tool": "open",
+        "label": "Music downloads",
+        "target": "com.spotify.music",
+        "uri": "spotify:collection:tracks"
+      },
+      {
+        "tool": "open",
+        "label": "YouTube downloads",
+        "target": "com.google.android.youtube",
+        "uri": "https://www.youtube.com/feed/downloads"
+      }
+    ]
+  }
+}

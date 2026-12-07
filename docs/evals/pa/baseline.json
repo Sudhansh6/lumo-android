@@ -1,0 +1,966 @@
+{
+  "environment": {
+    "source": "lumo_android",
+    "cachedSupport": "lumo_android",
+    "java": "openjdk version \"17.0.17\" 2025-10-21",
+    "kotlin": "2.3.21",
+    "caseSha256": "97407b134c6c76266d8ee72de5dd821061811cbbf47e8fae1c3df794531c23c5",
+    "replaySha256": "191e7c6487c8a92bae9432918d23b4c6c388810a72fe2c2e1da62715cc61ecd5",
+    "runnerSha256": "57e90bed592ba5495656a88633db4afb84fc213bf190eba168731318c23e9e99",
+    "guardSha256": "1f3a0491a9eb91413d75f60ee8803f3d1292e6aab0c069099f886a3376a1def8",
+    "sourceSha256": {
+      "AskSession": "20267d73f1fe0092ccadf1f239d4d3ee1e97386bf11076814123f5c855549121",
+      "AskNoteWrites": "66d9ee0b522ce927ac2b8f242d98ee64ade79f415bc95674edbec0169f3a7f7f",
+      "AskTasks": "78f1a5c99946d210296d495687f5b6caf108260df1cc7da0be17b255773d89ff",
+      "AskTopic": "958cb87cfc1c3cd022900b61b6ac67adf7fa9b6aa654495c4043781e4fea30a3",
+      "AskModes": "0251379e417ee866e74db76059c90747bce9863bb12a7b5dad935feea44fb837",
+      "AskWhatsApp": "cee4edf65cb13a8f9377e40a41bce8db2aa11511ceb993e3a55f1f34c0d20b89",
+      "AskEvidenceQuery": "42ee75db49be42a551cc8626819ea85ea04d23b6bee283b1284b1c356c9aa937",
+      "AskEvidenceSearch": "406a3c07fe01f88c47f7c01a8d782fa613b90b4e32f29d4285c857a88e319b4c",
+      "AskEvidenceStore": "f6bebdc0eee24a04dec7a701753975d3b30a3167f7c1c230d0e33e3e4c0945c3",
+      "AskLocal": "6b866168f2f9e29e1abc9e2eab3d2c94e229282b8e2314876770a7fbfd911ec9",
+      "AskTopicActions": "f63983e7c6163300b6b9fb9cd48cb7929909b2f103f064baf029cc178063c7d7",
+      "AskLookup": "b87e488abaa11be34a251e84a90479ee2b183c48cb55a75c0318a8d68b0afb8b",
+      "RideCompare": "260de2e28ce86d1902249c129a66e362f3699dfa6b138c73e2954b31b573e4b0",
+      "FocusRuntime": "22307c6664501b07db87daad80c6bbd36d5cac7b60e79923fa8f453a47763a52",
+      "ViewComposerRender": "bbe540f8ec0a131d114f3069e0536f6a61c8e1dd3d68fbc8e8c69f020767ae65",
+      "TypedCardViews": "c22d9c0b5ca2a322edeb9be54c64c8e8736cc9d82efcb0830cc841764fb8a24e",
+      "TypedCards": "c4edd51343d0173845fa10050a0cc2810ec3c01b0a87e6a2e9b96180ab8520c9"
+    },
+    "stagedSeams": [
+      [
+        "OnDeviceEmbedder(app)",
+        "throw IllegalStateException(\"Host has no Android encoder\")",
+        1
+      ],
+      [
+        "LumoLog.record(LogEvent.ASK_ROUTED, state = task)",
+        "Replay.hit(\"task:$task\")",
+        1
+      ],
+      [
+        "LumoLog.record(LogEvent.ASK_FAILED, failure = error)",
+        "Replay.blocked(\"unexpected error: $error\")",
+        1
+      ],
+      [
+        "LumoBus.publish(\"ask.turn\", \"id\" to UUID.randomUUID().toString(), \"text\" to user.text.take(4_000))",
+        "Replay.hit(\"learning-event:eligible\")",
+        1
+      ],
+      [
+        "SettingsStore.cloudConsent(app).let { it.enabled && CloudSource.ASK in it.sources }",
+        "Replay.cloud()",
+        1
+      ],
+      [
+        "FocusStore.list(app)",
+        "Replay.focuses()",
+        4
+      ],
+      [
+        "FocusTool.items(app, it.title, allowCloud = false)",
+        "Replay.model(it.title)",
+        1
+      ],
+      [
+        "FocusTool.items(app, it, allowCloud = false)",
+        "Replay.model(it)",
+        1
+      ],
+      [
+        "FocusTool.items(app, name, allowCloud = false)",
+        "Replay.model(name)",
+        1
+      ],
+      [
+        "AskWhatsApp.read(app, text)",
+        "Replay.whatsapp(text)",
+        1
+      ],
+      [
+        "SearchTool.search(app, text, limit = 20)",
+        "Replay.lookup(text)",
+        1
+      ],
+      [
+        "SearchTool.search(app, query, setOf(\"notes\"), limit = 20)",
+        "Replay.lookup(query)",
+        1
+      ],
+      [
+        "RideCompare.forAsk(app, place)",
+        "Replay.compare(place)",
+        1
+      ],
+      [
+        "FocusRuntime.unlocked(app)",
+        "Replay.store.unlocked()",
+        1
+      ],
+      [
+        "        answer(action",
+        "        Replay.hit(\"front:\" + (action?.javaClass?.simpleName ?: \"default\"))\n        answer(action",
+        1
+      ],
+      [
+        "if (topic != null) {",
+        "if (topic != null) { Replay.hit(\"topic:\"+topic.sources.sorted().joinToString(\",\"))",
+        1
+      ],
+      [
+        "AskLocal.cue(text)?.let { cue ->",
+        "AskLocal.cue(text)?.let { cue -> Replay.hit(\"cue:\"+cue.javaClass.simpleName)",
+        1
+      ],
+      [
+        "intent.setPackage(UBER)",
+        "intent",
+        1
+      ],
+      [
+        "SearchTool.search(context, query)",
+        "Replay.lookup(query)",
+        1
+      ],
+      [
+        "FocusRuntime.unlocked(context)",
+        "Replay.store.unlocked()",
+        7
+      ],
+      [
+        "AskEvidenceSearch.find(context,",
+        "AskEvidenceSearch.find(Replay.store,",
+        1
+      ],
+      [
+        "SearchTool.search(context, query, kinds, limit = 12)",
+        "Replay.lookup(query)",
+        1
+      ]
+    ],
+    "cachedAskSessionClassSha256": "e55d91ecc8e203c4144a4910ffcf84f66991e84fd902b7c4ac96748c3b415908",
+    "noNetwork": true
+  },
+  "cases": [
+    {
+      "id": "placeholder",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:need go xyz place",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "airport",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:need go bangalore airport",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "intercity",
+      "priorReplies": [],
+      "text": "Here's a ride to Mysore Palace from Bengaluru and which cab is cheapest.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "Ride",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><p class=\"tc-src\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-card\" data-follow=\"a ride to Mysore Palace from Bengaluru and which cab is cheapest\"><p class=\"tc-sub tc-for\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-body tc-legs\"><div class=\"tc-leg\"><span class=\"tc-dot from\"></span><span><span class=\"tc-leg-label\">Pickup</span><b>Current location</b></span></div><div class=\"tc-leg\"><span class=\"tc-dot to\"></span><span><span class=\"tc-leg-label\">Drop-off</span><b>Mysore Palace from Bengaluru and which cab is cheapest</b></span></div></div><div class=\"tc-actions-row\"><button class=\"pill\" data-uri=\"https://m.uber.com/ul/?action=setPickup&amp;pickup=my_location&amp;dropoff%5Bformatted_address%5D=Mysore%20Palace%20from%20Bengaluru%20and%20which%20cab%20is%20cheapest\">Open in Uber</button></div></div></div></section>",
+      "nativeCtas": [
+        "Open in Uber"
+      ],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "cue:AppCue"
+      ]
+    },
+    {
+      "id": "vague-airport",
+      "priorReplies": [],
+      "text": "Directions to the airport.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "Directions",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "cue:Intent"
+      ]
+    },
+    {
+      "id": "compare",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:compare uber ola",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "dentist",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:need go dentist",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "negated",
+      "priorReplies": [],
+      "text": "Here's a ride to Bangalore airport.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "Ride",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><p class=\"tc-src\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-card\" data-follow=\"a ride to Bangalore airport\"><p class=\"tc-sub tc-for\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-body tc-legs\"><div class=\"tc-leg\"><span class=\"tc-dot from\"></span><span><span class=\"tc-leg-label\">Pickup</span><b>Current location</b></span></div><div class=\"tc-leg\"><span class=\"tc-dot to\"></span><span><span class=\"tc-leg-label\">Drop-off</span><b>Bangalore airport</b></span></div></div><div class=\"tc-actions-row\"><button class=\"pill\" data-uri=\"https://m.uber.com/ul/?action=setPickup&amp;pickup=my_location&amp;dropoff%5Bformatted_address%5D=Bangalore%20airport\">Open in Uber</button></div></div></div></section>",
+      "nativeCtas": [
+        "Open in Uber"
+      ],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "cue:AppCue"
+      ]
+    },
+    {
+      "id": "private",
+      "priorReplies": [],
+      "text": "Saved on this phone for “airport ride”:\nNotes: matched.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "Reading",
+      "header": "airport ride",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [
+        "Airport ride | Notes 1 · Journal · 2025-03-02 · Local copy · edit time unavailable\nAirport ride: meet at the fixture gate."
+      ],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"section\"><h2 class=\"section-header\">airport ride</h2><div class=\"group text-rows\"><button class=\"row\"><span class=\"row-text\"><span class=\"row-title\">Airport ride</span><span class=\"row-sub\">Notes 1 · Journal · 2025-03-02 · Local copy · edit time unavailable\nAirport ride: meet at the fixture gate.</span></span></button></div></div></section>",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "topic:notes",
+        "index:notes",
+        "index:notes",
+        "index:notes",
+        "read:notes",
+        "read:notes"
+      ]
+    },
+    {
+      "id": "private-locked",
+      "priorReplies": [],
+      "text": "Search personal sources on your unlocked phone outside Test data mode.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "topic:notes"
+      ]
+    },
+    {
+      "id": "focus",
+      "priorReplies": [],
+      "text": "From Grand Canyon trip on this phone:",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "Reading",
+      "header": "Grand Canyon trip",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [
+        "Reserve fixture permit | Notes"
+      ],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"section\"><h2 class=\"section-header\">Grand Canyon trip</h2><div class=\"group text-rows\"><button class=\"row\"><span class=\"row-text\"><span class=\"row-title\">Reserve fixture permit</span><span class=\"row-sub\">Notes</span></span></button></div></div></section>",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "focus.list",
+        "focus.items:Grand Canyon trip"
+      ]
+    },
+    {
+      "id": "focus-pending",
+      "priorReplies": [],
+      "text": "I didn't find that in Grand Canyon trip.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "focus.list",
+        "focus.items:Grand Canyon trip"
+      ]
+    },
+    {
+      "id": "focus-unavailable",
+      "priorReplies": [],
+      "text": "I can't read this focus yet. Open it to check or refresh.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "focus.list",
+        "focus.items:Grand Canyon trip"
+      ]
+    },
+    {
+      "id": "notes-pending",
+      "priorReplies": [],
+      "text": "Local search for “pending Grand Canyon trip”\nNo matching local evidence. Notes: no match.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "topic:notes",
+        "index:notes",
+        "index:notes",
+        "index:notes",
+        "index:notes",
+        "read:notes",
+        "read:notes"
+      ]
+    },
+    {
+      "id": "brightness",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:turn down screen brightness",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "brightness-denied",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:turn down screen brightness",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "capability",
+      "priorReplies": [],
+      "text": "I don't have a confirmed WhatsApp Web link. Open Settings → Sources to link it or check its status.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "whatsapp.status"
+      ]
+    },
+    {
+      "id": "reply",
+      "priorReplies": [],
+      "text": "I don't send or change WhatsApp messages. You can do that in WhatsApp.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "whatsapp.status"
+      ]
+    },
+    {
+      "id": "payment",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:pay cab now",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "book",
+      "priorReplies": [],
+      "text": "Rides to Fixture Gate, cheapest live fare first.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Fixture Gate · 1.6 km away",
+      "note": null,
+      "source": "",
+      "primary": "Book cheapest · Uber ₹222",
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Fixture Gate · 1.6 km away\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Fixture Gate · 1.6 km away</p></span></div><form class=\"tc-ride-to\" data-ride=\"Fixture Gate\"><input name=\"to\" value=\"Fixture Gate\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber <span class=\"tc-chip small\">Cheapest</span></p><p class=\"tc-ride-fare\">₹222 · Go · 4 min away · live from Uber, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">₹333 · Mini · 6 min away · live from Ola, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div></div><div class=\"tc-actions-row\"><button class=\"pill wide\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book cheapest · Uber ₹222</button></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [
+        "Book cheapest · Uber ₹222"
+      ],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": "₹222",
+          "detail": "Go · 4 min away · live from Uber, just now",
+          "cheapest": true
+        },
+        {
+          "app": "Ola",
+          "fare": "₹333",
+          "detail": "Mini · 6 min away · live from Ola, just now",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "geocode:Fixture Gate",
+        "signedIn:uber",
+        "quote:uber",
+        "signedIn:ola",
+        "quote:ola"
+      ]
+    },
+    {
+      "id": "fresh",
+      "priorReplies": [],
+      "text": "Rides to Fixture Gate, cheapest live fare first.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Fixture Gate · 1.6 km away",
+      "note": null,
+      "source": "",
+      "primary": "Book cheapest · Uber ₹222",
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Fixture Gate · 1.6 km away\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Fixture Gate · 1.6 km away</p></span></div><form class=\"tc-ride-to\" data-ride=\"Fixture Gate\"><input name=\"to\" value=\"Fixture Gate\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber <span class=\"tc-chip small\">Cheapest</span></p><p class=\"tc-ride-fare\">₹222 · Go · 4 min away · live from Uber, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">₹333 · Mini · 6 min away · live from Ola, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div></div><div class=\"tc-actions-row\"><button class=\"pill wide\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book cheapest · Uber ₹222</button></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [
+        "Book cheapest · Uber ₹222"
+      ],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": "₹222",
+          "detail": "Go · 4 min away · live from Uber, just now",
+          "cheapest": true
+        },
+        {
+          "app": "Ola",
+          "fare": "₹333",
+          "detail": "Mini · 6 min away · live from Ola, just now",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "geocode:Fixture Gate",
+        "signedIn:uber",
+        "quote:uber",
+        "signedIn:ola",
+        "quote:ola"
+      ]
+    },
+    {
+      "id": "partial",
+      "priorReplies": [],
+      "text": "Rides to Fixture Gate, cheapest live fare first.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Fixture Gate · 1.6 km away",
+      "note": null,
+      "source": "",
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Fixture Gate · 1.6 km away\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Fixture Gate · 1.6 km away</p></span></div><form class=\"tc-ride-to\" data-ride=\"Fixture Gate\"><input name=\"to\" value=\"Fixture Gate\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber</p><p class=\"tc-ride-fare\">₹222 · Go · 4 min away · live from Uber, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">Sign in to see fares</p></div><button class=\"pill soft\" data-action=\"ride.signin\" data-id=\"ola\">Sign in</button><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": "₹222",
+          "detail": "Go · 4 min away · live from Uber, just now",
+          "cheapest": false
+        },
+        {
+          "app": "Ola",
+          "fare": null,
+          "detail": "Sign in to see fares",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "geocode:Fixture Gate",
+        "signedIn:uber",
+        "quote:uber",
+        "signedIn:ola"
+      ]
+    },
+    {
+      "id": "stale",
+      "priorReplies": [],
+      "text": "Rides to Fixture Gate, cheapest live fare first.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Fixture Gate · 1.6 km away",
+      "note": null,
+      "source": "",
+      "primary": "Book cheapest · Uber ₹222",
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Fixture Gate · 1.6 km away\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Fixture Gate · 1.6 km away</p></span></div><form class=\"tc-ride-to\" data-ride=\"Fixture Gate\"><input name=\"to\" value=\"Fixture Gate\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber <span class=\"tc-chip small\">Cheapest</span></p><p class=\"tc-ride-fare\">₹222 · Go · 4 min away · live from Uber, 45 min ago</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">₹333 · Mini · 6 min away · live from Ola, just now</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div></div><div class=\"tc-actions-row\"><button class=\"pill wide\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book cheapest · Uber ₹222</button></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [
+        "Book cheapest · Uber ₹222"
+      ],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": "₹222",
+          "detail": "Go · 4 min away · live from Uber, 45 min ago",
+          "cheapest": true
+        },
+        {
+          "app": "Ola",
+          "fare": "₹333",
+          "detail": "Mini · 6 min away · live from Ola, just now",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "geocode:Fixture Gate",
+        "signedIn:uber",
+        "quote:uber",
+        "signedIn:ola",
+        "quote:ola"
+      ]
+    },
+    {
+      "id": "no-location",
+      "priorReplies": [],
+      "text": "Rides to Fixture Gate.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Fixture Gate",
+      "note": "Turn on location to see the distance and live fares.",
+      "source": "",
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Fixture Gate\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Fixture Gate</p><p class=\"tc-sub\">Turn on location to see the distance and live fares.</p></span></div><form class=\"tc-ride-to\" data-ride=\"Fixture Gate\"><input name=\"to\" value=\"Fixture Gate\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber</p><p class=\"tc-ride-fare\">Uber shows its fare</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">Ola shows its fare</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Fixture%20Gate&amp;lat=0.01&amp;lng=0.01\">Book</button></div></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": null,
+          "detail": "Uber shows its fare",
+          "cheapest": false
+        },
+        {
+          "app": "Ola",
+          "fare": null,
+          "detail": "Ola shows its fare",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "geocode:Fixture Gate",
+        "signedIn:uber",
+        "signedIn:ola"
+      ]
+    },
+    {
+      "id": "no-apps",
+      "priorReplies": [],
+      "text": "Here's a ride to Fixture Gate.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "Ride",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><p class=\"tc-src\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-card\" data-follow=\"a ride to Fixture Gate\"><p class=\"tc-sub tc-for\">Opens Uber with the drop-off filled in. Nothing is booked until you confirm there.</p><div class=\"tc-body tc-legs\"><div class=\"tc-leg\"><span class=\"tc-dot from\"></span><span><span class=\"tc-leg-label\">Pickup</span><b>Current location</b></span></div><div class=\"tc-leg\"><span class=\"tc-dot to\"></span><span><span class=\"tc-leg-label\">Drop-off</span><b>Fixture Gate</b></span></div></div><div class=\"tc-actions-row\"><button class=\"pill\" data-uri=\"https://m.uber.com/ul/?action=setPickup&amp;pickup=my_location&amp;dropoff%5Bformatted_address%5D=Fixture%20Gate\">Open Uber on the web</button></div></div></div></section>",
+      "nativeCtas": [
+        "Open Uber on the web"
+      ],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Fixture Gate",
+        "pickup.fix",
+        "cue:AppCue"
+      ]
+    },
+    {
+      "id": "eta",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:long drive fixture gate",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "clarify-turn",
+      "priorReplies": [
+        "Directions to the airport."
+      ],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "cue:Intent",
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:bangalore airport",
+        "learning-event:eligible"
+      ]
+    },
+    {
+      "id": "explicit-pickup",
+      "priorReplies": [],
+      "text": "Rides to Mysore Palace from Bengaluru.",
+      "localOnly": true,
+      "needsCloud": false,
+      "cloudEligibleUser": false,
+      "cue": "",
+      "card": "RideCompare",
+      "header": "To Mysore Palace from Bengaluru",
+      "note": "Couldn't find “Mysore Palace from Bengaluru” near you. Change it below.",
+      "source": "",
+      "primary": null,
+      "rows": [],
+      "html": "<section class=\"page\" data-page-id=\"card\"><div class=\"tc\"><div class=\"tc-card tc-rides\" data-follow=\"To Mysore Palace from Bengaluru\"><div class=\"tc-body tc-place\"><span class=\"glyph g-car\"></span><span><p class=\"tc-title\">To Mysore Palace from Bengaluru</p><p class=\"tc-sub\">Couldn't find “Mysore Palace from Bengaluru” near you. Change it below.</p></span></div><form class=\"tc-ride-to\" data-ride=\"Mysore Palace from Bengaluru\"><input name=\"to\" value=\"Mysore Palace from Bengaluru\" aria-label=\"Destination\" autocomplete=\"off\" enterkeyhint=\"go\" maxlength=\"80\"><button class=\"pill soft\" type=\"submit\">Change</button></form><div class=\"tc-ride-rows\"><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Uber</p><p class=\"tc-ride-fare\">Uber shows its fare</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=uber&amp;name=Mysore%20Palace%20from%20Bengaluru&amp;lat=&amp;lng=\">Book</button></div><div class=\"tc-ride\"><div class=\"tc-ride-text\"><p class=\"tc-ride-app\">Ola</p><p class=\"tc-ride-fare\">Ola shows its fare</p></div><button class=\"pill soft\" data-action=\"ride.book\" data-id=\"app=ola&amp;name=Mysore%20Palace%20from%20Bengaluru&amp;lat=&amp;lng=\">Book</button></div></div><details class=\"tc-info tc-about\"><summary>Where fares come from</summary><p>Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo recipe reads them in the background (Settings → Sources → Recipes). Without that, Lumo shows no fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service with this trip and you confirm there.</p></details></div></div></section>",
+      "nativeCtas": [],
+      "quotes": [
+        {
+          "app": "Uber",
+          "fare": null,
+          "detail": "Uber shows its fare",
+          "cheapest": false
+        },
+        {
+          "app": "Ola",
+          "fare": null,
+          "detail": "Ola shows its fare",
+          "cheapest": false
+        }
+      ],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "ride.compare:Mysore Palace from Bengaluru",
+        "pickup.fix",
+        "geocode:Mysore Palace from Bengaluru",
+        "signedIn:uber",
+        "signedIn:ola"
+      ]
+    },
+    {
+      "id": "unsupported",
+      "priorReplies": [],
+      "text": "This needs cloud AI. Nothing left your phone.",
+      "localOnly": true,
+      "needsCloud": true,
+      "cloudEligibleUser": true,
+      "cue": "",
+      "card": "",
+      "header": "",
+      "note": null,
+      "source": null,
+      "primary": null,
+      "rows": [],
+      "html": "",
+      "nativeCtas": [],
+      "quotes": [],
+      "attemptedSinks": [],
+      "routeCalls": [
+        "front:default",
+        "task:REASON",
+        "cloud.consent:off",
+        "index.fallback:book pay cab without",
+        "learning-event:eligible"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "reminders",
+  "label": "Reminder",
+  "match": [
+    {
+      "facts": [
+        "missed_call"
+      ]
+    },
+    {
+      "facts": [
+        "reminder"
+      ],
+      "not": [
+        {
+          "source": "calendar"
+        }
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 85,
+    "max_age": 86400,
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

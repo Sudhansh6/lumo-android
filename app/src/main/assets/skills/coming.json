@@ -1,0 +1,27 @@
+{
+  "id": "coming",
+  "label": "Coming up",
+  "match": [
+    {
+      "source": "calendar"
+    }
+  ],
+  "show": {
+    "section": "coming",
+    "priority": 75,
+    "max_age": 86400,
+    "actions": [
+      {
+        "tool": "open"
+      },
+      {
+        "tool": "ride",
+        "to": "{place}"
+      }
+    ]
+  },
+  "when": {
+    "before": 86400,
+    "after": 86400
+  }
+}

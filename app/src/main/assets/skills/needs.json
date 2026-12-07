@@ -1,0 +1,66 @@
+{
+  "id": "needs",
+  "label": "Needs your attention",
+  "match": [
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification",
+      "facts": [
+        "mail"
+      ]
+    }
+  ],
+  "ask": {
+    "needs_action": {
+      "type": "noul",
+      "instructions": "Does this message need a personal action or response from the user? Receipts, newsletters and promotional messages do not."
+    },
+    "kind": {
+      "type": "choice",
+      "instructions": "What kind of message is this?",
+      "criteria": {
+        "important_mail": "A personal request, application, review request, deadline or consequential task",
+        "update": "An informational update",
+        "newsletter": "Bulk or promotional mail"
+      }
+    },
+    "urgency": {
+      "type": "score",
+      "instructions": "How urgent is the user action?",
+      "criteria": [
+        "No action",
+        "Needs attention, can wait",
+        "Needs attention today",
+        "Immediate"
+      ]
+    }
+  },
+  "when": {
+    "answers": {
+      "needs_action": {
+        "gte": 0.8
+      },
+      "kind": {
+        "eq": "important_mail"
+      },
+      "urgency": {
+        "gte": 1
+      }
+    }
+  },
+  "show": {
+    "section": "needs",
+    "priority": 95,
+    "max_age": 604800,
+    "actions": [
+      {
+        "tool": "open"
+      },
+      {
+        "tool": "reply"
+      }
+    ]
+  }
+}

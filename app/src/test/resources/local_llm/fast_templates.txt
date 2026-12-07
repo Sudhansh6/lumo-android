@@ -1,0 +1,122 @@
+# kind|split|title|body. Each row expands to six distinct synthetic variants. Wording families never cross splits.
+TRANSACTION|fit|Purchase approved|Your card purchase for {amount} at {shop} was approved.
+TRANSACTION|fit|Transfer successful|We sent {amount} to {name}. Transaction reference {id}.
+TRANSACTION|fit|Refund issued|Your refund of {amount} has been credited to your original payment method.
+TRANSACTION|fit|Money received|{name} paid you {amount}. Funds are now available.
+TRANSACTION|fit|Debit alert|{amount} debited from your bank account for the purchase at {shop}.
+TRANSACTION|fit|Digital receipt|You paid {shop} {amount} today. Receipt number {id}.
+TRANSACTION|cal|Card activity|A payment of {amount} to {shop} has cleared.
+TRANSACTION|cal|Funds in|Your deposit of {amount} posted this morning.
+TRANSACTION|test|Wallet update|{shop} collected {amount} from your wallet. This is your payment confirmation.
+TRANSACTION|test|Reversal completed|An earlier charge of {amount} was returned to your account.
+TRANSACTION|test|Bank statement activity|We processed your cash withdrawal for {amount}. Ref {id}.
+SHIPMENT|fit|Package shipped|Your parcel {id} left our warehouse with the carrier.
+SHIPMENT|fit|Out for delivery|The courier has your package and will bring it to you today.
+SHIPMENT|fit|Parcel delivered|Your shipment was left by the front door. Tracking {id}.
+SHIPMENT|fit|Pickup locker|Your parcel is ready in locker {id}. Collect it by Friday.
+SHIPMENT|fit|Delivery attempted|The carrier could not deliver your package; another attempt is scheduled.
+SHIPMENT|fit|Shipping update|Your order from {shop} reached the local sorting facility.
+SHIPMENT|cal|Carrier scan|The parcel with tracking number {id} arrived at the delivery depot.
+SHIPMENT|cal|Proof of delivery|Your order is on the porch and was signed for by {name}.
+SHIPMENT|test|Courier at the door|We're outside with box {id}. Buzz us in to receive your parcel.
+SHIPMENT|test|Parcel delayed|Bad weather has pushed the expected arrival of your shipment to Tuesday.
+SHIPMENT|test|Your order is on the move|{shop} handed your box to the postal carrier; tracking {id}.
+TRAVEL|fit|Gate changed|Flight {id} now departs from gate C{n}. Check the airport board.
+TRAVEL|fit|Boarding starts|We are boarding flight {id} to {place}. Have your boarding pass ready.
+TRAVEL|fit|Train reservation confirmed|Your reserved train seat to {place} is coach B seat {n}.
+TRAVEL|fit|Hotel booking confirmed|Your room in {place} is reserved for tonight. Confirmation {id}.
+TRAVEL|fit|Check-in open|Online check-in is available for your flight {id} to {place}.
+TRAVEL|fit|Flight delay|Departure of flight {id} moved to {n}:20. Your trip remains confirmed.
+TRAVEL|cal|Departure terminal update|Your scheduled flight to {place} will use terminal {n}.
+TRAVEL|cal|Rail ticket issued|Your booked rail journey departs {place} at {n}:40. Booking {id}.
+TRAVEL|test|Airport reminder|Bring your passport for tomorrow's departure to {place}; boarding starts at {n}:45.
+TRAVEL|test|Your trip itinerary changed|Flight {id} has been canceled. Open your airline reservation to rebook.
+TRAVEL|test|Accommodation reserved|Your stay near {place} station was booked for Sunday. Reference {id}.
+BILL|fit|Electricity bill due|Your utility invoice for {amount} is due on the {n}th.
+BILL|fit|Statement ready|Minimum amount due on your card is {amount}. Please pay by the {n}th.
+BILL|fit|Unpaid invoice|Your internet provider is still awaiting payment of {amount}.
+BILL|fit|Water account reminder|Your next scheduled water bill of {amount} is payable on the {n}th.
+BILL|fit|Annual subscription renewal notice|Your membership will charge {amount} on the {n}th. No charge has been made yet.
+BILL|fit|Past due balance|Please settle the outstanding rent balance of {amount} on account {id}.
+BILL|cal|Balance payable|Your gas statement is now available. Pay {amount} by the {n}th.
+BILL|cal|Upcoming direct debit|The next scheduled collection for your phone plan is {amount}.
+BILL|test|Insurance premium reminder|Payment of {amount} for next month's coverage is owed before the {n}th.
+BILL|test|Invoice delivered|Your municipal council has sent a bill for {amount}, due in {n} days.
+BILL|test|Payment requested|{shop} sent you an unpaid invoice {id}. Amount outstanding: {amount}.
+RIDE|fit|Driver matched|{name} is driving to your pickup point. Car arrives in {n} minutes.
+RIDE|fit|Your cab has arrived|Meet the driver outside {place}. Check the vehicle plate {id}.
+RIDE|fit|Ride canceled|Your driver canceled your pickup from {place}. Request another car if needed.
+RIDE|fit|On your way|Your rideshare trip to {place} has started. Estimated arrival in {n} minutes.
+RIDE|fit|Taxi reserved|A cab will collect you at {place} at {n}:30. Driver details will follow.
+RIDE|fit|Pickup location changed|Meet your booked rideshare at the north door of {place}.
+RIDE|cal|Vehicle approaching|Your ride is {n} minutes from the pickup zone; {name} is behind the wheel.
+RIDE|cal|Trip complete|Your driver dropped you off at {place}. You can rate the ride now.
+RIDE|test|Car waiting|Your booked driver {name} is at the curb now. Look for plate {id}.
+RIDE|test|New driver assigned|{name} accepted your cab request and will pick you up in about {n} minutes.
+RIDE|test|Find your pickup|For your scheduled rideshare, head to bay {n} beside {place}.
+FOOD|fit|Restaurant accepted order|The kitchen at {shop} is preparing your meal for delivery.
+FOOD|fit|Dinner on the way|Your food courier collected the meal. Arrival in {n} minutes.
+FOOD|fit|Ready to collect|Pick up your takeout order {id} at the restaurant counter.
+FOOD|fit|Lunch delivered|The delivery rider left your food from {shop} at the door.
+FOOD|fit|Kitchen running late|Your pizza is still cooking. Your food order will be {n} minutes late.
+FOOD|fit|Food order canceled|The restaurant couldn't make your meal and canceled order {id}.
+FOOD|cal|Chef has your ticket|Your dinner order at {shop} was accepted and will be ready in {n} minutes.
+FOOD|cal|Meal arriving soon|Your courier is bringing the takeout to your door now.
+FOOD|test|Breakfast ready|The café has packed the meal you ordered. Collect bag {id} at the counter.
+FOOD|test|Dinner drop-off|Your bowls from {shop} are at reception; the rider just delivered the order.
+FOOD|test|Takeaway update|{shop} received your noodle order {id} and started cooking it.
+PERSON|fit|{name}|Hey, want to grab lunch with me by {place} later?
+PERSON|fit|Message from {name}|Could you swing by before {n}? I left your sweater here.
+PERSON|fit|{name} in Book Club|Thanks for lending me the book! I'll bring it back next week.
+PERSON|fit|{name} sent a message|I'm on my way. Can you wait by the side entrance?
+PERSON|fit|{name}|Do you remember which movie we were going to watch?
+PERSON|fit|New message from {name}|Please tell me if you need a lift back from {place}.
+PERSON|cal|{name} replied|Sorry, I fell asleep. Are we still meeting at {n}?
+PERSON|cal|A message from {name}|Can you help me choose a gift for my brother?
+PERSON|test|{name} in Saturday crew|I'm stuck in traffic; start without me if you get there first.
+PERSON|test|{name} sent you a chat|Would you mind taking care of my plants while I'm in {place}?
+PERSON|test|{name}|Did the parcel I sent actually reach you? Let me know when you see this.
+OTP|fit|Sign-in code|Enter {id} to verify your login. Do not share this one-time code.
+OTP|fit|Confirm your identity|Your one-time password is {id}. It expires in {n} minutes.
+OTP|fit|Two-factor authentication|Use verification PIN {id} to continue signing in.
+OTP|fit|Security passcode|{id} is your temporary authentication code.
+OTP|fit|Verify phone number|Type {id} into the app to confirm your number.
+OTP|fit|Device activation|OTP {id} authorizes the connection of your new device.
+OTP|cal|Access confirmation|Your login passcode is {id}; valid for {n} minutes.
+OTP|cal|Account verification|To prove this account is yours, use the single-use code {id}.
+OTP|test|Authenticator request|Enter the following digits to complete sign-in: {id}. Never send them to anyone.
+OTP|test|Verification PIN expires soon|Your unique access PIN is {id}. It is valid only for this request.
+OTP|test|New device approval|{id} confirms your registration. Don't forward your six-digit code.
+NEWSLETTER|fit|The {place} weekly|This edition collects our favorite stories, interviews and local updates.
+NEWSLETTER|fit|Morning briefing|Here's today's roundup of headlines from our newsroom.
+NEWSLETTER|fit|Monthly reading list|In this issue: our editors recommend three new books and an essay.
+NEWSLETTER|fit|Your engineering digest|A roundup of articles, tools and experiments our team bookmarked.
+NEWSLETTER|fit|Subscribe to our bulletin|Read this week's editorial on banking and payments.
+NEWSLETTER|fit|Weekend edition|{name} shares an interview, two recipes and a look at local news.
+NEWSLETTER|cal|News roundup|In this week's issue we explore rail travel trends, plus reader letters.
+NEWSLETTER|cal|From the editorial desk|Catch up on today's headlines and a story about doorstep deliveries.
+NEWSLETTER|test|A letter to our readers|This month our writers cover airline delays and the price of train tickets.
+NEWSLETTER|test|The neighborhood dispatch|Today's edition has an interview with {name} and a collection of links from {place}.
+NEWSLETTER|test|Research bulletin|Our newsletter summarizes new findings on shopping, refunds and food delivery.
+PROMO|fit|Flash sale|Save {n}% on your next purchase at {shop}. Offer ends tonight.
+PROMO|fit|Special fare|Book trips to {place} from {amount} in our spring sale.
+PROMO|fit|Dinner deal|Use coupon SAVE{n} for a discount on your first food order.
+PROMO|fit|Discount on rides|Get {amount} off your next cab ride with this limited offer.
+PROMO|fit|Free shipping weekend|Shop new styles at {shop} and get free delivery on your next purchase.
+PROMO|fit|Exclusive invitation|Join our rewards program and claim {amount} in promotional credits.
+PROMO|cal|Early access sale|Members can shop our newest release at {n}% off today only.
+PROMO|cal|Travel offer|Explore our airline's reduced fares to {place}; nothing has been booked.
+PROMO|test|Take {amount} off|Enter our coupon at checkout for a cheaper ride from {place}.
+PROMO|test|Limited-time delivery special|Browse dinner deals on {shop}. Your next order may qualify for free delivery.
+PROMO|test|Deal alert|Fly from {place} this fall for less. Shop our {n}-hour seat sale.
+OTHER|fit|Backup finished|Your files are synced. {n} items were copied overnight.
+OTHER|fit|Community question|How do I tell if a message saying package received is legitimate?
+OTHER|fit|Weather notice|Strong wind around {place} through the evening. Watch for falling branches.
+OTHER|fit|Device reminder|Bluetooth is turned on and nearby devices are available.
+OTHER|fit|Help forum response|The example uses a flight number and gate but does not describe a booking.
+OTHER|fit|Daily goal achieved|You took a long walk in {place}. Your activity streak is now {n} days.
+OTHER|cal|Scheduled maintenance|Account dashboards will be unavailable at {n}:00 while we update the service.
+OTHER|cal|Community discussion|Has anyone seen an error mentioning a payment reference? I'm testing a sample.
+OTHER|test|Service status|The parcel tracking page is unavailable. This alert is not an update about any order.
+OTHER|test|Survey available|Tell us how you compare hotel websites when planning a trip to {place}.
+OTHER|test|Software update available|Version {n} corrects a display problem in the amount column of the billing screen.

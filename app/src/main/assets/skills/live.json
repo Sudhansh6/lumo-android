@@ -1,0 +1,44 @@
+{
+  "id": "live",
+  "label": "In motion",
+  "match": [
+    {
+      "facts": [
+        "ongoing"
+      ],
+      "not": [
+        {
+          "facts": [
+            "system"
+          ]
+        }
+      ]
+    }
+  ],
+  "show": {
+    "section": "now",
+    "priority": 98,
+    "max_age": 86400,
+    "actions": [
+      {
+        "tool": "open"
+      },
+      {
+        "tool": "status"
+      }
+    ]
+  },
+  "ask": {
+    "in_motion": {
+      "type": "noul",
+      "instructions": "Is a real ride, food delivery or order currently in motion for this user, not an offer or generic status?"
+    }
+  },
+  "when": {
+    "answers": {
+      "in_motion": {
+        "gte": 0.8
+      }
+    }
+  }
+}

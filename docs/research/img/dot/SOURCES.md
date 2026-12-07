@@ -1,0 +1,6 @@
+- `day_cards.jpg` ← https://diklein.com/img/dot/bezel/_17-afterusing-framed.png (in https://diklein.com/writing/on-the-design-of-dot)
+- `chronicle_page.jpg` ← https://diklein.com/img/dot/bezel/_18-item-framed.png (in https://diklein.com/writing/on-the-design-of-dot)
+- `conversation.jpg` ← https://diklein.com/img/dot/bezel/_19-conversation-framed.png (in https://diklein.com/writing/on-the-design-of-dot)
+- `proactive_push.jpg` ← https://diklein.com/images/writing/Dot/_notification@2x.png (in https://diklein.com/writing/on-the-design-of-dot)
+- `permissions.jpg` ← https://diklein.com/img/dot/bezel/_08-permissions-framed.png (in https://diklein.com/writing/on-the-design-of-dot)
+- `chronicles_scroll.jpg` ← https://techcrunch.com/wp-content/uploads/2024/06/chronicles.png (in https://techcrunch.com/2024/06/21/dots-ai-really-really-wants-to-get-to-know-you/)

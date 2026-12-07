@@ -1,0 +1,22 @@
+{
+  "id": "routines",
+  "label": "Your routines",
+  "match": [
+    {
+      "source": "device",
+      "facts": [
+        "routine"
+      ]
+    }
+  ],
+  "show": {
+    "section": "none",
+    "priority": 40,
+    "max_age": 3600,
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

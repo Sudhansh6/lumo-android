@@ -1,0 +1,47 @@
+# Synthetic only: class<TAB>invented title<TAB>body with one slot<TAB>five invented variants
+newsletter	The Fable Weekly	This week's edition covers {}. Read the digest or unsubscribe in preferences.	urban beekeeping;library renovations;minor league baseball;community gardens;new museum exhibits
+newsletter	Night Sky Issue 12	Tonight's newsletter explains {}. Forward this issue if a friend wants to subscribe.	meteor showers;lunar craters;radio telescopes;solar flares;astronomy clubs
+newsletter	This week's fieldnotes	Our monthly roundup features {} plus three links to essays. Manage your subscription below.	local bookstores;pottery tools;bicycle routes;herb gardens;public art
+newsletter	Mailbox technology bulletin	This edition discusses why {} matter in software. This is a digest, not a notice about your account.	shipping notices;payment receipts;travel updates;two-factor codes;discount banners
+newsletter	The Alder Mailer	In today's issue: an interview about {} and a reading list. You've subscribed to the editorial digest.	student journalism;independent radio;public libraries;paper conservation;museum signs
+newsletter	Saturday reads	Your weekly roundup is ready. The editors selected five essays on {}.	city architecture;trail repair;pilot training;building kits;neighborhood restaurants
+receipt	Payment receipt	We received your payment of {} at Fable Supply. This is your completed transaction receipt.	$6.10;$19.50;$27.95;$42.25;$83.01
+receipt	Paid in full	The charge for {} was processed. Save this receipt for your records.	a desk lamp;a train pass;twelve pencils;a bookcase;a museum ticket
+receipt	Transaction complete	Thanks for paying {} to Hare Studio. The transaction was approved today.	$3.25;$8.45;$15.90;$69.00;$102.98
+receipt	Order confirmation	We charged your card for {}. This receipt confirms payment; dispatch is not yet scheduled.	a blue notebook;a glass mug;a garden fork;a poster frame;a brass keyring
+receipt	Balance settled	Your invoice for {} is now paid. No further payment is due.	alterations;printing;bicycle service;locker rent;a phone case
+receipt	Return confirmation	Your refund of {} was processed back to the original payment method.	$4.00;$12.30;$26.40;$50.25;$63.80
+shipping	Your parcel is on the way	Your {} left the warehouse and is in transit with Lantern Parcel.	coffee grinder;rubber boots;garden hose;tool pouch;pack of pens
+shipping	Delivery attempted	The driver tried to deliver your {} this afternoon. We'll make another attempt tomorrow.	storage shelf;phone stand;desk mat;pan;hiking bag
+shipping	Picked up by courier	The carrier collected your {}. The tracking page shows the parcel in transit.	book order;chair cover;sewing kit;tea set;pet bowl
+shipping	Package delivered	Your {} was delivered to the parcel locker just now.	monitor cable;thermal cup;wool hat;yoga mat;plant pot
+shipping	Dispatch update	We shipped your {}. The courier expects to arrive on Friday.	replacement cable;train poster;paper planner;kit bag;cutting board
+shipping	Out for delivery	Your courier is delivering the {} today. Check your doorstep after the delivery window.	gear order;map print;water bottle;winter socks;fountain pen
+otp	Verification code	Use {} to finish signing in. This code expires in five minutes.	001281;002392;003403;004514;005625
+otp	Login attempt	Your one-time passcode is {}. Do not share it with anybody.	011781;022892;033903;044014;055125
+otp	Confirm account access	Enter {} at the verification screen to continue. If you didn't request this, ignore it.	020189;030299;040309;050419;060529
+otp	Password reset token	Your temporary code to complete the reset is {}. It is valid for ten minutes.	000681;000792;000803;000914;000025
+otp	Authentication required	{} is your verification code for Fable Desk. We didn't charge your card.	012308;023409;034510;045621;056732
+otp	Two-step sign in	Confirm this login with security code {}. Access won't be granted until you enter it.	006280;007391;008402;009513;000624
+people	Message from Ria	Can you bring {} when you visit later? I'll be home from six.	the map;the spare key;the blue folder;your sketchbook;the casserole dish
+people	New message from Ivo	I found your {} at my place. I can bring it on Saturday.	scarf;notebook;water bottle;charger;old photo
+people	Priya messaged you	Do you still want to meet at {}? I can make it just after lunch.	the library;the fountain;the bakery;the riverside cafe;the gallery
+people	A message from Sam	I wasn't sure which {} you wanted, so I picked two. Let me know tomorrow.	paint color;picnic snack;movie time;bus route;walking trail
+people	Mara sent a message	Can you check whether I left my {} in your car? Thanks!	sunglasses;rain coat;shopping bag;umbrella;headphones
+people	Oli replied	That sounds good. I'll ask Jo about {} and text you later.	dinner;meeting early;the spare tickets;our book club;picking up the chairs
+travel	Flight moved	Your booked flight to {} now departs from gate C17. This change applies to your reservation today.	Fable City;Moss Harbor;Willow Bay;Ash Crossing;Loam Point
+travel	Rail itinerary update	Your reserved train for {} is delayed by 35 minutes. Keep the original ticket.	Ember Junction;Fox Hollow;Nettle Ford;Wren Hill;Haven Quay
+travel	Hotel booking confirmed	Your stay at {} is confirmed. Check-in begins at 3 pm tomorrow.	Juniper Inn;Pinecap Hotel;Hazel Lodge;Alder House;Marble Suites
+travel	Boarding now	Passengers on your booked coach to {} should board at stand four.	Linen Town;Fir Crossing;Violet Port;Cedar Bridge;Quill Station
+travel	Seat assignment changed	Your journey to {} is still confirmed. Your new seat is 18A.	Orchard Point;Rook Valley;Pelican Bay;Maple Crossing;Thistle Grove
+travel	Reservation update	Your trip to {} has been rebooked for Tuesday morning after a service cancellation.	Oriel City;Lark End;Lantern Ridge;Beryl Bluff;Myrtle Moor
+promo	Weekend offer	Get 25% off {} today. Shop the sale while stocks last.	new boots;summer hats;bike lights;garden chairs;breakfast jars
+promo	Fable Supply sale	Buy two {} and get the third free. See deal terms in the flyer.	notebooks;plant pots;phone stands;storage bins;wool socks
+promo	Flash deal alert	Save on {} with a promotional coupon before midnight. No purchase has been made.	future flights;shipping labels;tool kits;hotel rooms;event tickets
+promo	One-day special	Our new {} are marked down for members today. Browse the shop to claim the offer.	lamps;scarves;bags;blankets;mugs
+promo	Rewards offer	Unlock a bonus on {} when you shop this weekend. Terms apply.	a future order;seasonal clothing;camera cases;map prints;pet toys
+promo	Last chance to save	Today's ad features free shipping on {} if you place an order by 6 pm.	school supplies;reusable bottles;art prints;pottery sets;garden seeds
+plain	Information update	The help article titled {} is now available. No activity on your account.	Where is my package?;Why did my code fail?;How to track a flight;When cards are charged;How refunds work
+plain	Product demo reminder	Your team's demo shows the sample message {}. It isn't a notice about a real event or purchase.	Your order shipped;Airport gate changed;Confirm a login;Payment successful;Coupon applied
+plain	Account preferences changed	We saved your preference for {}. Nothing was ordered, paid, shipped or booked.	delivery alerts;receipt emails;travel reminders;security codes;offers
+plain	Daily file sync	The document {} finished syncing. This is an automatic file-status update.	Shipping FAQ;Sample receipt;Vacation checklist;Promotion guide;Security handbook

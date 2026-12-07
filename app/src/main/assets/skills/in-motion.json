@@ -1,0 +1,37 @@
+{
+  "id": "in-motion",
+  "label": "In motion",
+  "match": [
+    {
+      "facts": [
+        "timer"
+      ]
+    },
+    {
+      "facts": [
+        "media"
+      ]
+    },
+    {
+      "facts": [
+        "navigation"
+      ]
+    },
+    {
+      "facts": [
+        "call",
+        "ongoing"
+      ]
+    }
+  ],
+  "show": {
+    "section": "now",
+    "priority": 90,
+    "max_age": 86400,
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

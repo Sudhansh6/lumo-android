@@ -1,0 +1,46 @@
+{
+  "id": "kind",
+  "label": "Understand related items",
+  "match": [
+    {
+      "source": "calendar"
+    },
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification"
+    }
+  ],
+  "ask": {
+    "kind": {
+      "type": "choice",
+      "instructions": "What is this personal item? Use other for promotions, newsletters, generic app status, cancelled bookings and unrelated text.",
+      "criteria": {
+        "flight": "A confirmed personal flight",
+        "trip": "A dated personal trip",
+        "stay": "A booked stay",
+        "car": "A rental car booking",
+        "reservation": "A confirmed reservation or ticket",
+        "restaurant": "A restaurant reservation",
+        "food": "An active food order",
+        "shipment": "An order, shipment, delivery, return or refund update",
+        "bill": "A bill requiring review",
+        "missed_call": "A missed personal call",
+        "other": "None of these"
+      }
+    }
+  },
+  "when": {
+    "answers": {
+      "kind": {
+        "confidence": 0.8
+      }
+    }
+  },
+  "show": {
+    "section": "none",
+    "priority": 0,
+    "max_age": 2592000
+  }
+}

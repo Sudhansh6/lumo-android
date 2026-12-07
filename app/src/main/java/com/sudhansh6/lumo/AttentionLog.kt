@@ -1,0 +1,46 @@
+package com.sudhansh6.lumo
+
+import android.content.Context
+import android.util.AtomicFile
+import java.io.File
+import kotlinx.serialization.encodeToString
+
+object AttentionLog {
+    private fun file(context: Context) = AtomicFile(File(context.filesDir, "home/attention.json"))
+    @Synchronized fun read(context: Context): Map<String, Attention> = file(context).let {
+        if (!it.baseFile.exists()) emptyMap() else SkillEngine.json.decodeFromString<Map<String, Attention>>(it.readFully().decodeToString())
+    }
+    fun shown(context: Context, hit: SkillHit, now: Long = System.currentTimeMillis()) = record(context, listOf(hit.attentionKey), "shown", now,
+        minOf(hit.item.end ?: Long.MAX_VALUE, (hit.item.start ?: hit.item.at) + hit.skill.show.maxAge * 1000, hit.skill.until ?: Long.MAX_VALUE))
+
+    fun notification(context: Context, item: LumoNotificationItem, event: String) {
+        val now = System.currentTimeMillis()
+        val hits = SkillEngine.evaluate(listOf(ContextBuilder.notification(item)), UiConfigStore.currentSkills(), now,
+            decisions = MemoryStore.skillState(context).decisions)
+        if (event == "shown") hits.forEach { shown(context, it, now) }
+        else record(context, hits.map { it.attentionKey }, event, now)
+    }
+
+    @Synchronized fun appOpened(context: Context, app: String, now: Long = System.currentTimeMillis()) {
+        if (app.isBlank() || app == context.packageName) return
+        val current = read(context)
+        val next = current.mapValues { (_, stats) -> stats.appOpened(app, now) }
+        if (next != current) save(context, next)
+    }
+    @Synchronized fun expire(context: Context, now: Long = System.currentTimeMillis()) {
+        val current = read(context)
+        val next = current.mapValues { (_, stats) -> if (stats.pendingShown && now >= stats.expiresAt) stats.record("ignored", now) else stats }
+        if (next != current) save(context, next)
+    }
+    private fun save(context: Context, next: Map<String, Attention>) {
+        val target = file(context); target.baseFile.parentFile!!.mkdirs()
+        MemoryStore.writeAtomically(target.baseFile, SkillEngine.json.encodeToString(next.entries.sortedByDescending { it.value.at }.take(2000).associate { it.toPair() }))
+    }
+    @Synchronized fun record(context: Context, keys: Collection<String>, event: String, now: Long = System.currentTimeMillis(), expiresAt: Long? = null) {
+        if (keys.isEmpty()) return
+        val next = read(context).toMutableMap()
+        keys.distinct().forEach { next[it] = (next[it] ?: Attention()).record(event, now).let { value -> if (expiresAt == null) value else value.copy(expiresAt = expiresAt) } }
+        save(context, next)
+    }
+}
+

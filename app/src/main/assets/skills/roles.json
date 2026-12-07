@@ -1,0 +1,43 @@
+{
+  "id": "roles",
+  "label": "People reaching out about roles",
+  "match": [
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification",
+      "facts": [
+        "mail"
+      ]
+    }
+  ],
+  "group": "skill",
+  "ask": {
+    "role_outreach": {
+      "type": "noul",
+      "instructions": "Is a person (a recruiter, founder or hiring manager) personally reaching out to the user about a job, role or hiring conversation, including replies in such a thread? Job-board alerts, newsletters, webinars and mass promotions are not."
+    }
+  },
+  "when": {
+    "answers": {
+      "role_outreach": {
+        "gte": 0.8
+      }
+    }
+  },
+  "show": {
+    "section": "needs",
+    "priority": 96,
+    "max_age": 1209600,
+    "title": "Reached out about roles",
+    "actions": [
+      {
+        "tool": "open"
+      },
+      {
+        "tool": "reply"
+      }
+    ]
+  }
+}

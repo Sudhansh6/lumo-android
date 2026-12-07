@@ -1,0 +1,21 @@
+/* Shared starting styles. A project can override presentation; the native back route is outside this document. */
+*{box-sizing:border-box;caret-color:var(--tint)}
+html{color-scheme:dark;background:var(--canvas);color:var(--label);font:var(--type-body)}
+body{margin:0;padding:var(--space-small) var(--inset) var(--section);overflow-wrap:anywhere}
+main{display:grid;gap:var(--section)}
+h1,h2,h3,p,ul{margin:0}
+h1{font:var(--type-large-title);letter-spacing:var(--track-large-title)}
+h2{font:var(--type-title2);letter-spacing:var(--track-title2);margin-block-end:var(--header-gap)}
+h3{font:var(--type-headline)}
+small,.muted{color:var(--label2);font:var(--type-subhead)}
+p:empty,section:empty,div:empty{display:none}
+[data-shell-button],summary{display:inline-flex;align-items:center;min-height:var(--target);padding:var(--space-tight) var(--space-compact);color:var(--tint);font:var(--type-headline);text-decoration:none;cursor:pointer}
+span[data-shell-button]{cursor:default}
+summary{display:list-item;width:fit-content}
+details:not([open]) > :not(summary){display:none}
+a:focus-visible,summary:focus-visible{outline:1px solid var(--tint)}
+.edit-controls>section{margin-block-start:var(--space-tight)}
+.group{border-radius:var(--radius-group);background:var(--group);overflow:hidden}
+.row{padding:var(--space-small) var(--inset);min-height:var(--row-height)}
+.row+.row{border-top:1px solid var(--separator)}
+.danger{color:var(--danger)}

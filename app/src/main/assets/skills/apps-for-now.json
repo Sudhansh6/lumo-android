@@ -1,0 +1,22 @@
+{
+  "id": "apps-for-now",
+  "label": "Apps for now",
+  "match": [
+    {
+      "source": "device",
+      "facts": [
+        "apps-for-now"
+      ]
+    }
+  ],
+  "show": {
+    "section": "none",
+    "priority": 40,
+    "max_age": 3600,
+    "actions": [
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

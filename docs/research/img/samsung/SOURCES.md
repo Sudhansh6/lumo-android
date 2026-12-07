@@ -1,0 +1,4 @@
+- `now_brief_cards.jpg` ← https://image-stgus.samsung.com/SamsungUS/support/solutions/mobile/phones/galaxy-s/s25/MOB_PH_GS_S25_Get-daily-briefings-on-your-Galaxy-S25-S25-Plus-or-S25-Ultra.jpg (in https://www.samsung.com/us/support/answer/ANS10004605/)
+- `now_brief_hand.jpg` ← https://9to5google.com/wp-content/uploads/sites/4/2025/01/samsung-now-brief-4.jpg (in https://9to5google.com/2025/08/29/galaxy-24-gets-now-brief-one-ui-8-beta/)
+- `now_bar_lock.jpg` ← https://static0.anpoimages.com/wordpress/wp-content/uploads/2025/11/now-bar-lock-screen-1.jpg (in https://www.androidpolice.com/use-samsungs-now-bar-lock-screen-aod-tutorial/)
+- `now_bar_timer.jpg` ← https://static0.anpoimages.com/wordpress/wp-content/uploads/2025/11/a-close-up-of-a-samsung-phone-s-lock-screen-showing-the-now-bar-timer-widget-at-the-bottom.png (in https://www.androidpolice.com/use-samsungs-now-bar-lock-screen-aod-tutorial/)

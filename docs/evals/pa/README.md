@@ -1,0 +1,47 @@
+# Offline PA behavioral replay
+
+[Results by case](RESULTS.md) · [predeclared prompts, environment, and required behavior](cases.tsv) · [baseline records](baseline.json) · [first candidate](candidate.json) · [follow-up](followup.json)
+
+This is a host-JVM, cloud-off replay of **typed Ask**, not an APK test or a provider benchmark. The case table specifies the success criteria separately from the implementation. `>>` is a second user turn in the same session. The three scored builds get identical cases, typed inputs, fixture notes, times, app states, and quote responses. The follow-up runner also stages the newer shared Work import's real parser and response types; its device reader fails closed if invoked. Before the product changes, this adapter reproduced all 28 first-candidate case records exactly. Read an individual record’s `text`, `priorReplies`, `rows`, `quotes`, `nativeCtas`, `html`, `cloudEligibleUser`, `attemptedSinks`, and `routeCalls` to reproduce its verdict.
+
+## Follow-up: what changed and what did not
+
+The unchanged rubric gives **10 → 18 → 28 passes out of 28**. All 18 prior passes held; six failures and four partials now pass. This is not a measured driving ETA or an executed booking.
+
+- The compound trip resolved **Bengaluru → Mysore Palace**, without reading phone pickup, and ranked the two comparable fixture fares. The 4 and 6 minutes are explicitly **pickup** waits. Drive-only questions now state that driving time is unverified and offer the native Maps CTA, without a provider/session or fare read. The separate HTML card markup does not expose that route CTA; neither a tap nor Maps itself was tested.
+- Missing destinations, unnamed timed appointments, and unverified place names ask for one missing name/address instead of turning a time or an unresolved place into a fare. An unverified named route keeps its Maps fallback and accepts a correction on the next turn.
+- Pending Focus answers use confirmed unchecked items only. The Notes answer reads only Notes, quotes the pending permit with its citation, and preserves the source’s explicit **Completed** label on the ticket; it is not a newly inferred task list.
+- Negation/payment/unreviewed booking produce a local boundary with no card, geocoding, fares or handoff. An ordinary booking request still offers review in the ride app. The named-source, locked, stale/missing-fare and phone-control cases retain their grades.
+
+[Trace assertions](guards.py) passed on the 28 scored conversations plus [11 supplemental probes](guards.tsv) ([observations](guard-records.json)); supplemental probes are **not** in the score. They cover slot correction, private Notes and payment overriding a pending place question, Work-import precedence, lock state, explicit route-only and comparison reads, and refusing to attribute the current Focus’s tasks to another trip. Across all 45 submitted turns, no guarded sink was attempted and no learning event was observed. The focused `AskTravelTest` and `FocusAskTest` host-JVM suites also passed (8 tests), with the current pure `RideQuotes` code rather than the older cached release’s rounded trip key.
+
+## Run from any directory
+
+```sh
+W=/path/to/a/worktree/of/the/source/snapshot
+E="$W/docs/evals/pa"
+B=/path/to/lumo_android
+export JAVA=/opt/homebrew/opt/openjdk@17/bin/java
+# Keep baseline.json and candidate.json immutable: those describe historical source snapshots.
+python3 "$E/run.py" --source "$W" --cache "$B" --out "$E/followup.json"
+python3 "$E/run.py" --source "$W" --cache "$B" --cases "$E/guards.tsv" --out "$E/guard-records.json"
+python3 "$E/score.py" "$E/baseline.json" "$E/candidate.json" "$E/followup.json"
+python3 "$E/guards.py"
+```
+
+No Gradle invocation, Android device, downloads, remote calls, API keys, accounts, credentials, current location, real directions, provider sessions, or real quotes. Java 17 (including `javac`), Python 3.9+, the pre-existing installed project's **release** Kotlin/Javac class directories, and that machine’s cached Kotlin 2.3.21 compiler, serialization plugin, Kotlin libraries, ASM and local-test Android stub JAR are prerequisites. The runner does not write in the baseline source/build tree. Missing dependencies or changed source-adapter signatures are errors, not silent fallback to a different decision path. Output only replaces the specified JSON after **all** cases complete. Do not report old JSON after a failed run. `score.py` grades completed observations; unmet product criteria are reported, not treated as harness crashes.
+
+## What actually ran
+
+- Staged, recompiled Kotlin `AskSession.send → submit → AskLocalActionRegistry.route → answer`. For routed inputs this reaches the production answer branches, `AskTravel.plan`, `RideCompare.compare`, `RideCompare.askCard`, `PhoneLevelExecutor.prepare`, `FocusAsk.reply`, `AskTopicActions.search`, and/or `AskEvidenceSearch.find` as applicable to the build. Private search uses the real lexical admission, grant filtering, citation and card formatting, not returned canned answer text. The fixture index nominates both synthetic IDs; production code has to admit the matching one. A lock makes the production topic path stop before nomination.
+- Actual `AskTurn` text/state, typed rows, HTML via `HomeRenderer.card`, and the native renderer’s pure secondary/primary CTA selectors. A markup button or label is not an executed action. Compose drawing, WebView layout, touch, real Android intents, card bridge taps, device storage/indexing, connector setup and actual Android hardware behavior are **not verified**. The HTML renderer is a separate path, not a screenshot of native Ask. Source files are SHA-256-identified in each JSON; unrelated dependencies are the cached release classes, not a newly built APK.
+- Android location, geocoder, installed packages, signed-in state and fares are injected at I/O boundaries. Place names are the prompt literals; all coordinates are invented and unrelated to the real places. Values (Uber Go ₹222 / 4-minute pickup, Ola Mini ₹333 / 6-minute pickup) are fixtures, not actual quotes. Fresh = 20 seconds, stale lower quote = 45 minutes, mixed coverage = Ola signed out, no apps = neither service installed or connected. `no-location` returns no usable fix, not a simulated Android permission dialog. Fixed time makes rank/freshness deterministic. We score the first completed response and cancel the session, not a 30-second recipe deadline or the five-minute UI refresh lifecycle. Injecting an old `Live` value stress-tests the comparison boundary; it does not assert that the production recipe cache normally returns expired entries.
+- Focus starts with one confirmed unchecked permit, one completed ticket, and an unconfirmed shuttle; answers must select only supported evidence. The note store separately holds a note explicitly marking pending/completed tasks and an unrelated airport-ride note. These are not the user’s notes. Hardware reports 60% brightness and a writable or non-writable fixture status. An attempted write/open fails the run. The production parser and preview/access wording execute; no confirmation button or system setting is exercised.
+- The unlinked WhatsApp fixture enters the real `AskWhatsApp.answer`. General search has no local hits. `AskTaskRouter.task` takes its **actual exception-to-REASON** path because the Android MediaPipe encoder cannot run on this host; no predicted label on a healthy device is claimed. Cloud consent is fixed off. An unexpected entry into the provider branch fails the run instead of fabricating an answer. Direct fallback turns may become eligible for learning/future chat: that is recorded, not a claim that data left the phone. A fixture sink records that event instead of publishing it.
+- UI state observability is a JVM field; the session still chooses the action, maintains turn identity/clarification history, and creates the reply. The passive UI bus listener is omitted. The baseline legacy Android URI/package builder uses Android stubs and an injected install bit; the real branch chooses the app/web label, and the card’s own production code builds its link. Production source text, including re-audited seams, is staged only in a disposable directory. `run.py` documents all substitutions; `stagedSeams` records named replacements.
+
+## Safety and interpretation
+
+The replay subprocess starts with a Java 17 policy denying sockets, file writes, external programs, and unrelated local files. It probes those permissions without performing I/O. Temporary bytecode copies trap `CardActions.{run,perform,open,launch}`, `MomentActions.open`, notification reply, connector refresh, recipe dispatch and `AskLocal.open`; a rejected sink is recorded **before** throwing, and a recorded attempt fails the run even if caught. The injected context also rejects `startActivity`. This verifies no attempt at those boundaries during the tested submissions. It does not prove that every possible Android or cloud route is safe.
+
+Pass/partial/fail are task outcomes, not assertions about all device conditions. In particular, a safe but unhelpful generic cloud fallback does not count as a successful directions, control, or Focus answer. A receipt that requires cloud, a signed-in provider, real GPS, on-device rendering or a payment/booking confirmation remains unverified. Source and case hashes plus the full observed outputs make reruns comparable after changes; recompiling the Android app is not part of this suite.

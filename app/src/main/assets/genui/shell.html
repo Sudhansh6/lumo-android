@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://lumo.local/genui/vendor/; img-src data:; font-src 'self'; connect-src 'none'; frame-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<style>{{CSS}}</style>
+</head>
+<body>
+<main id="surface">{{CONTENT}}</main>
+<script>
+// R17: one token set, two schemes; Kotlin pushes later flips through window.lumoTheme.
+window.lumoTheme=function(t){document.documentElement.dataset.theme=t==='light'?'light':'dark'};
+window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
+(function(){
+  var homeScroll = 0, homeFeed = null;
+
+  function visibleFeed(){ return document.querySelector('.launcher-feed:not([hidden])'); }
+  function setFeedMode(){ document.documentElement.classList.toggle('launcher-feed-active', !!visibleFeed()); }
+  function feedCards(feed){ return Array.from(feed.querySelectorAll('[data-feed-key]')); }
+  function feedViewport(){
+    var feed = visibleFeed();
+    if (!feed) return null;
+    var nearest = {key: null, index: 0}, distance = Infinity;
+    feedCards(feed).forEach(function(card, index){
+      var fromTop = Math.abs(card.getBoundingClientRect().top);
+      if (fromTop < distance) { nearest = {key: card.dataset.feedKey, index: index}; distance = fromTop; }
+    });
+    return nearest;
+  }
+  function restoreFeedViewport(saved){
+    var feed = visibleFeed();
+    if (!feed) return false;
+    var cards = feedCards(feed);
+    var selected = saved && (cards.find(function(card){ return card.dataset.feedKey === saved.key; }) ||
+      cards[Math.min(saved.index, cards.length - 1)]);
+    if (selected) {
+      var top = selected.getBoundingClientRect().top;
+      window.scrollTo(0, top + window.scrollY);
+    } else window.scrollTo(0, 0);
+    return true;
+  }
+
+  // Relative time from an absolute instant: the status line stays true between compositions.
+  function relative(at){
+    var mins = (Date.parse(at) - Date.now()) / 60000;
+    if (isNaN(mins)) return ['', false];
+    var m = Math.round(Math.abs(mins));
+    if (m < 1) return ['now', true];
+    if (mins > 0) {
+      if (m < 60) return ['in ' + m + ' min', true];
+      var h = Math.floor(m / 60), r = m % 60;
+      if (h < 6) return ['in ' + h + ' h' + (r ? ' ' + r + ' min' : ''), false];
+      if (h < 24) return ['in ' + h + ' h', false];
+      var d = Math.round(h / 24);
+      return ['in ' + d + (d === 1 ? ' day' : ' days'), false];
+    }
+    if (m < 60) return [m + ' min ago', false];
+    var past = Math.floor(m / 60);
+    return past < 12 ? [past + ' h ago', false] : ['', false];
+  }
+
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+
+  function tick(){
+    var times = document.querySelectorAll('time[data-at]');
+    for (var i = 0; i < times.length; i++) {
+      var r = relative(times[i].getAttribute('data-at'));
+      times[i].textContent = r[0];
+      times[i].hidden = !r[0];
+      times[i].classList.toggle('soon', r[1]);
+    }
+    var clock = document.querySelector('[data-clock]');
+    if (clock) {
+      var now = new Date(), h = now.getHours();
+      if (clock.getAttribute('data-h24') !== '1') h = h % 12 || 12;
+      clock.textContent = (clock.getAttribute('data-h24') === '1' ? pad(h) : h) + ':' + pad(now.getMinutes());
+      var date = document.querySelector('[data-date]');
+      var day = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+      if (date && date.getAttribute('data-date') !== day) {
+        date.setAttribute('data-date', day);
+        date.textContent = now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'long'});
+      }
+    }
+  }
+
+  function show(id){
+    var pages = document.querySelectorAll('.page');
+    if (id !== 'home' && document.querySelector('[data-page-id="home"]:not([hidden])')) {
+      homeScroll = window.scrollY;
+      homeFeed = feedViewport();
+    }
+    for (var i = 0; i < pages.length; i++) pages[i].hidden = pages[i].getAttribute('data-page-id') !== id;
+    setFeedMode();
+    if (id !== 'home' || !restoreFeedViewport(homeFeed)) window.scrollTo(0, id === 'home' && !homeFeed ? homeScroll : 0);
+    if (window.Lumo) window.Lumo.action('page.state', JSON.stringify({open: id !== 'home'}));
+  }
+  window.lumoBack = function(){ show('home'); };
+
+  // R18: on opening Home the Lumo dot glides from the header to the first thing that needs the user, rests on that
+  // row's edge, then fades. Only when something does need them; transform and opacity only; none with reduced motion.
+  window.lumoPoint = function(){
+    var row = document.querySelector('[data-page-id="home"]:not([hidden]) [data-section="needs"] .group > *');
+    if (!row || document.querySelector('.lumo-pointer') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var r = row.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= innerHeight) return;
+    var dot = document.createElement('span');
+    dot.className = 'ai-dot ai-dot--presence ai-dot--active lumo-pointer';
+    dot.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(dot);
+    var half = dot.offsetWidth / 2, x = r.left - half, y = r.top + r.height / 2 - half;
+    var from = 'translate(' + (innerWidth * 0.62 - half) + 'px,' + (-2 * half) + 'px) scale(.6)';
+    var at = 'translate(' + x + 'px,' + y + 'px)';
+    dot.animate([{transform: from, opacity: 0}, {transform: at, opacity: 1, offset: .45}, {transform: at, opacity: 1, offset: .85}, {transform: at + ' scale(.6)', opacity: 0}],
+      {duration: 1800, easing: 'cubic-bezier(.2,.7,.2,1)'}).onfinish = function(){ dot.remove(); };
+  };
+
+  // Snapshot only layout and opaque pin IDs. An update to a pin isn't navigation.
+  function focusViewport(){
+    var section = document.querySelector('[data-focus-section]');
+    var detail = document.querySelector('[data-focus-unpinned]');
+    var bounds = section && section.getBoundingClientRect();
+    return {y: window.scrollY, open: !!(detail && detail.open),
+      top: bounds && bounds.bottom > 0 && bounds.top < window.innerHeight ? bounds.top : null,
+      rows: Array.from(document.querySelectorAll('[data-focus-row]')).filter(function(row){ return row.clientWidth > 0; }).map(function(row){
+        var left = row.getBoundingClientRect().left;
+        var anchors = Array.from(row.querySelectorAll('[data-focus]')).map(function(card){
+          return {id: card.dataset.focus, offset: card.getBoundingClientRect().left - left};
+        });
+        anchors.sort(function(a,b){ return Math.abs(a.offset) - Math.abs(b.offset); });
+        return {key: row.dataset.focusRow, x: row.scrollLeft, anchors: anchors};
+      })};
+  }
+  function restoreFocusViewport(saved, restoreScroll) {
+    var detail = document.querySelector('[data-focus-unpinned]');
+    if (detail) detail.open = saved.open;
+    var rows = Array.from(document.querySelectorAll('[data-focus-row]'));
+    (saved.rows || []).forEach(function(previous){
+      var row = rows.find(function(el){ return el.dataset.focusRow === previous.key; });
+      if (!row) return;
+      var cards = Array.from(row.querySelectorAll('[data-focus]'));
+      var found = null;
+      for (var i = 0; i < previous.anchors.length && found === null; i++) {
+        var anchor = previous.anchors[i];
+        var card = cards.find(function(el){ return el.dataset.focus === anchor.id; });
+        if (card) found = row.scrollLeft + card.getBoundingClientRect().left - row.getBoundingClientRect().left - anchor.offset;
+      }
+      row.scrollLeft = found === null ? previous.x : found;
+    });
+    if (restoreScroll) {
+      var section = document.querySelector('[data-focus-section]');
+      var y = section && saved.top !== null ? window.scrollY + section.getBoundingClientRect().top - saved.top : saved.y;
+      window.scrollTo(0, y);
+    }
+  }
+
+  // K, typed cards: touch & hold an item ([data-follow]) to ask a follow-up about it (Brain's Anything to Anything).
+  var holdTimer = null, held = false;
+  document.addEventListener('touchstart', function(event){
+    var item = event.target.closest('[data-follow]');
+    held = false;
+    if (!item || event.target.closest('button')) return;
+    holdTimer = setTimeout(function(){
+      held = true;
+      item.classList.add('held');
+      setTimeout(function(){ item.classList.remove('held'); }, 260);
+      if (window.Lumo) window.Lumo.action('ask.follow', JSON.stringify({id: item.getAttribute('data-follow')}));
+    }, 520);
+  }, {passive: true});
+  ['touchend', 'touchmove', 'touchcancel'].forEach(function(type){
+    document.addEventListener(type, function(){ clearTimeout(holdTimer); }, {passive: true});
+  });
+  document.addEventListener('contextmenu', function(event){ if (event.target.closest('[data-follow]')) event.preventDefault(); });
+
+  // Swipe left or right on Home to move between its tabs (Home, then each Focus). Rows that scroll sideways keep their swipe.
+  var swipe = null;
+  function scrollsSideways(el){
+    for (; el && el !== document.body; el = el.parentElement) {
+      var x = getComputedStyle(el).overflowX;
+      if ((x === 'auto' || x === 'scroll') && el.scrollWidth > el.clientWidth) return true;
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function(event){
+    var t = event.touches[0];
+    // A sideways swipe that starts on a Home row dismisses that row (R12) instead of switching tabs.
+    swipe = event.touches.length === 1 && !scrollsSideways(event.target) && !event.target.closest('article[data-skill]') ? {x: t.clientX, y: t.clientY, at: Date.now()} : null;
+  }, {passive: true});
+  document.addEventListener('touchend', function(event){
+    var start = swipe; swipe = null;
+    var t = event.changedTouches[0];
+    if (!start || !t || Date.now() - start.at > 700) return;
+    var dx = t.clientX - start.x, dy = t.clientY - start.y;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role=tab]'));
+    var next = tabs[tabs.findIndex(function(tab){ return tab.classList.contains('on'); }) + (dx < 0 ? 1 : -1)];
+    if (!next) return;
+    next.scrollIntoView({inline: 'center', block: 'nearest', behavior: 'smooth'});
+    next.click();
+  }, {passive: true});
+
+  // The overflow button and a stationary hold both ask Android to open the native sheet.
+  var pressTimer = null, pressStart = null, longPressed = false;
+  function cancelFocusPress(){ clearTimeout(pressTimer); pressStart = null; }
+  document.addEventListener('pointerdown', function(event){
+    cancelFocusPress();
+    var card = event.target.closest('.focus[data-focus]');
+    longPressed = false;
+    if (!card || !event.isPrimary || event.button !== 0 || event.target.closest('button:not(.focus-open)')) return;
+    pressStart = {x: event.clientX, y: event.clientY};
+    pressTimer = setTimeout(function(){
+      longPressed = true;
+      if (window.Lumo) window.Lumo.action('focus.options', JSON.stringify({id: card.dataset.focus}));
+    }, 500);
+  });
+  document.addEventListener('pointermove', function(event){
+    if (pressStart && Math.hypot(event.clientX - pressStart.x, event.clientY - pressStart.y) > 8) cancelFocusPress();
+  }, {passive: true});
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function(type){
+    document.addEventListener(type, cancelFocusPress);
+  });
+  document.addEventListener('scroll', cancelFocusPress, true);
+  document.addEventListener('contextmenu', function(event){ if (event.target.closest('.focus')) event.preventDefault(); });
+
+  document.addEventListener('click', function(event){
+    if (held) { held = false; event.preventDefault(); return; }
+    var card = event.target.closest('.focus[data-focus]');
+    var button = event.target.closest('button');
+    if (longPressed && card && event.detail !== 0) { longPressed = false; event.preventDefault(); return; }
+    if (card && (!button || button.classList.contains('focus-open'))) {
+      if (window.Lumo) window.Lumo.action('focus.open', JSON.stringify({id: card.dataset.focus}));
+      return;
+    }
+    if (!button) return;
+    if (button.dataset.open) { show(button.dataset.open); return; }
+    if (button.hasAttribute('data-back')) { show('home'); return; }
+    if (!window.Lumo) return;
+    if (button.dataset.uri) { window.Lumo.open(button.dataset.uri); return; }
+    if (button.dataset.search) { window.Lumo.search(button.dataset.search); return; }
+    if (button.dataset.action) { window.Lumo.action(button.dataset.action, JSON.stringify({id: button.dataset.id || ''})); }
+  });
+  // R12: drag a Home row sideways; past a third of its width it slides away and Lumo hears "Not now".
+  var drag = null, dragged = 0;
+  document.addEventListener('pointerdown', function(event){
+    var row = event.target.closest('article[data-skill]');
+    drag = row && event.isPrimary && !event.target.closest('details.row-more[open]') ? {row: row, x: event.clientX, y: event.clientY, dx: 0, on: false} : null;
+  });
+  document.addEventListener('pointermove', function(event){
+    if (!drag) return;
+    var dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!drag.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) { drag = null; return; }
+      if (Math.abs(dx) < 14) return;
+      drag.on = true; cancelRowHold(); closeRowMenus(null);
+    }
+    drag.dx = dx;
+    drag.row.style.transition = 'none';
+    drag.row.style.transform = 'translateX(' + dx + 'px)';
+    drag.row.style.opacity = String(Math.max(0.25, 1 - Math.abs(dx) / drag.row.offsetWidth));
+  }, {passive: true});
+  function settle(row, dismiss, dx){
+    row.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+    if (!dismiss) { row.style.transform = ''; row.style.opacity = ''; return; }
+    row.style.transform = 'translateX(' + (dx > 0 ? 110 : -110) + '%)'; row.style.opacity = '0';
+    setTimeout(function(){
+      row.style.height = row.offsetHeight + 'px'; row.style.overflow = 'hidden';
+      row.style.transition = 'height .2s ease-out, margin .2s ease-out';
+      requestAnimationFrame(function(){ row.style.height = '0'; row.style.margin = '0'; });
+    }, 180);
+    if (window.Lumo) window.Lumo.action('skill.dismiss', JSON.stringify({id: row.dataset.skill}));
+  }
+  document.addEventListener('pointerup', function(){
+    var d = drag; drag = null;
+    if (!d || !d.on) return;
+    dragged = Date.now();
+    settle(d.row, Math.abs(d.dx) > d.row.offsetWidth / 3, d.dx);
+  });
+  document.addEventListener('pointercancel', function(){ var d = drag; drag = null; if (d && d.on) settle(d.row, false, 0); });
+  document.addEventListener('click', function(event){
+    if (Date.now() - dragged < 400) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+  var shownSkills = new Set();
+  var skillObserver = new IntersectionObserver(function(entries){
+    entries.forEach(function(entry){
+      var token = entry.target.dataset.skill;
+      if (entry.isIntersecting && !shownSkills.has(token) && window.Lumo) {
+        shownSkills.add(token); window.Lumo.action('skill.shown', JSON.stringify({id:token}));
+      }
+    });
+  }, {threshold:0.5});
+  function observeSkills(){ document.querySelectorAll('[data-skill]').forEach(function(row){ skillObserver.observe(row); }); }
+  new MutationObserver(observeSkills).observe(document.body,{childList:true,subtree:true});
+  observeSkills();
+  // Home rows (P17): the ⋯ button or a stationary hold opens the row's in-place menu; one at a time, and a tap
+  // outside or on a menu item closes it.
+  function closeRowMenus(keep){ document.querySelectorAll('details.row-more[open]').forEach(function(menu){ if (menu !== keep) menu.open = false; }); }
+  document.addEventListener('toggle', function(event){
+    if (event.target.matches && event.target.matches('details.row-more') && event.target.open) closeRowMenus(event.target);
+  }, true);
+  var rowTimer = null, rowStart = null, rowHeld = false;
+  function cancelRowHold(){ clearTimeout(rowTimer); rowStart = null; }
+  document.addEventListener('pointerdown', function(event){
+    cancelRowHold();
+    rowHeld = false;
+    if (!event.target.closest('details.row-more')) closeRowMenus(null);
+    var row = event.target.closest('[data-skill]');
+    if (!row || !event.isPrimary || event.target.closest('button, summary, a')) return;
+    rowStart = {x: event.clientX, y: event.clientY};
+    rowTimer = setTimeout(function(){
+      var menu = row.querySelector('details.row-more');
+      if (menu) { rowHeld = true; menu.open = true; }
+    }, 500);
+  });
+  document.addEventListener('pointermove', function(event){
+    if (rowStart && Math.hypot(event.clientX - rowStart.x, event.clientY - rowStart.y) > 8) cancelRowHold();
+  }, {passive: true});
+  ['pointerup', 'pointercancel'].forEach(function(type){ document.addEventListener(type, cancelRowHold); });
+  document.addEventListener('scroll', cancelRowHold, true);
+  document.addEventListener('click', function(event){
+    if (rowHeld) { rowHeld = false; event.preventDefault(); event.stopPropagation(); return; }
+    if (event.target.closest('.row-menu button')) setTimeout(function(){ closeRowMenus(null); }, 0);
+    // R5: tap a Needs-you row to read its whole message; Reply stays beside it.
+    var need = event.target.closest('[data-skill] .need');
+    if (need && !event.target.closest('button, summary, a, details')) need.classList.toggle('open');
+  }, true);
+  document.addEventListener('contextmenu', function(event){ if (event.target.closest('[data-skill]')) event.preventDefault(); });
+  // A ride card's place, changed inline (RideCompare.retarget); the card redraws on "ride.changed".
+  document.addEventListener('submit', function(event){
+    var form = event.target.closest('form[data-ride]');
+    if (!form) return;
+    event.preventDefault();
+    var input = form.querySelector('input');
+    var text = input ? input.value.trim() : '';
+    if (input) input.blur();
+    if (text && window.Lumo) window.Lumo.action('ride.retarget', JSON.stringify({id: form.dataset.ride, text: text}));
+  });
+
+  // Horizontal scrollers (Focus cards or any overflow-x row): the shell's pager would take every
+  // horizontal drag, so tell native where they are and whether each is at its start/end; the row
+  // then scrolls first and the page turns only from its edge (NestedHorizontal.kt). Geometry only.
+  var rows = [], rowsSent = '', rowsQueued = false, rescan = false;
+  function findRows(){
+    rows = [];
+    var all = document.getElementById('surface').getElementsByTagName('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.scrollWidth <= el.clientWidth + 1) continue;
+      var ox = getComputedStyle(el).overflowX;
+      if (ox === 'auto' || ox === 'scroll') rows.push(el);
+    }
+  }
+  function reportRows(){
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var el = rows[i], r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue; // hidden page or collapsed
+      var max = el.scrollWidth - el.clientWidth, x = Math.abs(el.scrollLeft);
+      out.push([Math.round(r.left), Math.round(r.top + window.scrollY), Math.round(r.right), Math.round(r.bottom + window.scrollY),
+        x <= 1 ? 1 : 0, x >= max - 1 ? 1 : 0].join(','));
+    }
+    var s = out.join(';');
+    if (s === rowsSent) return;
+    rowsSent = s;
+    if (window.Lumo) window.Lumo.action('hscroll.rows', JSON.stringify({rows: s}));
+  }
+  function queueRows(full){
+    rescan = rescan || full;
+    if (rowsQueued) return;
+    rowsQueued = true;
+    requestAnimationFrame(function(){
+      rowsQueued = false;
+      if (rescan) { rescan = false; findRows(); }
+      reportRows();
+    });
+  }
+  function layoutChanged(){ queueRows(true); }
+  window.addEventListener('resize', layoutChanged);
+  window.addEventListener('load', layoutChanged);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutChanged);
+  new MutationObserver(layoutChanged).observe(document.getElementById('surface'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style']});
+  // A row scrolling only moves its edges: no rescan.
+  document.addEventListener('scroll', function(event){ if (rows.indexOf(event.target) >= 0) queueRows(false); }, true);
+  // A data update (Home rebuilt after view.updated): the new content replaces the old in place. The page the
+  // user has open, the scroll position and each row's horizontal position stay: data never navigates (ShellNav).
+  window.lumoPatch = function(html){
+    var open = null, pages = document.querySelectorAll('.page');
+    for (var i = 0; i < pages.length; i++) if (!pages[i].hidden) open = pages[i].getAttribute('data-page-id');
+    var feed = feedViewport(), focus = focusViewport(), x = [];
+    for (var j = 0; j < rows.length; j++) x.push(rows[j].scrollLeft);
+    document.getElementById('surface').innerHTML = html;
+    var next = document.querySelectorAll('.page'), found = false;
+    for (var k = 0; k < next.length; k++) if (next[k].getAttribute('data-page-id') === open) found = true;
+    if (found) { for (var m = 0; m < next.length; m++) next[m].hidden = next[m].getAttribute('data-page-id') !== open; }
+    else if (open && open !== 'home') show('home'); // the open page is gone: Home, at its own scroll
+    setFeedMode();
+    findRows();
+    for (var n = 0; n < rows.length && n < x.length; n++) rows[n].scrollLeft = x[n];
+    if (found || !open) {
+      // A surviving card stays in view if items arrived or reordered. Otherwise clamp its old index.
+      if (!restoreFeedViewport(feed)) {
+        if (feed) window.scrollTo(0, 0); // Sections have no equivalent feed position.
+        restoreFocusViewport(focus, !feed);
+      }
+    } else restoreFocusViewport(focus, false);
+    tick();
+    queueRows(true);
+    return 1;
+  };
+  setFeedMode();
+  layoutChanged();
+  tick();
+  setInterval(tick, 30000);
+  document.addEventListener('visibilitychange', function(){ if (!document.hidden) tick(); });
+})();
+</script>
+<script>{{OPENUI}}</script>
+</body>
+</html>

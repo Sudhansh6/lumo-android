@@ -1,0 +1,42 @@
+{
+  "_doc": "Ride services Lumo compares and opens. Lumo can edit this file. A link is a list of parts: a string part is kept only when every {placeholder} in it has a value; a list part keeps its first alternative that does. Placeholders: {pickup.lat} {pickup.lng} {drop.lat} {drop.lng} {name} (the place's words, URL-encoded). 'requires' drops the whole link without that point. 'book' opens the app at this trip (the user confirms there); 'quote' is the service's own page that shows fares in the user's signed-in session. 'products' maps a fare's product name to a comparable category.",
+  "services": [
+    {
+      "id": "uber", "name": "Uber", "package": "com.ubercab", "web": "https://m.uber.com/",
+      "book": {"parts": [
+        "https://m.uber.com/ul/?action=setPickup",
+        ["&pickup%5Blatitude%5D={pickup.lat}&pickup%5Blongitude%5D={pickup.lng}", "&pickup=my_location"],
+        "&dropoff%5Blatitude%5D={drop.lat}&dropoff%5Blongitude%5D={drop.lng}",
+        "&dropoff%5Bnickname%5D={name}&dropoff%5Bformatted_address%5D={name}"
+      ]},
+      "quote": {"parts": [
+        "https://m.uber.com/go/product-selection?pickup=%7B%22latitude%22%3A{pickup.lat}%2C%22longitude%22%3A{pickup.lng}%7D&drop%5B0%5D=%7B%22latitude%22%3A{drop.lat}%2C%22longitude%22%3A{drop.lng}%7D"
+      ], "requires": ["pickup", "drop"]},
+      "products": {"go": "standard car", "ubergo": "standard car", "uber go": "standard car", "uberx": "standard car"}
+    },
+    {
+      "id": "ola", "name": "Ola", "package": "com.olacabs.customer", "web": "https://book.olacabs.com/", "countries": ["in"],
+      "book": {"parts": [
+        "olacabs://app/launch?landing_page=bk",
+        "&lat={pickup.lat}&lng={pickup.lng}",
+        "&drop_lat={drop.lat}&drop_lng={drop.lng}"
+      ], "requires": ["drop"]},
+      "quote": {"parts": [
+        "https://book.olacabs.com/?serviceType=p2p&lat={pickup.lat}&lng={pickup.lng}&drop_lat={drop.lat}&drop_lng={drop.lng}"
+      ], "requires": ["pickup", "drop"]},
+      "products": {"mini": "standard car"}
+    },
+    {
+      "id": "lyft", "name": "Lyft", "package": "me.lyft.android", "countries": ["us", "ca"],
+      "_note": "No web: Lyft stopped web booking in 2023 and its API needs a Lyft Business deal.",
+      "book": {"parts": [
+        "lyft://ridetype?id=lyft",
+        "&pickup[latitude]={pickup.lat}&pickup[longitude]={pickup.lng}",
+        "&destination[latitude]={drop.lat}&destination[longitude]={drop.lng}"
+      ]}
+    },
+    {"id": "namma_yatri", "name": "Namma Yatri", "package": "in.juspay.nammayatri", "countries": ["in"]},
+    {"id": "rapido", "name": "Rapido", "package": "com.rapido.passenger", "countries": ["in"]}
+  ],
+  "otherRideApps": ["com.bluesmart.blusmartapp"]
+}

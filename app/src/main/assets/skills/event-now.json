@@ -1,0 +1,27 @@
+{
+  "id": "event-now",
+  "label": "Starts soon",
+  "match": [
+    {
+      "source": "calendar"
+    }
+  ],
+  "when": {
+    "before": 1800,
+    "after": 0
+  },
+  "show": {
+    "section": "needs",
+    "priority": 90,
+    "max_age": 1800,
+    "actions": [
+      {
+        "tool": "open"
+      },
+      {
+        "tool": "ride",
+        "to": "{place}"
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "scan",
+  "label": "Scan at a restaurant",
+  "match": [
+    {
+      "source": "calendar",
+      "title": "dinner|lunch|brunch|breakfast|restaurant|dining"
+    }
+  ],
+  "when": {
+    "before": 0,
+    "after": 21600
+  },
+  "show": {
+    "section": "now",
+    "priority": 80,
+    "max_age": 21600,
+    "actions": [
+      {
+        "tool": "scan",
+        "label": "Scan to pay"
+      },
+      {
+        "tool": "open"
+      }
+    ]
+  }
+}

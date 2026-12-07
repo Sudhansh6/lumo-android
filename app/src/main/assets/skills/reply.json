@@ -1,0 +1,36 @@
+{
+  "id": "reply",
+  "label": "Reply to people",
+  "match": [
+    {
+      "facts": [
+        "person",
+        "message"
+      ],
+      "not": [
+        {
+          "source": "calendar"
+        },
+        {
+          "facts": [
+            "code"
+          ]
+        }
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 85,
+    "max_age": 172800,
+    "actions": [
+      {
+        "tool": "reply"
+      },
+      {
+        "tool": "open"
+      }
+    ]
+  },
+  "group": "sender"
+}

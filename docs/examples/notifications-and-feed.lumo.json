@@ -1,0 +1,11 @@
+{
+  "files": {
+    "shell.json": {
+      "swipeRight": "notifications"
+    },
+    "pages/home.json": {
+      "layout": "vertical_feed",
+      "query": "home"
+    }
+  }
+}

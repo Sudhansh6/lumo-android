@@ -1,0 +1,70 @@
+package com.sudhansh6.lumo
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class PreviewDirection {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("incoming") INCOMING,
+    @SerialName("outgoing") OUTGOING;
+
+    companion object {
+        internal fun fromReader(value: String) = when (value) {
+            "incoming" -> INCOMING
+            "outgoing" -> OUTGOING
+            else -> UNKNOWN
+        }
+    }
+}
+
+@Serializable
+enum class ChatListScope {
+    @SerialName("unknown") UNKNOWN,
+    @SerialName("active") ACTIVE,
+    @SerialName("archived") ARCHIVED;
+
+    companion object {
+        internal fun fromReader(value: String?) = when (value) {
+            "active" -> ACTIVE
+            "archived" -> ARCHIVED
+            else -> UNKNOWN
+        }
+    }
+}
+
+/** One readable item from a web source (a page, a section of it, or one of its links). Stored encrypted. */
+@Serializable
+data class WebContextItem(
+    val source: String,
+    val thread: String,
+    val from: String,
+    val preview: String,
+    val ts: Long,
+    val unread: Int,
+    val url: String,
+    /** Only a messages site's chat-list reader can establish direction. Stored under the original WhatsApp key names. Older saved rows default to unknown. */
+    @SerialName("whatsAppDirection") val previewDirection: PreviewDirection = PreviewDirection.UNKNOWN,
+    @SerialName("whatsAppSender") val previewSender: String = "",
+    /** Membership in the last observed active list, not an attribute inferred from retained history. */
+    @SerialName("whatsAppListScope") val listScope: ChatListScope = ChatListScope.UNKNOWN,
+)
+
+/** Pure bounds for stored web items. ContextStore/WebItemFiles own the I/O and encryption. */
+object WebContextWriter {
+    const val MAX_ITEMS = 200
+
+    fun normalize(items: List<WebContextItem>, cap: Int = MAX_ITEMS): List<WebContextItem> = items.asSequence()
+        .filter { it.source.isNotBlank() && it.thread.isNotBlank() && it.preview.isNotBlank() }
+        .map { item ->
+            item.copy(
+                from = item.from.replace(Regex("\\s+"), " ").trim().take(180),
+                preview = item.preview.replace(Regex("\\s+"), " ").trim().take(WebReadable.ITEM_TEXT),
+                unread = item.unread.coerceAtLeast(0),
+                url = WebUrls.normalize(item.url).orEmpty()
+            )
+        }
+        .distinctBy { it.thread }
+        .take(cap.coerceAtLeast(0))
+        .toList()
+}

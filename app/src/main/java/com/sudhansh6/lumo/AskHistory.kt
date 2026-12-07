@@ -1,0 +1,93 @@
+package com.sudhansh6.lumo
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Ask's history: the chats saved to Notes ([AskArchive]), newest first. Tap reopens one as the current
+ * chat to continue; hold deletes it, with Undo until the line goes away or the page closes.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun AskHistory(session: AskSession, onClose: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    var chats by remember { mutableStateOf<List<NotePage>?>(null) }
+    var deleting by remember { mutableStateOf<NotePage?>(null) }
+    var gone by remember { mutableStateOf(emptySet<String>()) }
+    // A delete the user didn't undo completes even if the page closes first.
+    fun commit(page: NotePage) {
+        gone = gone + page.id
+        CoroutineScope(Dispatchers.IO).launch { AskArchive.delete(context, page.id) }
+    }
+    LaunchedEffect(session.saving) { if (!session.saving) chats = withContext(Dispatchers.IO) { AskArchive.list(context) } }
+    LaunchedEffect(deleting) {
+        val page = deleting ?: return@LaunchedEffect
+        delay(UNDO_MILLIS)
+        commit(page)
+        deleting = null
+    }
+    DisposableEffect(Unit) { onDispose { deleting?.let(::commit) } }
+
+    LumoPage("Chats", onBack = onClose, scroll = false,
+        subtitle = "Tap one to continue it; hold to delete.",
+        actions = { if (session.canSave) LumoComponents.PillButton("Save current", LumoComponents.PillVariant.Quiet, onClick = session::saveThenClear) }) {
+        val shown = chats?.filterNot { it.id == deleting?.id || it.id in gone }
+        LazyColumn(Modifier.weight(1f), contentPadding = pageBottomPadding()) {
+            when {
+                shown == null -> item { Text("Loading chats\u2026", style = LumoType.subhead, color = LumoPalette.Label2) }
+                shown.isEmpty() -> item { Text("No chats yet. Ask something and it shows up here.", style = LumoType.subhead, color = LumoPalette.Label2) }
+                else -> items(shown, key = { it.id }) { page ->
+                    val delete = {
+                        deleting?.let(::commit)
+                        deleting = page
+                    }
+                    LumoComponents.ListRow(
+                        page.title,
+                        Modifier.combinedClickable(onClickLabel = "Continue chat", onLongClickLabel = "Delete chat",
+                            onLongClick = delete, onClick = { session.reopen(page); onClose() })
+                            .semantics { customActions = listOf(CustomAccessibilityAction("Delete chat") { delete(); true }) },
+                        subtitle = DateUtils.getRelativeTimeSpanString(page.updatedAt).toString(),
+                        divider = page != shown.last(), horizontalPadding = 0.dp
+                    )
+                }
+            }
+        }
+        deleting?.let { page ->
+            Row(Modifier.fillMaxWidth().padding(bottom = LumoSpace.compact), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(LumoSpace.small)) {
+                Text("Deleted \u201c${page.title}\u201d", Modifier.weight(1f), style = LumoType.footnote, color = LumoPalette.Label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LumoComponents.PillButton("Undo", LumoComponents.PillVariant.Quiet, onClick = { deleting = null })
+            }
+        }
+    }
+}
+
+private const val UNDO_MILLIS = 5_000L

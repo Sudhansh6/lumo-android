@@ -1,0 +1,62 @@
+{
+  "id": "flight",
+  "label": "Flight day",
+  "match": [
+    {
+      "source": "calendar"
+    },
+    {
+      "source": "mail"
+    },
+    {
+      "source": "notification",
+      "facts": [
+        "mail"
+      ]
+    }
+  ],
+  "show": {
+    "section": "needs",
+    "priority": 100,
+    "max_age": 604800,
+    "actions": [
+      {
+        "tool": "open",
+        "label": "Open ticket"
+      },
+      {
+        "tool": "status",
+        "label": "Flight status"
+      },
+      {
+        "tool": "ride",
+        "label": "Ride to airport",
+        "to": "{origin}"
+      },
+      {
+        "tool": "ask",
+        "label": "Gate reminder",
+        "text": "Set a gate-closing reminder for {title}"
+      },
+      {
+        "tool": "ask",
+        "label": "Destination time",
+        "text": "What is the destination time for {title}?"
+      }
+    ]
+  },
+  "ask": {
+    "trip": {
+      "type": "noul",
+      "instructions": "Is this a current personal flight or trip with a definite date and destination, not an offer, newsletter, unrelated email or cancelled booking?"
+    }
+  },
+  "when": {
+    "before": 86400,
+    "answers": {
+      "trip": {
+        "gte": 0.8
+      }
+    }
+  }
+}

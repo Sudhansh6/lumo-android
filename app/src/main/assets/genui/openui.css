@@ -1,0 +1,65 @@
+/* OpenUI cards (OpenUiView.kt, openui.js). Only LumoTheme tokens (lumo-tokens.css) and the shared motion vars, so a
+   light token set swaps in without touching this file. One AI dot, one primary button, editors open in place. */
+.ou-page body{padding:0}
+.ou{display:flex;flex-direction:column;gap:var(--space-small);padding:var(--space-compact) var(--inset) var(--space-small);color:var(--label)}
+.ou-stack{display:flex;flex-direction:column;gap:var(--space-small)}
+.ou-line{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-tight);font:var(--type-headline);letter-spacing:var(--track-headline);color:var(--label)}
+.ou-line>.ai-dot{width:auto;padding:0;align-self:center;margin-right:var(--space-tight)}
+.ou-text{margin:0;font:var(--type-subhead);letter-spacing:var(--track-subhead);color:var(--label2)}
+.ou-value{font-variant-numeric:tabular-nums}
+
+/* Typed values: a tinted chip in a 44 dp target; the chevron turns while its editor is open. */
+.ou-field{display:inline-flex;align-items:center;min-height:var(--target)}
+.ou-chip{display:inline-flex;align-items:center;gap:var(--space-tight);min-height:calc(var(--target) - var(--space-compact));padding:0 var(--space-compact) 0 var(--space-small);border-radius:var(--radius-pill);background:var(--tintFill);color:var(--tint);font:var(--type-headline);letter-spacing:var(--track-headline);font-variant-numeric:tabular-nums;transition:transform var(--press) var(--ease),opacity var(--press) var(--ease)}
+.ou-chip .glyph{width:var(--icon-row);height:var(--icon-row);-webkit-mask-size:var(--icon-row) var(--icon-row);mask-size:var(--icon-row) var(--icon-row)}
+.ou-down{transform:rotate(90deg);transition:transform var(--content) var(--ease)}
+.ou-field[aria-expanded=true] .ou-down{transform:rotate(-90deg)}
+.ou-field:active .ou-chip,.ou-count button:active{transform:scale(.97);opacity:.8}
+.ou-count{display:inline-flex;align-items:center;border-radius:var(--radius-pill);background:var(--tintFill);color:var(--tint);font:var(--type-headline);font-variant-numeric:tabular-nums}
+.ou-count button{width:var(--target);min-height:var(--target);text-align:center;color:var(--tint)}
+
+/* Rows: an inset group; the trailing value (a price, a time) is the number to read. */
+.ou-group{background:var(--group);border-radius:var(--radius-group);overflow:hidden}
+.ou-row{position:relative;display:flex;align-items:center;gap:var(--space-small);width:100%;min-height:var(--row-height);padding:var(--space-small) var(--inset);text-align:left;transition:background var(--press) var(--ease)}
+.ou-row+.ou-row::before{content:"";position:absolute;top:0;right:0;left:var(--inset);height:1px;background:var(--separator);transform:scaleY(.5);transform-origin:top}
+button.ou-row:active{background:var(--groupPressed)}
+.ou-row-text{display:flex;flex-direction:column;flex:1;min-width:0}
+.ou-row-title{font:var(--type-body);letter-spacing:var(--track-body);color:var(--label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ou-row-sub{font:var(--type-footnote);letter-spacing:var(--track-footnote);color:var(--label2);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ou-row-trail{flex:none;font:var(--type-headline);letter-spacing:var(--track-headline);color:var(--label);font-variant-numeric:tabular-nums}
+.ou[aria-busy=true] .ou-group{animation:ou-wait 1.2s ease-in-out infinite alternate}
+@keyframes ou-wait{to{opacity:.55}}
+
+/* Buttons: the first is the primary (tint fill, canvas text), any later one secondary. */
+.ou-primary,.ou-secondary{display:flex;align-items:center;justify-content:center;width:100%;min-height:var(--target);padding:0 var(--inset);border-radius:var(--radius-pill);font:var(--type-headline);letter-spacing:var(--track-headline);text-align:center;transition:transform var(--press) var(--ease),opacity var(--press) var(--ease)}
+.ou-primary{background:var(--tint);color:var(--canvas)}
+.ou-secondary{background:var(--tintFill);color:var(--tint)}
+.ou-primary:active,.ou-secondary:active{transform:scale(.97);opacity:.8}
+
+/* Editors, in place under their line (motion `reveal`). */
+.ou-edit{display:flex;flex-direction:column;gap:var(--space-tight);padding:var(--space-compact);background:var(--group);border-radius:var(--radius-group);animation:ou-reveal var(--content) var(--ease) both}
+@keyframes ou-reveal{from{opacity:0;transform:translateY(var(--space-compact))}}
+.ou-hint{margin:0;padding:var(--space-tight) var(--space-compact) 0;font:var(--type-section-header);letter-spacing:var(--track-section-header);color:var(--label3)}
+.ou-hint[hidden]{display:none}
+.ou-list{display:flex;flex-direction:column}
+.ou-pick{display:flex;flex-direction:column;justify-content:center;min-height:var(--row-height);padding:var(--space-tight) var(--space-compact);border-radius:var(--radius-group);transition:background var(--press) var(--ease)}
+.ou-pick:active{background:var(--groupPressed)}
+.ou-pick-title{font:var(--type-body);letter-spacing:var(--track-body);color:var(--label)}
+.ou-pick.on .ou-pick-title{color:var(--tint)}
+.ou-pick-sub{font:var(--type-footnote);letter-spacing:var(--track-footnote);color:var(--label2)}
+.ou-search{width:100%;min-height:var(--target);padding:0 var(--space-small);border:0;border-radius:var(--radius-group);background:var(--canvas);color:var(--label);font:var(--type-body);letter-spacing:var(--track-body);caret-color:var(--tint);outline:none;-webkit-appearance:none}
+.ou-search::placeholder{color:var(--label3)}
+.ou-cal-head{display:flex;align-items:center;padding-left:var(--space-compact)}
+.ou-cal-title{flex:1;font:var(--type-headline);letter-spacing:var(--track-headline);color:var(--label)}
+.ou-icon{display:inline-flex;align-items:center;justify-content:center;width:var(--target);height:var(--target);color:var(--label2)}
+.ou-icon:disabled,.ou-day:disabled,.ou-plain:disabled{color:var(--label3)}
+.ou-cal{display:grid;grid-template-columns:repeat(7,1fr);row-gap:var(--space-tight)}
+.ou-wd{text-align:center;font:var(--type-caption);letter-spacing:var(--track-caption);color:var(--label3)}
+.ou-day{justify-self:center;width:var(--target);height:var(--target);border-radius:var(--radius-pill);text-align:center;font:var(--type-callout);letter-spacing:var(--track-callout);color:var(--label);font-variant-numeric:tabular-nums}
+.ou-day.today{color:var(--tint)}
+.ou-day.on,.ou-slot.on{background:var(--tint);color:var(--canvas)}
+.ou-times{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-tight)}
+.ou-slot{min-height:var(--target);border-radius:var(--radius-pill);text-align:center;font:var(--type-callout);letter-spacing:var(--track-callout);color:var(--label);font-variant-numeric:tabular-nums}
+.ou-day:not(:disabled):not(.on):active,.ou-slot:not(.on):active{background:var(--groupPressed)}
+.ou-nav{display:flex;justify-content:space-between}
+.ou-plain{min-height:var(--target);padding:0 var(--space-small);color:var(--tint);font:var(--type-subhead);letter-spacing:var(--track-subhead)}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GestureMotion.unlock (UNLOCK_MS = 180): Home fades in over the lock surface. Window animations cannot read Kotlin constants; keep in sync. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/fast_out_slow_in"
+    android:fromAlpha="0"
+    android:toAlpha="1"
+    android:duration="180" />
