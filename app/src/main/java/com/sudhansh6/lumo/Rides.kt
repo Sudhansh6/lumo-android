@@ -1,7 +1,6 @@
 package com.sudhansh6.lumo
 
 import android.content.Context
-import java.io.File
 import java.util.Locale
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -11,7 +10,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** A link template from assets/connectors/rides.json: see that file's _doc for the part and placeholder rules. */
+/** A link template from a skill's `ride.json`: see assets/skills/README.md for the part and placeholder rules. */
 @Serializable
 data class RideLink(val parts: List<JsonElement> = emptyList(), val requires: Set<String> = emptySet())
 
@@ -28,26 +27,29 @@ data class RideService(
     val linkPrefix: String? get() = (book?.parts?.firstOrNull() as? JsonPrimitive)?.contentOrNull?.let { it.substringBefore('?') + "?" }
 }
 
+/** `skills/rides/rides.json`: the services' order (the first that can carry a place's words is the default) and other ride apps. */
 @Serializable
-private data class RidesFile(val services: List<RideService> = emptyList(), val otherRideApps: Set<String> = emptySet())
+private data class RidesFile(val order: List<String> = emptyList(), val otherRideApps: Set<String> = emptySet())
+private data class RideSkills(val services: List<RideService>, val otherRideApps: Set<String>)
 
 /**
- * Ride services are data (assets/connectors/rides.json), not Kotlin branches: adding a service or fixing its link is a
- * file edit. LumoApplication loads the file in every process; JVM unit tests read the bundled copy.
+ * Ride services are data (a `ride.json` in each service's skill folder), not Kotlin branches: adding a service or fixing
+ * its link is a file edit. LumoApplication loads them in every process; JVM unit tests read the bundled copies.
  */
 object Rides {
-    private const val ASSET = "connectors/rides.json"
     private val json = Json { ignoreUnknownKeys = true }
-    @Volatile private var cache: RidesFile? = null
+    @Volatile private var cache: RideSkills? = null
 
-    private fun parse(text: String) = runCatching { json.decodeFromString(RidesFile.serializer(), text) }.getOrNull()?.takeIf { it.services.isNotEmpty() }
-
-    fun load(context: Context) {
-        if (cache == null) runCatching { context.assets.open(ASSET).bufferedReader().use { it.readText() } }.getOrNull()?.let(::parse)?.let { cache = it }
+    private fun read(context: Context?): RideSkills? {
+        val services = SkillFiles.read(context, "ride.json").mapNotNull { runCatching { json.decodeFromString(RideService.serializer(), it.second) }.getOrNull() }
+        if (services.isEmpty()) return null
+        val file = SkillFiles.read(context, "rides.json").firstOrNull()?.let { runCatching { json.decodeFromString(RidesFile.serializer(), it.second) }.getOrNull() } ?: RidesFile()
+        return RideSkills(services.sortedBy { file.order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }, file.otherRideApps)
     }
 
-    private fun file(): RidesFile = cache ?: listOf("src/main/assets/$ASSET", "app/src/main/assets/$ASSET").map { File(it) }
-        .firstOrNull { it.isFile }?.let { parse(it.readText()) }?.also { cache = it } ?: RidesFile()
+    fun load(context: Context) { if (cache == null) runCatching { read(context) }.getOrNull()?.let { cache = it } }
+
+    private fun file(): RideSkills = cache ?: read(null)?.also { cache = it } ?: RideSkills(emptyList(), emptySet())
 
     val services: List<RideService> get() = file().services
     fun forPackage(pkg: String): RideService? = services.firstOrNull { it.pkg == pkg }

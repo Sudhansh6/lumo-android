@@ -97,7 +97,7 @@ object GeminiClient {
     /** Fixed APK assets only; contextual config belongs in the guarded data message. */
     internal suspend fun generateInterface(context: Context, config: LumoConfig, prompt: GuardedText): Generation = withContext(Dispatchers.IO) {
         CloudEgress.gate.requireConsent(setOf(CloudSource.ASK))
-        val instructions = listOf("assistant/rules.md", "assistant/skills/interface.md").joinToString("\n\n") { asset ->
+        val instructions = listOf("assistant/rules.md", "skills/interface/prompt.md").joinToString("\n\n") { asset ->
             context.assets.open(asset).bufferedReader().use { it.readText() }
         }
         generateQueued(config, prompt, null, true, GeminiPriority.USER, home = false, sources = setOf(CloudSource.ASK),

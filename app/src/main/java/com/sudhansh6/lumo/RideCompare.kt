@@ -57,7 +57,7 @@ sealed interface RideFare {
  * - "Book" opens the service at this trip; the user confirms there. Lumo never books.
  */
 object RideCompare {
-    /** The ride services in assets/connectors/rides.json. */
+    /** The ride services: a `ride.json` in each service's skill folder. */
     val services: List<RideService> get() = Rides.services
 
     /** What a card needs: the pickup fix, how to place words, each service's sign-in and its fare for a trip. Injected so it is testable. */

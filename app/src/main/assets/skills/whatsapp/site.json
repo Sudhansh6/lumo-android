@@ -1,0 +1,24 @@
+{
+  "host": "web.whatsapp.com",
+  "name": "WhatsApp",
+  "url": "https://web.whatsapp.com/",
+  "suggest": true,
+  "userAgent": "desktop",
+  "signIn": "qr",
+  "renderVisible": true,
+  "keepAliveSeconds": 40,
+  "refreshMinutes": 15,
+  "network": "any",
+  "openInLumo": true,
+  "watchRenderedList": true,
+  "extract": {
+    "mode": "list",
+    "listLabel": "Chat list",
+    "maxRows": 100
+  },
+  "kind": "messages",
+  "itemNoun": "chats",
+  "iconPackage": "com.whatsapp",
+  "signInHint": "On your main phone open WhatsApp, then Settings › Linked devices › Link a device, and scan this code.",
+  "replaces": "whatsapp"
+}

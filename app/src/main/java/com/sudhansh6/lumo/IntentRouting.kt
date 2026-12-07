@@ -70,7 +70,7 @@ internal class IntentRouting(private val decide: IntentDecide) {
                 if (entities.any { it.type == type && it.start == entity.start && it.end == entity.end && it.value != entity.value }) return IntentRoute.Agent
                 entity
             }
-            if (tool.id == "flights" && chosen["from"]?.value == chosen["to"]?.value) return IntentRoute.Agent
+            if (tool.distinct.map { chosen[it]?.value }.distinct().size != tool.distinct.size) return IntentRoute.Agent
             return IntentRoute.Run(tool, chosen.mapValues { it.value.value }, chosen)
         }
     }

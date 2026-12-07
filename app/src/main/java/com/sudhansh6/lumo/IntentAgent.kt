@@ -71,7 +71,7 @@ internal object IntentAgent : AskPreview {
                 Entity(type, app.body, app.title, 0, value.length)
             } else return null
         }
-        if (tool.id == "flights" && chosen["from"]?.value == chosen["to"]?.value) return null
+        if (tool.distinct.map { chosen[it]?.value }.distinct().size != tool.distinct.size) return null
         return IntentRoute.Run(tool, chosen.mapValues { it.value.value }, chosen)
     }
 }

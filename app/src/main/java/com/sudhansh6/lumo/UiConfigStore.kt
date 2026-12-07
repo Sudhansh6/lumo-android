@@ -142,8 +142,7 @@ class UiConfigStore internal constructor(private val filesDir: File) {
 
     @Volatile private var builtins: List<Skill>? = null
     fun builtins(): List<Skill> = builtins.orEmpty()
-    fun builtins(context: Context): List<Skill> = builtins ?: context.assets.list("skills")!!.filter { it.endsWith(".json") }.sorted()
-        .map { name -> context.assets.open("skills/$name").bufferedReader().use { SkillEngine.decode(it.readText()) } }.also { builtins = it }
+    fun builtins(context: Context): List<Skill> = builtins ?: SkillFiles.read(context, "skill.json").map { SkillEngine.decode(it.second) }.also { builtins = it }
     fun all(context: Context, config: UiConfig) = merge(builtins(context), config.skills)
     fun currentSkills(): List<Skill> = merge(builtins.orEmpty(), instance?.state?.value?.config?.skills.orEmpty())
     fun currentRanking(): UiSearchRanking = instance?.state?.value?.config?.searchRanking ?: UiSearchRanking()

@@ -15,7 +15,7 @@ class WebSitesTest {
     private val zone = ZoneId.of("Asia/Kolkata")
     private val now = LocalDateTime.of(2026, 11, 19, 18, 30).atZone(zone).toInstant().toEpochMilli()
     private fun at(day: Int, hour: Int, minute: Int = 0) = LocalDateTime.of(2026, 11, day, hour, minute).atZone(zone).toInstant().toEpochMilli()
-    private val sites = WebSites.parse(File("src/main/assets/connectors/sites.json").readText())
+    private val sites = WebSites.loaded()
     private val whatsapp = WebSites.match(sites, "https://web.whatsapp.com/")
 
     @Test

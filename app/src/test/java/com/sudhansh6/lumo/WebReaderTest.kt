@@ -24,7 +24,7 @@ class WebReaderTest {
                 assertTrue("$w×$h@$d $css → $pw×$ph", ph in 1..maxOf(1, minOf(h, ReaderViewport.MAX_EDGE_PX)))
             }
         // No shipped profile asks for more than a screen-sized surface.
-        val profiles = WebSites.parse(File("src/main/assets/connectors/sites.json").readText())
+        val profiles = WebSites.loaded()
         profiles.forEach { p -> p.viewport?.let { assertTrue(p.host, it.height <= 1000) } }
     }
 
@@ -62,7 +62,7 @@ class WebReaderTest {
 
     @Test
     fun sourcesShowsReaderCrashedWithItsTime() {
-        val profiles = WebSites.parse(File("src/main/assets/connectors/sites.json").readText())
+        val profiles = WebSites.loaded()
         val url = "https://web.whatsapp.com/"
         val src = WebSource("w-" + "b".repeat(24), url, lastSyncAt = 1_000, lastTriedAt = 5_000, items = 12,
             state = WebSourceState.FAILED, error = WebFailure.CRASHED, crashedAt = 5_000)

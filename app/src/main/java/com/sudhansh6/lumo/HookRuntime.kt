@@ -34,6 +34,7 @@ class LumoApplication : Application() {
         super.onCreate()
         WebSites.all(this) // Warm the site profiles and ride services in every process; context-free checks read these caches.
         Rides.load(this)
+        SkillTools.load(this)
         LumoPalette.load(this)
         LumoPalette.sync(resources.configuration)
         LumoCrashHandler.install(noBackupFilesDir)

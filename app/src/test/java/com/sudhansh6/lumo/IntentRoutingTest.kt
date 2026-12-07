@@ -179,32 +179,34 @@ class IntentRoutingTest {
 
     private val date = LocalDate.of(2026, 12, 12)
     private val fetchedAt = 1_000L
+    private val flights = requireNotNull(SkillTools.get("flights"))
+    private val route = mapOf("from" to "SFO", "to" to "JFK", "date" to "2026-12-12")
     private val recordedFlights = json("""{
       "from":"SFO","to":"JFK","date":"2026-12-12",
       "flights":[{"summary":"[Test] Example Air · nonstop · 5h 20m","price":"USD 123.45"}]
     }""")
 
     @Test fun bundledFlightRecipeDecodesAndPassesTheReadOnlyGuard() {
-        val file = java.io.File("src/main/assets/recipes/flights.json").takeIf { it.isFile }
-            ?: java.io.File("app/src/main/assets/recipes/flights.json")
+        val file = java.io.File("src/main/assets/skills/flights/read.json").takeIf { it.isFile }
+            ?: java.io.File("app/src/main/assets/skills/flights/read.json")
         val recipe = requireNotNull(Recipes.decode(file.readText()))
-        assertEquals(Flights.purpose.id, recipe.purpose)
-        assertEquals(Flights.purpose.inputs, recipe.inputs)
+        assertEquals(flights.purpose.id, recipe.purpose)
+        assertEquals(flights.purpose.inputs, recipe.inputs)
         assertEquals(RecipeStatus.READY, recipe.status)
         assertEquals(emptyList<String>(), RecipeGuard.problems(recipe))
     }
 
     @Test fun flightsKeepVerbatimRouteBoundPricesAndExposeTheTwoHourCacheWindow() {
-        val result = Flights.result(recordedFlights, "SFO", "JFK", date, fetchedAt)
+        val result = SkillTools.result(flights, recordedFlights, route, fetchedAt)
         assertEquals(recordedFlights.getValue("flights"), result.getValue("flights"))
         assertEquals("SFO", result.getValue("from").jsonPrimitive.content)
         assertEquals("JFK", result.getValue("to").jsonPrimitive.content)
         assertEquals(date.toString(), result.getValue("date").jsonPrimitive.content)
         assertEquals(fetchedAt, result.getValue("fetchedAt").jsonPrimitive.long)
-        assertEquals(7_200_000L, Flights.CACHE_MS)
+        assertEquals(120, flights.cacheMinutes)
         assertEquals(fetchedAt + 7_200_000L, result.getValue("expiresAt").jsonPrimitive.long)
         assertEquals("Open in Google Flights", result.getValue("actionLabel").jsonPrimitive.content)
-        assertEquals(Flights.url("SFO", "JFK", date), result.getValue("url").jsonPrimitive.content)
+        assertEquals(SkillTools.url(flights, route), result.getValue("url").jsonPrimitive.content)
     }
 
     @Test fun unavailableOrUnverifiedFlightsNeverInventPricesAndAlwaysKeepTheHandoff() {
@@ -217,10 +219,10 @@ class IntentRoutingTest {
             JsonObject(recordedFlights + ("flights" to JsonArray(emptyList()))),
         )
         unverified.forEach { output ->
-            val result = Flights.result(output, "SFO", "JFK", date, fetchedAt)
+            val result = SkillTools.result(flights, output, route, fetchedAt)
             assertEquals(output.toString(), JsonArray(emptyList()), result.getValue("flights"))
             assertEquals("Prices unavailable. Check Google Flights.", result.getValue("message").jsonPrimitive.content)
-            assertEquals(Flights.url("SFO", "JFK", date), result.getValue("url").jsonPrimitive.content)
+            assertEquals(SkillTools.url(flights, route), result.getValue("url").jsonPrimitive.content)
             assertEquals("Open in Google Flights", result.getValue("actionLabel").jsonPrimitive.content)
             assertTrue((result["flights"] as JsonArray).isEmpty())
         }
@@ -237,12 +239,12 @@ class IntentRoutingTest {
             json("""{"summary":true,"price":"USD 123"}"""),
             JsonObject(mapOf("summary" to JsonPrimitive("[Test] " + "x".repeat(801)), "price" to JsonPrimitive("USD 123"))),
         ))
-        val result = Flights.result(JsonObject(recordedFlights + ("flights" to malformedRows)), "SFO", "JFK", date, fetchedAt)
+        val result = SkillTools.result(flights, JsonObject(recordedFlights + ("flights" to malformedRows)), route, fetchedAt)
         assertEquals(JsonArray(emptyList()), result.getValue("flights"))
     }
 
     @Test fun flightsUrlIsAnEncodedReadOnlyQueryForExactlyTheRequestedRouteAndDate() {
-        val uri = URI(Flights.url("SFO", "JFK", date))
+        val uri = URI(SkillTools.url(flights, route))
         assertEquals("https", uri.scheme)
         assertEquals("www.google.com", uri.host)
         assertEquals("/travel/flights", uri.path)

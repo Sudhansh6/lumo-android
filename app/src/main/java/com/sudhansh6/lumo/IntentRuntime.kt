@@ -67,8 +67,9 @@ internal object IntentRuntime {
         }
     }
 
-    suspend fun read(context: Context, route: IntentRoute.Run): AskTurn? = when (route.tool.id) {
-        "flights" -> AskTurn(0, AskRole.LUMO, "", ui = Flights.ui(route.args), localOnly = true)
+    suspend fun read(context: Context, route: IntentRoute.Run): AskTurn? = SkillTools.get(route.tool.id)?.let { tool ->
+        SkillTools.card(tool, route.args)?.let { AskTurn(0, AskRole.LUMO, "", ui = it, localOnly = true) }
+    } ?: when (route.tool.id) {
         "directions" -> {
             val cue = MomentAction.Intent("Directions", MomentIntentKind.DIRECTIONS, MomentPrefill(route.args.getValue("to")))
             AskTurn(0, AskRole.LUMO, "Directions to ${route.args.getValue("to")}.", cue = cue, localOnly = true)

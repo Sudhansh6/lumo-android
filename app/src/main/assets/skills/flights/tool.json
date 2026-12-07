@@ -1,0 +1,37 @@
+{
+  "description": "Read one-way flight prices from Google Flights for two airports and a departure date; never book.",
+  "params": {
+    "from": "airport",
+    "to": "airport",
+    "date": "date"
+  },
+  "distinct": [
+    "from",
+    "to"
+  ],
+  "read": {
+    "label": "One-way Google Flights results",
+    "schema": "{\"from\":\"IATA\",\"to\":\"IATA\",\"date\":\"YYYY-MM-DD\",\"flights\":[{\"summary\":\"verbatim visible itinerary\",\"price\":\"verbatim visible price\"}]} — read only the requested airports and date. No estimates, converted amounts, booking, or invented numbers. An unverified route or no visible prices returns an empty flights array.",
+    "output": "flights.v1"
+  },
+  "rows": {
+    "key": "flights",
+    "max": 8,
+    "fields": {
+      "price": "(?:US\\$|A\\$|C\\$|[$€£₹¥]|USD |EUR |GBP |INR |QAR |CAD |AUD )\\s?\\d[\\d,]*(?:\\.\\d{1,2})?",
+      "summary": "(?s)(?=.*\\S).{1,800}"
+    }
+  },
+  "cacheMinutes": 120,
+  "open": {
+    "label": "Open in Google Flights",
+    "url": "https://www.google.com/travel/flights?hl=en&q=One%20way%20flights%20from%20{from}%20to%20{to}%20on%20{date}"
+  },
+  "found": "Prices from Google Flights; confirm before booking.",
+  "empty": "Prices unavailable. Check Google Flights.",
+  "invalid": "Choose two airports and a future date.",
+  "card": [
+    "data = Query(\"flights\", {from: $from, to: $to, date: $date}, {flights: [], message: \"Checking Google Flights…\"})",
+    "root = Stack([Title([\"Flights\"]), Title([Field(\"airport\", $from), \" → \", Field(\"airport\", $to), \" · \", Field(\"date\", $date)]), Text(data.message), @Each(data.flights, \"f\", Stack([Title([f.price]), Text(f.summary)])), Button(\"Open in Google Flights\", @OpenUrl(\"https://www.google.com/travel/flights?hl=en&q=One%20way%20flights%20from%20\" + $from + \"%20to%20\" + $to + \"%20on%20\" + $date))])"
+  ]
+}

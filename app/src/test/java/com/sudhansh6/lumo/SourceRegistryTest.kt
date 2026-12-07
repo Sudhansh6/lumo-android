@@ -8,7 +8,7 @@ import java.io.File
 
 /** Settings → Sources rows from the registries. Invented sources only. */
 class SourceRegistryTest {
-    private val profiles = WebSites.parse(File("src/main/assets/connectors/sites.json").readText())
+    private val profiles = WebSites.loaded()
     private val now = 1_763_500_000_000L
 
     private fun web(url: String, state: WebSourceState, items: Int = 0, tried: Long = now - 1000, error: String = "") =

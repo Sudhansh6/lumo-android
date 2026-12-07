@@ -51,7 +51,7 @@ class ChatExportTest {
 
     @Test
     fun chatGptDoesNotHaveABackgroundCaptureRoute() {
-        val sites = WebSites.parse(File("src/main/assets/connectors/sites.json").readText())
+        val sites = WebSites.loaded()
         assertEquals(WebSites.DEFAULT, WebSites.match(sites, "https://chatgpt.com/"))
         for (url in listOf("https://chatgpt.com/c/test", "https://sub.ChatGPT.com./", "https://chat.openai.com/")) {
             assertFalse(url, WebUrls.permitsCapture(url))

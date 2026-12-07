@@ -34,7 +34,7 @@ internal object PhoneStatus {
 }
 
 /** Catalogue describes typed inputs only. Neither decide nor Query can authorize a mutation. */
-data class Tool(val id: String, val description: String, val params: Map<String, EntityType>)
+data class Tool(val id: String, val description: String, val params: Map<String, EntityType>, val distinct: List<String> = emptyList())
 
 internal object Tools {
     /** The existing GenUI Query bridge. A non-string or unknown argument is never coerced into a value. */
@@ -47,15 +47,8 @@ internal object Tools {
         val tool = catalogue.firstOrNull { it.id == id } ?: return@withContext failure("Unknown tool.")
         if (args.keys != tool.params.keys) return@withContext failure("Choose all the required values.")
         if (!FocusRuntime.unlocked(context) || TestData.shown(context)) return@withContext failure("Use this on your unlocked phone outside Test data mode.")
+        SkillTools.get(id)?.let { return@withContext SkillTools.run(context, it, args) }
         when (id) {
-            "flights" -> {
-                val airports = PhoneEntities.airports(context).associateBy { it.code }
-                val from = airports[args.getValue("from")]
-                val to = airports[args.getValue("to")]
-                val date = runCatching { LocalDate.parse(args.getValue("date")) }.getOrNull()
-                if (from == null || to == null || from == to || date == null || date.isBefore(LocalDate.now())) failure("Choose two airports and a future date.")
-                else Flights.read(context, from, to, date)
-            }
             // These are preview data. Only existing native tap handlers can open or act.
             "open_app" -> {
                 val pkg = args.getValue("app")
@@ -71,8 +64,9 @@ internal object Tools {
         }
     }
 
-    val catalogue = listOf(
-        Tool("flights", "Read one-way flight prices from Google Flights for two airports and a departure date; never book.", linkedMapOf("from" to EntityType.AIRPORT, "to" to EntityType.AIRPORT, "date" to EntityType.DATE)),
+    /** Skill tools (a `tool.json` in a skill folder), then the engine's own primitives. */
+    val catalogue: List<Tool> get() = SkillTools.all().map { it.asTool } + primitives
+    private val primitives = listOf(
         Tool("ride", "Preview driving directions and ride fares to a known place, starting at the recent phone location.", mapOf("to" to EntityType.PLACE)),
         Tool("directions", "Preview a Maps link to a known place. Do not start navigation.", mapOf("to" to EntityType.PLACE)),
         Tool("open_app", "Offer to open an installed app, only when opening that app is the whole request.", mapOf("app" to EntityType.APP)),

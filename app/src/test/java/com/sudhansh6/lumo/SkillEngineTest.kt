@@ -4,7 +4,7 @@ import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
-internal fun skillFixtures(): List<Skill> = File("src/main/assets/skills").listFiles()!!.sortedBy { it.name }.map { SkillEngine.decode(it.readText()) }
+internal fun skillFixtures(): List<Skill> = SkillFiles.read(null, "skill.json").map { SkillEngine.decode(it.second) }
 internal fun decisionFixture(item: Item, kind: String = "other", action: Boolean = false, trip: Boolean = false, stage: String = "",
                              skills: List<Skill> = skillFixtures()): Decision {
     val answers = skills.flatMap { it.ask.values }.associate { question ->

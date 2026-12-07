@@ -93,7 +93,7 @@ internal object ListScroll {
 }
 
 /**
- * What one site truly needs, as data (assets/connectors/sites.json). The connector code is the same for every
+ * What one site truly needs, as data (`site.json` in a skill folder, assets/skills/<id>/). The connector code is the same for every
  * site; a profile only changes its user agent, viewport, sign-in wording, keep-alive, schedule and extraction mode.
  */
 @Serializable
@@ -131,15 +131,17 @@ data class WebSiteProfile(
 }
 
 @Serializable
-private data class WebSitesFile(val sites: List<WebSiteProfile> = emptyList())
 
 internal object WebSites {
     val DEFAULT = WebSiteProfile(host = "")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     @Volatile private var cache: List<WebSiteProfile>? = null
 
-    fun parse(text: String): List<WebSiteProfile> = runCatching { json.decodeFromString(WebSitesFile.serializer(), text).sites }
-        .getOrDefault(emptyList()).filter { it.host.isNotBlank() }.map { it.copy(host = it.host.lowercase()) }
+    /** One skill folder's `site.json`; null when it isn't a valid site. */
+    fun parse(text: String): WebSiteProfile? = runCatching { json.decodeFromString(WebSiteProfile.serializer(), text) }
+        .getOrNull()?.takeIf { it.host.isNotBlank() }?.let { it.copy(host = it.host.lowercase()) }
+
+    private fun read(context: Context?) = SkillFiles.read(context, "site.json").mapNotNull { parse(it.second) }
 
     /** The profile whose host is the URL's host or a parent of it; [DEFAULT] for every other site. */
     fun match(profiles: List<WebSiteProfile>, url: String): WebSiteProfile {
@@ -147,9 +149,7 @@ internal object WebSites {
         return profiles.firstOrNull { host == it.host || host.endsWith("." + it.host) } ?: DEFAULT
     }
 
-    fun all(context: Context): List<WebSiteProfile> = cache ?: runCatching {
-        context.assets.open("connectors/sites.json").bufferedReader().use { parse(it.readText()) }
-    }.getOrDefault(emptyList()).also { cache = it }
+    fun all(context: Context): List<WebSiteProfile> = cache ?: runCatching { read(context) }.getOrDefault(emptyList()).also { cache = it }
 
     fun forUrl(context: Context, url: String) = match(all(context), url)
 
@@ -157,8 +157,7 @@ internal object WebSites {
      * The profiles without a Context: LumoApplication warms [all] in every process before any component runs. JVM unit
      * tests have no assets, so they read the bundled file. An empty read is never cached, and every check fails closed.
      */
-    fun loaded(): List<WebSiteProfile> = cache ?: listOf("src/main/assets/connectors/sites.json", "app/src/main/assets/connectors/sites.json")
-        .map { java.io.File(it) }.firstOrNull { it.isFile }?.let { parse(it.readText()) }.orEmpty().also { if (it.isNotEmpty()) cache = it }
+    fun loaded(): List<WebSiteProfile> = cache ?: read(null).also { if (it.isNotEmpty()) cache = it }
 
     /** A desktop Chrome user agent with this WebView's own Chrome version (sites that refuse mobile browsers). */
     fun desktopUserAgent(defaultUserAgent: String): String {

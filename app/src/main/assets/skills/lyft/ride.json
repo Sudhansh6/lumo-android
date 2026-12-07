@@ -1,0 +1,17 @@
+{
+  "id": "lyft",
+  "name": "Lyft",
+  "package": "me.lyft.android",
+  "countries": [
+    "us",
+    "ca"
+  ],
+  "_note": "No web: Lyft stopped web booking in 2023 and its API needs a Lyft Business deal.",
+  "book": {
+    "parts": [
+      "lyft://ridetype?id=lyft",
+      "&pickup[latitude]={pickup.lat}&pickup[longitude]={pickup.lng}",
+      "&destination[latitude]={drop.lat}&destination[longitude]={drop.lng}"
+    ]
+  }
+}

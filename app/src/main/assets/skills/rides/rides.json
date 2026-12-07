@@ -1,0 +1,12 @@
+{
+  "order": [
+    "uber",
+    "ola",
+    "lyft",
+    "namma_yatri",
+    "rapido"
+  ],
+  "otherRideApps": [
+    "com.bluesmart.blusmartapp"
+  ]
+}

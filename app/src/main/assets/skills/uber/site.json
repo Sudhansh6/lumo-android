@@ -1,0 +1,15 @@
+{
+  "host": "m.uber.com",
+  "name": "Uber",
+  "url": "https://m.uber.com/",
+  "signIn": "password",
+  "network": "any",
+  "extract": {
+    "mode": "list",
+    "maxRows": 30
+  },
+  "kind": "quotes",
+  "itemNoun": "fares",
+  "iconPackage": "com.ubercab",
+  "signInHint": "Sign in once. A Lumo recipe then reads the fares this site shows for your trip, in the background on this site only. Lumo never books: Book opens the service and you confirm there."
+}

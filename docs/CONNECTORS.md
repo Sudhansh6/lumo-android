@@ -29,7 +29,7 @@ Lumo uses the Android system WebView for generic HTTPS sites, Android providers 
 
 ## Site profiles (data, not code)
 
-Per-site needs live in `app/src/main/assets/connectors/sites.json` (`WebSites.kt`); the connector code is the same for every site. Fields: user agent (`desktop` derives a desktop Chrome UA from this WebView's version), reader viewport, `renderVisible` (host the reader in a 1×1 transparent, untouchable overlay so the page counts as visible and keeps rendering; needs Display over other apps), sign-in style (`qr` and its hint), `keepAliveSeconds`, `refreshMinutes`, `network`, `openInLumo`, extraction `mode` (`article` or `list`, with an ARIA list-label hint) and `kind` (`messages` feed the Inbox).
+Per-site needs live in each site's skill folder, `app/src/main/assets/skills/<id>/site.json` (`WebSites.kt`; fields in `skills/README.md`); the connector code is the same for every site. Fields: user agent (`desktop` derives a desktop Chrome UA from this WebView's version), reader viewport, `renderVisible` (host the reader in a 1×1 transparent, untouchable overlay so the page counts as visible and keeps rendering; needs Display over other apps), sign-in style (`qr` and its hint), `keepAliveSeconds`, `refreshMinutes`, `network`, `openInLumo`, extraction `mode` (`article` or `list`, with an ARIA list-label hint) and `kind` (`messages` feed the Inbox).
 
 For the proposed bounded parser-repair integration, and why it is separate from renderer recovery, see [Lumo recipe recovery](RECIPE_RECOVERY.md).
 

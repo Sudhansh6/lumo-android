@@ -1,0 +1,8 @@
+{
+  "id": "rapido",
+  "name": "Rapido",
+  "package": "com.rapido.passenger",
+  "countries": [
+    "in"
+  ]
+}

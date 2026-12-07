@@ -1,0 +1,32 @@
+{
+  "id": "uber",
+  "name": "Uber",
+  "package": "com.ubercab",
+  "web": "https://m.uber.com/",
+  "book": {
+    "parts": [
+      "https://m.uber.com/ul/?action=setPickup",
+      [
+        "&pickup%5Blatitude%5D={pickup.lat}&pickup%5Blongitude%5D={pickup.lng}",
+        "&pickup=my_location"
+      ],
+      "&dropoff%5Blatitude%5D={drop.lat}&dropoff%5Blongitude%5D={drop.lng}",
+      "&dropoff%5Bnickname%5D={name}&dropoff%5Bformatted_address%5D={name}"
+    ]
+  },
+  "quote": {
+    "parts": [
+      "https://m.uber.com/go/product-selection?pickup=%7B%22latitude%22%3A{pickup.lat}%2C%22longitude%22%3A{pickup.lng}%7D&drop%5B0%5D=%7B%22latitude%22%3A{drop.lat}%2C%22longitude%22%3A{drop.lng}%7D"
+    ],
+    "requires": [
+      "pickup",
+      "drop"
+    ]
+  },
+  "products": {
+    "go": "standard car",
+    "ubergo": "standard car",
+    "uber go": "standard car",
+    "uberx": "standard car"
+  }
+}

@@ -71,7 +71,7 @@ internal object Recipes {
         """{"quotes":[{"product":"the ride product name as shown, e.g. Go","price":"the fare exactly as shown, e.g. ₹312 or ₹140–155","amount":312,"currency":"INR","etaMin":4}]}  (1-12 quotes; quote only the specified origin and destination with {{pickup_lat}}, {{pickup_lng}}, {{drop_lat}} and {{drop_lng}} in the same request URL or body; price and product must be verbatim. Currency is the site's ISO code, not an inference. etaMin is the time for the driver to reach pickup, never travel duration. Use null for an unknown currency or pickup time.)""",
         "ride.quotes.v1"
     )
-    val purposes = listOf(RIDE_QUOTES, Flights.purpose)
+    val purposes: List<RecipePurpose> get() = listOf(RIDE_QUOTES) + SkillTools.all().map { it.purpose }
     fun purpose(id: String) = purposes.firstOrNull { it.id == id }
 
     fun id(site: String, purpose: String) = purpose + "@" + (runCatching { URI(site).host }.getOrNull() ?: site).lowercase(Locale.ROOT)
@@ -263,8 +263,7 @@ internal object RecipeSchemas {
     /** Validates [output] against [purpose]'s schema; null when it passes. */
     fun problem(purpose: String, output: JsonElement?): String? = when (purpose) {
         Recipes.RIDE_QUOTES.id -> rideQuotes(output).exceptionOrNull()?.message ?: null
-        Flights.purpose.id -> if (output is JsonObject && output["flights"] is JsonArray) null else "flights must be an array"
-        else -> "unknown purpose"
+        else -> SkillTools.get(purpose)?.rows?.key?.let { key -> if (output is JsonObject && output[key] is JsonArray) null else "$key must be an array" } ?: "unknown purpose"
     }
 }
 

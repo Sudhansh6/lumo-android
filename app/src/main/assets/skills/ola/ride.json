@@ -1,0 +1,31 @@
+{
+  "id": "ola",
+  "name": "Ola",
+  "package": "com.olacabs.customer",
+  "web": "https://book.olacabs.com/",
+  "countries": [
+    "in"
+  ],
+  "book": {
+    "parts": [
+      "olacabs://app/launch?landing_page=bk",
+      "&lat={pickup.lat}&lng={pickup.lng}",
+      "&drop_lat={drop.lat}&drop_lng={drop.lng}"
+    ],
+    "requires": [
+      "drop"
+    ]
+  },
+  "quote": {
+    "parts": [
+      "https://book.olacabs.com/?serviceType=p2p&lat={pickup.lat}&lng={pickup.lng}&drop_lat={drop.lat}&drop_lng={drop.lng}"
+    ],
+    "requires": [
+      "pickup",
+      "drop"
+    ]
+  },
+  "products": {
+    "mini": "standard car"
+  }
+}
