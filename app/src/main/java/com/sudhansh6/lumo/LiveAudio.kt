@@ -41,6 +41,18 @@ internal interface LivePcmOutput {
 }
 
 /** Bounded reply queue. Barge-in invalidates the active writer and flushes the track before new audio. */
+/**
+ * R36: on the loudspeaker the S9's echo canceller leaves enough of Lumo's voice for the provider to hear and answer it.
+ * While Lumo is audible there (plus a short room tail), the mic sends silence of the same length instead. A headset
+ * keeps full duplex. Speaking over Lumo on the loudspeaker then needs the screen's stop, not the voice.
+ */
+internal object LiveEcho {
+    const val TAIL_MS = 350L
+    fun silenced(now: Long, audibleUntil: Long, headset: Boolean): Boolean = !headset && now < audibleUntil + TAIL_MS
+    /** Milliseconds of 24 kHz PCM16 mono audio in [bytes]. */
+    fun playMs(bytes: Int): Long = bytes / (LiveAudioFormat.OUTPUT_RATE * 2 / 1000L)
+}
+
 internal class LiveSpeaker(
     private val onLevel: (Float) -> Unit, private val onWrite: (Long) -> Unit, private val onDrained: () -> Unit,
     private val onError: (Int) -> Unit,
@@ -56,6 +68,9 @@ internal class LiveSpeaker(
     @Volatile private var closed = false
 
     val busy: Boolean get() = draining.get() || queue.isNotEmpty()
+    /** When the audio written so far stops being audible (elapsed-realtime ms); 0 after a flush. */
+    @Volatile var audibleUntil = 0L
+        private set
 
     fun play(pcm: ByteArray, reply: Long): Boolean {
         if (closed || pcm.isEmpty() || pcm.size > 96_000 || pcm.size % 2 != 0) return false
@@ -87,6 +102,8 @@ internal class LiveSpeaker(
                     }
                     if (write == 0) { LockSupport.parkNanos(4_000_000L); continue }
                     stalledAt = System.nanoTime()
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    audibleUntil = maxOf(audibleUntil, now) + LiveEcho.playMs(write)
                     if (offset == 0 && generation.get() == frame.generation) {
                         onLevel(pcmLevel(frame.bytes))
                         onWrite(frame.reply)
@@ -103,6 +120,7 @@ internal class LiveSpeaker(
     fun flush() {
         generation.incrementAndGet()
         queue.clear()
+        audibleUntil = 0L
         synchronized(outputLock) { track?.let { runCatching(it::flush) } }
         onLevel(0f)
     }

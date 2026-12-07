@@ -254,6 +254,8 @@ class SpeechTalkService : Service() {
         end(status = failure.liveMessage(provider), failure = failure)
     }
 
+    private fun headset() = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in HEADSETS }
+
     private fun mediaMuted() = manager.getStreamVolume(AudioManager.STREAM_VOICE_CALL) == 0
 
     private fun requestMediaFocus(): Boolean = runCatching {
@@ -313,12 +315,14 @@ class SpeechTalkService : Service() {
         if (!state.mayCaptureMic || frame.isEmpty()) return
         val now = SystemClock.elapsedRealtime()
         levels.update { it.copy(first = pcmLevel(frame)) }
-        // Provider VAD owns online barge-in. Local amplitude must neither gate uploads nor
-        // interrupt playback on speaker echo. Still detect local turn ends for the reply watchdog.
+        // Provider VAD owns online barge-in, except on the loudspeaker while Lumo is audible (LiveEcho): those frames go up
+        // as silence. Local amplitude never gates uploads. Still detect local turn ends for the reply watchdog.
         if (state.maySendMic) {
             val session = route
             if (session == null || !authorized(session)) { fail(LiveFailure.CONSENT); return }
-            client?.sendPcm16(frame)
+            // The headset check is a system call: make it only while Lumo is audible.
+            val echo = LiveEcho.silenced(now, speaker.audibleUntil, headset = false) && !headset()
+            client?.sendPcm16(if (echo) ByteArray(frame.size) else frame)
             if (state.turn == SpeechConversationState.Turn.WAITING_FOR_REPLY || state.turn == SpeechConversationState.Turn.PLAYING_REPLY) return
         }
         val batch = vad.frame(frame, now)
@@ -538,6 +542,8 @@ class SpeechTalkService : Service() {
     }
 
     companion object {
+        private val HEADSETS = setOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
         private const val START = "com.sudhansh6.lumo.TALK_START"
         private const val END = "com.sudhansh6.lumo.TALK_END"
         private const val ONLINE = "online"
