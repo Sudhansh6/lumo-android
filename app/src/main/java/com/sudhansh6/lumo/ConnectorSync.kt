@@ -121,6 +121,8 @@ internal object WebNetwork {
         val ready: Boolean get() = internet && validated && !captive && !partial
     }
 
+    // Capability 24 is present on every supported OS but omitted from the public SDK's IntDef.
+    @android.annotation.SuppressLint("WrongConstant")
     private fun state(caps: NetworkCapabilities?) = State(
         caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
         caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,

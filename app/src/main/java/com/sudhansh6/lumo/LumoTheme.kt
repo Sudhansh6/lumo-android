@@ -125,6 +125,7 @@ internal object LumoSpace {
     val appRowHeight = 56.dp
     val searchFieldHeight = 48.dp
     val actionHeight = 52.dp
+    val inputBottomMargin = 20.dp
     val iconRow = 22.dp
     val iconTile = 24.dp
     val appIcon = 28.dp

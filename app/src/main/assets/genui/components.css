@@ -349,14 +349,13 @@ button.row:active{background:var(--groupPressed);transform:scale(.97)}
 :where([data-page-id=home]) .hdr .ai-dot::after{display:block}
 /* Home skill rows (P11, P17): app icon · who/what + one-line gist · one action pill · ⋯ in-place menu (a hold opens it too). */
 :where([data-page-id=home]) .row-menus{overflow:visible}
-:where([data-page-id=home]) .need{padding-right:var(--space-tight)}
+:where([data-page-id=home]) .need{display:grid;grid-template-columns:var(--icon-row) minmax(0,1fr) var(--target);column-gap:var(--space-small);row-gap:var(--space-compact);padding-right:var(--space-tight)}
 :where([data-page-id=home]) .need .row-sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-:where([data-page-id=home]) .need .row-text{flex:1;min-width:0}
+:where([data-page-id=home]) .need .row-text{grid-column:2;grid-row:1;min-width:0}
 :where([data-page-id=home]) .need.open .row-sub,:where([data-page-id=home]) .need.open .row-title{display:block;-webkit-line-clamp:unset;overflow:visible;white-space:pre-wrap}
-:where([data-page-id=home]) .need>.pill{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center}
-:where([data-page-id=home]) .need-action{display:flex;margin-top:var(--space-small)}
+:where([data-page-id=home]) .need>.pill{grid-column:2;grid-row:2;justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
 :where([data-page-id=home]) .row-icon{flex:none;width:var(--icon-row);height:var(--icon-row)}
-:where([data-page-id=home]) .row-more{position:relative;flex:none}
+:where([data-page-id=home]) .row-more{position:relative;grid-column:3;grid-row:1;align-self:start}
 :where([data-page-id=home]) .row-more>summary{list-style:none;display:flex;align-items:center;justify-content:center;width:var(--target);height:var(--target);color:var(--label2);font:var(--type-headline);letter-spacing:var(--track-headline);cursor:pointer}
 :where([data-page-id=home]) .row-more>summary::-webkit-details-marker{display:none}
 :where([data-page-id=home]) .row-more>summary:active{transform:scale(.97);opacity:.8}

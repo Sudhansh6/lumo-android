@@ -285,7 +285,7 @@ internal class ControlCenterState(context: Context) {
     @Suppress("DEPRECATION", "MissingPermission")
     private suspend fun connectedAudioDevice(): String? {
         val adapter = BluetoothAdapter.getDefaultAdapter() ?: return null
-        val connected = runCatching { adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED }.getOrDefault(false)
+        val connected = runCatching { adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED }.getOrDefault(false)
         if (!connected) return null
         return withTimeoutOrNull(800L) {
             suspendCancellableCoroutine { cont ->

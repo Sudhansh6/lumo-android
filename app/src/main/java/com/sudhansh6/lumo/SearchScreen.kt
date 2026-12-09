@@ -94,6 +94,7 @@ fun SearchScreen(
     // below the hits LazyColumn keeps anchored. The effect replaces it (or clears it) a moment later.
     var answer by remember { mutableStateOf<InstantAnswer?>(null) }
     val list = rememberLazyListState()
+    DismissDockedInputOnDrag(input, list.interactionSource)
     LaunchedEffect(query, answerRates, answerZonesReady) {
         answer = withContext(Dispatchers.Default) { SearchRepository.instantAnswer(query, answerRates) }
     }
@@ -234,10 +235,11 @@ fun SearchScreen(
                 if (suggestedApps.isNotEmpty()) item(key = "zero-apps") { AppsRow(suggestedApps, appVersion, ::open) }
                 item(key = "zero-actions") {
                     Group("Quick actions") {
-                        LumoComponents.ListRow("Lumo settings", leadingIcon = LumoIcons.settings, onClick = onOpenSettings, divider = true)
-                        LumoComponents.ListRow("New note", leadingIcon = LumoIcons.note, onClick = onNewNote, divider = true)
-                        LumoComponents.ListRow("Past chats", leadingIcon = AskIcons.history, onClick = onPastChats, divider = true)
+                        LumoComponents.ListRow("Lumo settings", leadingIcon = LumoIcons.settings, onClick = { input.dismiss(); onOpenSettings() }, divider = true)
+                        LumoComponents.ListRow("New note", leadingIcon = LumoIcons.note, onClick = { input.dismiss(); onNewNote() }, divider = true)
+                        LumoComponents.ListRow("Past chats", leadingIcon = AskIcons.history, onClick = { input.dismiss(); onPastChats() }, divider = true)
                         LumoComponents.ListRow("Set a timer", leadingIcon = LumoIcons.timer, onClick = {
+                            input.dismiss()
                             runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         })
                     }

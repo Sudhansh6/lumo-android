@@ -179,16 +179,13 @@ internal object HomeRenderer {
             "<button role=\"menuitem\" data-action=\"${attr(action)}\" data-id=\"${attr(id)}\">${e(label)}</button>"
         val leading = (if (item.source == "notification") appIcon(item.app) else "").takeIf { it.startsWith("data:image/png;base64,") }
             ?.let { "<img class=\"row-icon\" alt=\"\" src=\"${attr(it)}\">" } ?: glyph(icon)
-        // The title keeps at least ~60% of the row: a short action (Reply, Open, Ride) sits on the right; a longer one
-        // ("Ride home", "Set home") moves to its own line under the gist.
+        // The action has its own grid row, so available text width never depends on its label's length.
         val action = primary?.let { cta(CardCta(label(it.value), action = "skill.action", id = "$token:${it.index}", primary = true)) }
-        val stacked = primary != null && label(primary.value).length > SHORT_ACTION
         append("<article data-skill=\"${attr(token)}\"><div class=\"row need\">$leading")
         append("<span class=\"row-text\"><span class=\"row-title\">${e(who.take(100))}</span>")
         if (gist.isNotEmpty()) append("<span class=\"row-sub\">${e(gist.take(1200))}</span>")
-        if (stacked) append("<span class=\"need-action\">$action</span>")
         append("</span>")
-        if (!stacked) action?.let(::append)
+        action?.let(::append)
         append("<details class=\"row-more\"><summary aria-label=\"More options\">⋯</summary><div class=\"row-menu\" role=\"menu\">")
         actions.filter { it != primary }.forEach { (index, action) -> append(menuItem(label(action), "skill.action", "$token:$index")) }
         if (!code) append(menuItem("Ask about this", "skill.ask", token))
@@ -512,9 +509,6 @@ internal object HomeRenderer {
         "<p class=\"stat\"><b class=\"stat-value\">${e(value)}</b><span class=\"stat-caption\">${e(caption)}</span></p>"
 
     private fun glyph(name: String) = if (name.isEmpty()) "<span class=\"glyph none\"></span>" else "<span class=\"glyph g-$name\"></span>"
-
-    /** Longest action label that stays beside a row's title; anything longer goes under the gist. */
-    private const val SHORT_ACTION = 6
 
     private fun text(title: String, sub: String) = "<span class=\"row-text\"><span class=\"row-title\">${e(title)}</span>" +
         (if (sub.isNotEmpty()) "<span class=\"row-sub\">${e(sub)}</span>" else "") + "</span>"

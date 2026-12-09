@@ -224,4 +224,4 @@ fun DockedInputButton(icon: ImageVector, label: String, fill: Color, tint: Color
 private val DockedInsets: WindowInsets
     @Composable get() = WindowInsets.ime.union(BottomEdge)
         .add(WindowInsets(bottom = LumoSpace.compact))
-        .union(WindowInsets(bottom = 20.dp))
+        .union(WindowInsets(bottom = LumoSpace.inputBottomMargin))

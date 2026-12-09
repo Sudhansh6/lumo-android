@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.activity.compose.BackHandler
@@ -40,8 +43,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 
-/** Space reserved at the bottom of Home for the Write pill (52 dp + 20 dp margin + breathing room). */
-internal val WritePillInset = 88.dp
+/** The dock, its grabber band, and the same bottom edge cleared by the other inputs. */
+internal val WritePillInset: androidx.compose.ui.unit.Dp
+    @Composable get() = LumoSpace.actionHeight + LumoSpace.inset +
+        BottomEdge.union(WindowInsets(bottom = LumoSpace.inputBottomMargin)).asPaddingValues().calculateBottomPadding()
 
 /**
  * The canvas glow from the tokens: one soft radial gradient at the top centre, as ONE full-screen
@@ -68,13 +73,15 @@ internal fun HomePage(
 ) {
     CountRecompositions("Home")
     val context = androidx.compose.ui.platform.LocalContext.current
+    val dockInset = WritePillInset
+    val dockBottom = dockInset - LumoSpace.actionHeight - LumoSpace.inset
     // Home is transparent over the shell's glow (the WebView is transparent too), so at rest and under
     // the shade every pixel is drawn twice, not five times. [opaque] (read at draw time) paints Home's
     // own glow only while a swipe uncovers the page beneath it.
     Box(Modifier.fillMaxSize().glowBackground(opaque).then(pulls)) {
         // One clock: the status strip's (H, 19 Nov first-principles brief). Home opens with its one-sentence
         // header right below the strip; Notification Center's pinned clock fades in with its pull.
-        Column(Modifier.fillMaxSize().padding(top = LocalStatusInset.current, bottom = WritePillInset)) {
+        Column(Modifier.fillMaxSize().padding(top = LocalStatusInset.current, bottom = dockInset)) {
             GenerativeSurface(Modifier.weight(1f), homeVisible = cueVisible)
             // Registered after the page's own Back (an open GenUI page closes first), so on a scoped Home
             // Back always leaves the Focus. Overlays (Notes, shade, routes, editor) compose later and still win.
@@ -85,10 +92,10 @@ internal fun HomePage(
         }
         // Notes' always-available entry: swipe up from the bar's band (homePulls upZone); the grabber says so. A tap on the bar is Search.
         Box(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 80.dp).size(GrabberSize)
+            Modifier.align(Alignment.BottomCenter).padding(bottom = dockInset - LumoSpace.compact).size(GrabberSize)
                 .graphicsLayer { alpha = 1f - notes.progress }.background(LumoPalette.Label3, CircleShape)
         )
-        WritePill(notes, onSearch, onHold, onMic = { context.startActivity(android.content.Intent(context, VoiceNoteActivity::class.java)) }, modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 20.dp))
+        WritePill(notes, onSearch, onHold, onMic = { context.startActivity(android.content.Intent(context, VoiceNoteActivity::class.java)) }, modifier = Modifier.align(Alignment.BottomCenter).padding(start = LumoSpace.inset, end = LumoSpace.inset, bottom = dockBottom))
         // Home's one-field edits (HomeEditorDock) are drawn by the shell over whichever screen asked (ShellNav).
     }
 }

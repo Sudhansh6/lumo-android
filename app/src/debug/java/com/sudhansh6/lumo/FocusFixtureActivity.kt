@@ -2,10 +2,7 @@ package com.sudhansh6.lumo
 
 import android.os.Bundle
 import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -61,17 +58,11 @@ class FocusFixtureActivity : ComponentActivity() {
                 var scoped by remember { mutableStateOf(intent.getBooleanExtra("scoped", false)) }
                 BackHandler(enabled = scoped) { scoped = false }
                 AndroidView(factory = { context ->
-                    WebView(context).apply {
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        settings.javaScriptEnabled = true
-                        settings.allowFileAccess = false
-                        settings.allowContentAccess = false
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
-                            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
-                                WebResourceResponse("text/plain", "UTF-8", "".byteInputStream())
-                        }
+                    // Use production asset loading and sandboxing: blocking every request also blocked
+                    // Lumo's fonts, so this fixture could not catch real text wrapping problems.
+                    createLockedWebView(context, onGone = {}).apply {
                         addJavascriptInterface(object {
+                            @JavascriptInterface fun theme() = if (LumoPalette.dark) "dark" else "light"
                             @JavascriptInterface fun action(action: String, ignored: String) {
                                 when (action) {
                                     "focus.open" -> runOnUiThread { scoped = true }

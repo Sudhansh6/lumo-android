@@ -26,17 +26,17 @@ The website demo (`site-lumo/src/components/lumo/day.ts`) is the spec of what th
 
 | # | Flow | Trigger → what shows → outcome | Status |
 |---|---|---|---|
-| F1 | Video note | From the capture sheet (and a visible button) → camera records with transcript → saved to the journal | ❌ only reachable by tapping above the voice sheet (R3); not in the website demo |
-| F2 | Live voice | Talk to Lumo → it answers aloud; it never hears its own voice | ❌ echo (R1) — fix in build 90, verify |
-| F3 | Models | Settings → Models → one row per role (Ask, Home, transcription, live voice) → same configuration menu for every provider (key, model, test) | ❌ (R4) |
+| F1 | Video note | From the capture sheet (and a visible button) → camera records with transcript → saved to the journal | ⚠ visible entry verified in R3 and website beat added in R25; recording/transcript not rechecked 9 Dec |
+| F2 | Live voice | Talk to Lumo → it answers aloud; it never hears its own voice | ⚠ R36 loudspeaker mic gate implemented; still needs a real conversation test |
+| F3 | Models | Settings → Models → one row per role (Ask, Home, transcription, live voice) → same configuration menu for every provider (key, model, test) | ✅ 9 Dec six job rows reachable on the installed phone; R4 provider configuration verification remains dated 7 Dec |
 | F4 | Cloud AI set once | Settings → Cloud AI on, provider, which sources may be used → never asked again for reads; Preview → Apply only for consequential actions | ✅ 6 Dec (Work Focus question, no prompt) |
 | F5 | Pull to close | Pull the Search/Ask sheet down from anywhere → Home | ✅ 6 Dec (Search and Ask) |
 | F6 | Notifications and Controls | Top pull on Home → Notifications; Controls from the header | ✅ 6 Dec top pull only on Home |
 | F7 | Notes | Swipe up from the bottom pill → the active Focus's notes; left/right switches Focus | ✅ 6 Dec (R11) |
-| F8 | Dismiss | Swipe a Home row away, or ⋯ → Not now | ❌ swipe missing (R12) |
+| F8 | Dismiss | Swipe a Home row away, or ⋯ → Not now | ? R12 records the swipe implementation; dismissal persistence not rechecked 9 Dec |
 | F9 | Routines | More → Routines → each says what it does and why; tap → Ask explains it and can turn it off | ✅ origin + plain description; tap → Ask explains, can turn off or remove with a diff |
 | F10 | Phone status | Ask "how much storage / battery" → answer from the phone | ✅ 6 Dec via `phone_status` Tool |
-| F11 | Back | Back closes Search in one press | ❌ takes three (R16) |
+| F11 | Back | Back closes Search in one press | ✅ 9 Dec one Back closes Search with its keyboard open (R16) |
 
 ## 3. Surfaces: one home per feature
 
@@ -99,6 +99,24 @@ Each feature renders in one place; other surfaces only link to it.
 | R37 | ✅ 7 Dec Past chats lose Lumo's answers | Text answers were kept, but answers that were only a card (a checklist, flights) were dropped, so those chats reopened as questions only. The archive now keeps the card's OpenUI program, a reopened chat draws the card again, and Notes shows it as the card. Checked on the phone: a beach-day checklist reopened from Past chats with its card. Chats saved before the fix can't get their cards back. |
 | R38 | ✅ 7 Dec One format for skills and recipes | Every flow is one folder, `assets/skills/<id>/`, with optional `skill.json` (Home rule), `read.json` (recipe), `tool.json` (Ask tool and card), `site.json`, `ride.json` and `prompt.md`; formats in `assets/skills/README.md`. `recipes/`, `connectors/sites.json`, `connectors/rides.json` and `assistant/skills/` are gone, and so is `Flights.kt`: flights is data, run by the generic `SkillTools`. On the phone: Home rows, Sources, and SFO→LAS prices with a date edit that reloaded them. |
 | R39 | ✅ 7 Dec README like the website, more technical | README now has the website's story and features, then how it works: engine plus skill folders, Ask routing and tools, OpenUI cards, sources, on-phone models, cloud AI and privacy, build and setup, and a repository map. It links the project page (sudhansh6.github.io/projects/lumo) and the site. |
+| R40 | Audit the project against the website and connected phone; fix padding and broken behavior at their shared owners | ⚠ 9 Dec first audit and shared layout/keyboard repairs verified on the S9 through a separate `.audit` install. Original app cannot be updated with this Mac's different signing key. Details and remaining checks below. |
+
+### R40 — 9 Dec audit evidence
+
+Read the public project page and its published demo bundle, README, rules, design/pattern guidance and tracker; traced the shell, native inputs, Home renderer, source/skill boundaries and existing tests. Inspected the installed `1.0.52176` on the Android 10 S9 at 360 dp. The interactive website was not exercised in a browser. This is a first audit, not a claim that every integration or every source line has been verified.
+
+| Finding | Repair / evidence |
+|---|---|
+| Home's short action buttons consumed message width; a six-character cutoff decided whether a button moved below the text | Removed the cutoff and alternate markup. The shared Home row grid reserves a text column and puts the action beneath it. On the phone, production-rendered synthetic rows had 218 dp for text at 360 dp; a long title, 500+ character message and three-line action stayed within the viewport. Tap-to-expand showed the complete message without horizontal overflow. P11 in-place actions and P17 options remain. |
+| Home reserved 88 dp and positioned its grabber and bar with separate fixed offsets | Derived the reservation, gesture zone, grabber and bar from the action-height token and `max(bottom system inset, resting margin)`. Home now shares the resting-margin token with DockedInput. Home's dock and light appearance checked on the phone. |
+| Search never subscribed to the shared scroll-to-hide-keyboard helper, and its quick actions did not dismiss the input | Connected the list interaction source and cleared focus before each quick action. Phone: dragging results changed `mInputShown` true → false while Search stayed open; tapping Past chats with the keyboard up opened Chats with the keyboard hidden. |
+| The existing visual fixture blocked bundled fonts along with external requests | Reused the production locked WebView and asset loader, with a fixture-only action bridge. Phone: Manrope loaded; measured wrapping used the real renderer and styles, without granting the audit app access to personal sources. |
+| Fresh lint failed before any UI change could ship | Used BluetoothAdapter's connection-state constant for its API. Documented a narrow WrongConstant exception for AOSP's hidden capability 24 (partial connectivity); retained the existing fail-closed network policy and its tests. Final lint: zero errors, 82 warnings and 6 informational findings. |
+| Some feature rows contradicted their own completed request rows | Corrected F1/F2/F3/F8/F11 above. Models and one-press Search Back are working UI, not currently broken flows. |
+
+Validation: `testDebugUnitTest lintDebug assembleRelease` passed: **1,012 tests, zero failures/errors/skips**. Debug assembly also passed. Phone checks used the separate audit package because its signing certificate differs from the installed release; no uninstall or data migration of the original app was attempted. Screenshots were deleted after inspection. No messages, calls, bookings or payments were sent and no personal source grants were added.
+
+Remaining: restore the original signing key to update the user's existing app; recheck live voice echo (R36), source repair/reply, orders, boarding passes and trip gathering with suitable test accounts/data. Search's zero-state heading can scroll out of view when the keyboard leaves a short viewport; this was observed and is not claimed fixed. The release build still emits R8 Kotlin-metadata warnings and dependency/API lint warnings; toolchain alignment needs a separate tested change. The engine/skills split is useful but R13 overstates completion: `HomeRenderer.skillRow` still explicitly branches on the orders/returns skill IDs. Large owners such as AskSession also exceed the repository's size guideline; no broad rewrite was made in this pass.
 
 ## 5. Standing requirements
 

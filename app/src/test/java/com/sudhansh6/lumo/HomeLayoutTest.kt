@@ -36,11 +36,4 @@ class HomeLayoutTest {
         assertEquals(migrated.size, migrated.distinctBy { it.id }.size)
     }
 
-    @Test fun aLongRowActionMovesUnderTheGistSoTheTitleKeepsItsWidth() {
-        fun row(label: String) = HomeRenderer.render(ZonedDateTime.now(), LocalHome(skills = listOf(SkillHit(
-            Skill("[Test] arrive", "[Test] Arrive", listOf(SkillMatch()), SkillShow("needs", actions = listOf(SkillAction("open", label = label)))),
-            listOf(Item("[Test] welcome", "device", title = "[Test] Welcome to the venue", at = 1))))))
-        assertTrue(row("Ride home").contains("<span class=\"need-action\"><button"))
-        assertFalse(row("Ride").contains("need-action"))
-    }
 }
