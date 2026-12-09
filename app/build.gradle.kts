@@ -1,4 +1,5 @@
 import javax.inject.Inject
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -21,6 +22,7 @@ android {
 
     defaultConfig {
         applicationId = "com.sudhansh6.lumo"
+        manifestPlaceholders["lumoAppLabel"] = "Lumo"
         minSdk = 29
         targetSdk = 34
         // Every build is a release: 1.0.<minutes since 2026-11-01>, shown in Settings as "Lumo 1.0 · built <date>".
@@ -46,12 +48,31 @@ android {
         }
     }
 
+    val previewSigning = signingConfigs.create("preview") {
+        val propertiesFile = rootProject.file(".local-signing/preview.properties")
+        if (propertiesFile.isFile) {
+            val properties = Properties().apply { propertiesFile.inputStream().use(::load) }
+            storeFile = rootProject.file(".local-signing/lumo-preview.p12")
+            storePassword = properties.getProperty("storePassword")
+            keyPassword = properties.getProperty("keyPassword")
+            keyAlias = properties.getProperty("keyAlias")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            manifestPlaceholders["lumoAppLabel"] = "Lumo Preview"
+            signingConfig = previewSigning
+            matchingFallbacks += "release"
         }
     }
 }

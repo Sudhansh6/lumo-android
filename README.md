@@ -109,6 +109,13 @@ Requirements: the Android SDK with JDK 17 (or Android Studio), and an arm64 phon
 adb install -r app/build/outputs/apk/release/*.apk
 ```
 
+If the installed app's original signing key is unavailable, `./gradlew assemblePreview` builds **Lumo Preview**
+(`com.sudhansh6.lumo.preview`) alongside it. Preview uses a dedicated local signing key at
+`.local-signing/lumo-preview.p12` and `preview.properties` (`storePassword`, `keyPassword`, `keyAlias`). Keep both
+files backed up together; the folder is ignored by Git. Subsequent Preview builds update that installation with
+`adb install -r app/build/outputs/apk/preview/app-preview.apk`. It has its own notes, accounts and permissions;
+the original Lumo data stays in the original app. Do not uninstall the original app to resolve a signing mismatch.
+
 Then set Lumo as the default home app and grant notification access when asked. For cloud AI, add your own
 OpenRouter key in Settings › AI. Optional permissions (calendar, microphone, accessibility for the side-key gesture,
 display over other apps for web sources) and their `adb` shortcuts are in

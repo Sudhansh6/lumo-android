@@ -75,7 +75,7 @@
         android:name=".LumoApplication"
         android:requestLegacyExternalStorage="true"
         android:allowBackup="false"
-        android:label="Lumo"
+        android:label="${lumoAppLabel}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -157,7 +157,7 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Lumo.Shell"
             android:windowSoftInputMode="adjustResize"
-            android:label="Lumo">
+            android:label="${lumoAppLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
@@ -171,7 +171,7 @@
             android:name=".LockSurfaceActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="com.sudhansh6.lumo.lock"
+            android:taskAffinity="${applicationId}.lock"
             android:excludeFromRecents="true"
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
@@ -183,7 +183,7 @@
             android:name=".DialerActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:label="Lumo Phone">
+            android:label="${lumoAppLabel} Phone">
             <intent-filter>
                 <action android:name="android.intent.action.DIAL" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -201,7 +201,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.sudhansh6.lumo.call"
+            android:taskAffinity="${applicationId}.call"
             android:windowSoftInputMode="adjustResize"
             android:label="Lumo call" />
 
@@ -211,7 +211,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
-            android:taskAffinity="com.sudhansh6.lumo.call"
+            android:taskAffinity="${applicationId}.call"
             android:label="Phone call"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
@@ -232,10 +232,10 @@
             android:name=".VoiceNoteActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.sudhansh6.lumo.capture"
+            android:taskAffinity="${applicationId}.capture"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:label="Lumo Voice"
+            android:label="${lumoAppLabel} Voice"
             android:theme="@style/Theme.Lumo.Sheet">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -247,11 +247,11 @@
             android:name=".VideoNoteActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:taskAffinity="com.sudhansh6.lumo.capture.video"
+            android:taskAffinity="${applicationId}.capture.video"
             android:excludeFromRecents="true"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:label="Lumo Video">
+            android:label="${lumoAppLabel} Video">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

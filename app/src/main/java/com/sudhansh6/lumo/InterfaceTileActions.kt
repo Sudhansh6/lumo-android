@@ -122,7 +122,11 @@ class InterfaceTileActions(private val context: Context) {
                     else -> null
                 }
             }
-            UiTileKind.MOBILE_DATA -> context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
+            UiTileKind.MOBILE_DATA -> try {
+                context.getSystemService(TelephonyManager::class.java)?.isDataEnabled
+            } catch (_: SecurityException) {
+                null // A fresh install can show this tile before phone-state access is granted.
+            }
             UiTileKind.AIRPLANE -> Settings.Global.getInt(resolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
             else -> null
         }

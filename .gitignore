@@ -1,6 +1,7 @@
 *.iml
 .gradle/
 /local.properties
+/.local-signing/
 /.idea/
 /build/
 /app/build/
