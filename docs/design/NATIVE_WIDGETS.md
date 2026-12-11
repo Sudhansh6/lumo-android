@@ -16,3 +16,5 @@ A static debug-only neutral provider (`[Test] Static widget fixture`) has no tap
 This does not add inline Home widgets or Agent insertion, nor establish a named provider's real device capabilities. A future Agent proposal should reference the validated component and only open a review surface; it must not call binding. Full visual, handset, manifest/resource packaging and release checks are separate.
 
 Official references: [Android widget host](https://developer.android.com/develop/ui/views/appwidgets/host), [AppWidgetHost](https://developer.android.com/reference/android/appwidget/AppWidgetHost), [AppWidgetManager](https://developer.android.com/reference/android/appwidget/AppWidgetManager).
+
+Android 10 supports the official widget shelf for the unlocked system user only. Newer versions additionally use Android’s managed-profile check.

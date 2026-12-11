@@ -10,6 +10,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.UserManager
@@ -176,7 +177,10 @@ class OfficialWidgetsActivity : ComponentActivity() {
     }
     private fun allowed(): Boolean {
         val u = getSystemService(UserManager::class.java) ?: return false
-        return !phoneLocked() && u.isUserUnlocked && !u.isManagedProfile
+        if (phoneLocked() || !u.isUserUnlocked) return false
+        // Android 10 cannot query this app's managed-profile flag through the public API.
+        // Limit that version to the system user rather than guessing in secondary profiles.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) !u.isManagedProfile else u.isSystemUser
     }
     private fun scopeExists() = focus == null || FocusStore.list(this).any { it.id == focus }
     private fun eligible(info: AppWidgetProviderInfo) = info.profile == Process.myUserHandle() &&
