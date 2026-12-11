@@ -11,7 +11,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.util.Log
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -114,7 +113,7 @@ class MindDeviceService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var waiting: Request? = null
     private var web: WebView? = null
-    private val timeout = Runnable { fail("timeout") }
+    private val timeout = Runnable { fail(Failure.TIMEOUT) }
     private var dispatching = false
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
         if (message.what != MindDeviceRuntime.WAKE) return@Handler false
@@ -130,7 +129,7 @@ class MindDeviceService : Service() {
         waiting = Request(peer, frame, wake)
         main.postDelayed(timeout, 22_000L)
         val opened = runCatching { if (web == null) openPage() }
-        if (opened.isFailure) fail("webview-start")
+        if (opened.isFailure) fail(Failure.WEBVIEW_START)
         else awaitPage(waiting ?: return@Handler true)
         true
     })
@@ -183,7 +182,7 @@ class MindDeviceService : Service() {
                 return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                fail("renderer-exited")
+                fail(Failure.RENDERER_EXITED)
                 if (web === view) web = null
                 view.destroy()
                 return true
@@ -194,7 +193,7 @@ class MindDeviceService : Service() {
 
     private fun awaitPage(req: Request) {
         if (waiting !== req || dispatching) return
-        val view = web ?: return fail("no-webview")
+        val view = web ?: return fail(Failure.NO_WEBVIEW)
         val ready = "globalThis.location.origin==='https://$HOST'&&isSecureContext&&typeof globalThis.lumoPiWake==='function'"
         view.evaluateJavascript(ready) {
             if (waiting !== req || dispatching) return@evaluateJavascript
@@ -215,7 +214,7 @@ class MindDeviceService : Service() {
             "globalThis.__lumoPiRun=$run;globalThis.__lumoPiResult=null;" +
             "const save=r=>{if(globalThis.__lumoPiRun===$run)globalThis.__lumoPiResult=typeof r==='string'?r:''};" +
             "Promise.resolve(globalThis.lumoPiWake($arg,1,1)).then(save,()=>save(''));return true;})()"
-        view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else fail("dispatch-rejected") } }
+        view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else fail(Failure.DISPATCH_REJECTED) } }
     }
 
     private fun poll(req: Request) {
@@ -242,13 +241,15 @@ class MindDeviceService : Service() {
                         System.currentTimeMillis(), alreadyConsumed = false) && !phoneLocked()
                 }
                 if (valid != null) finish(valid, replayed)
-                else fail(if (frame == null) "no-runtime-receipt" else "wire-receipt-rejected")
+                else fail(if (frame == null) Failure.NO_RUNTIME_RECEIPT else Failure.WIRE_RECEIPT_REJECTED)
             }
         }
     }
 
-    private fun fail(code: String) {
-        Log.w("LumoMindRuntime", code)
+    private enum class Failure { TIMEOUT, WEBVIEW_START, RENDERER_EXITED, NO_WEBVIEW, DISPATCH_REJECTED, NO_RUNTIME_RECEIPT, WIRE_RECEIPT_REJECTED }
+
+    private fun fail(reason: Failure) {
+        LumoLog.record(LogEvent.MIND_DEVICE_RUNTIME_FAILED, state = reason)
         finish(null)
     }
 

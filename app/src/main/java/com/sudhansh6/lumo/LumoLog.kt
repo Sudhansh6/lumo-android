@@ -97,6 +97,7 @@ internal enum class LogEvent(val priority: Int = Log.INFO, val component: String
     HOME_VIEW_REJECTED(Log.INFO, "Home", "The new view was invalid."), HOME_VIEW_COMMITTED, HOME_REFRESH_RESULT, HOME_PRIVACY_REVIEW,
     HOME_BUILD, GENUI_PAINT,
     HOME_CACHE_FAILED(Log.INFO, "Home", "Could not save or restore the view."),
+    MIND_DEVICE_RUNTIME_FAILED(Log.WARN, "Mind", "The on-device runtime did not complete."),
     MIND_OP_FAILED(Log.WARN, "Memory", "Could not complete the memory operation."), DIAL_PERMISSION_CHANGED(Log.WARN, "Phone", "Phone access changed."),
     CAMERA_UNAVAILABLE(Log.WARN, "Camera", "The camera was unavailable."), CAMERA_RECORD_FAILED(Log.WARN, "Camera", "Could not record video."),
     CAMERA_BIND_FAILED(Log.WARN, "Camera", "Could not start the camera."), CAMERA_FINALIZED_WITH_ERROR(Log.INFO, "Camera", "Could not finish recording."),
