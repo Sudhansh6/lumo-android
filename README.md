@@ -2,103 +2,81 @@
 
 # Lumo
 
-A proactive AI assistant that becomes your Android phone's interface. One bar to search or ask, and a Home that shows
-only what needs you right now.
+An Android launcher built around a proactive agent. Search, ask, and see what needs your
+attention without starting from a grid of apps.
 
-**Project page and interactive demo: [sudhansh6.github.io/projects/lumo](https://sudhansh6.github.io/projects/lumo/)** · [Changelog](CHANGELOG.md) · [Agent context](docs/design/AGENT_CONTEXT.md)
+**[Project page and interactive demo](https://sudhansh6.github.io/projects/lumo/)** · [Changelog](CHANGELOG.md) · [Agent workflow design](docs/design/AGENT_WORKFLOW_SPEC.md)
 
-Phones still work the way they did before AI: a grid of separate apps, and getting one thing done often means opening
-three of them and remembering the rest yourself. Lumo replaces the home screen with an assistant that knows your
-context, notices what matters, and puts the right thing in front of you at the right moment. It is a base prototype
-that runs every day on my own phone; many parts are still rough.
+Lumo is a working prototype. The goal is **one Agent that maintains the launcher**, not separate assistants for chat,
+sources, and notifications. Home is where its decisions show up, Agent is where you talk to it, and Mind is where you
+can see what it knows and what rules it uses.
 
-## What it does
+## What works today
 
-- **One bar for everything.** Search and ask in one place, across apps, messages, mail, calendar, notes and the web.
-  As you type, Lumo recognizes airports, places, dates, times, people, apps and amounts on the phone, so
-  "flights sfo to portland next friday" already knows the route and the day.
-- **A Home that changes with your day.** The next meeting, a message waiting on you, a package arriving, a return to
-  drop off, the apps you usually open now. Everything else waits in the Notification Center.
-- **Focuses.** A fresh installation starts with just Home. Add a Focus for any part of life, like an upcoming trip. A trip page gathers the boarding pass,
-  the hotel, the plans and the messages about it from every app.
-- **Notes that become context.** Double-press the side key and talk to save a voice note, or have a live voice
-  conversation. Notes, chats, messages, mail, notifications and events all become context Lumo can search and reason
-  over together.
-- **Answers you can use.** An answer is a small card made for the question: a conversion, flights with prices you can
-  change, a ride with the fare and one tap to book. Lumo never sends, pays or books by itself.
-- **Any website can be a source.** Add a site, sign in once, and Lumo reads it in a hidden browser. A site it needs to
-  query (flight prices, ride fares) gets a small read-only recipe, which Lumo repairs when the site changes.
-- **Private by design.** Most of Lumo runs on the phone. Cloud AI is off until you choose which sources may use it,
-  and every request is redacted on the phone first.
+- **One bar for Search and Agent.** Search local and connected items, or ask a question. Lumo recognizes places, dates,
+  apps and other entities on the phone as you type. Some answers are interactive cards; changing a flight date can
+  rerun the same tool without asking a model to interpret your request again.
+- **Home, Focus, and Journal.** Home uses local context and rules to surface timely items. A fresh install starts with
+  just Home. Add a Focus to scope what you see and search, and use the same Journal editor in each Focus.
+- **Connected sources and useful handoffs.** Android sources, connected email, Notion, and supported websites feed
+  local context. Coverage depends on permissions and what a provider exposes. Where supported, a card can open an
+  exact notification or email, start Maps with a destination, or prefill a ride for you to review.
+- **Editable rules and a visible Mind.** Agent can preview supported changes, such as a source's Home freshness or
+  which actions it shows. You can apply or undo those edits. Mind shows the actual skill rules, learned routines and
+  memory or skill-run receipts. A starter messaging skill separates freshness and importance from unread volume.
+- **Local-first by default.** The phone handles search, matching, and much of the ranking. Cloud models are optional,
+  permissioned by source, and redacted on the phone. Voice notes can be transcribed locally; live voice is separate.
 
 ## How it works
 
-Lumo is a small trusted **engine** (Kotlin) plus **skills** (data). The engine never names a site, an app or a flow;
-everything flow-specific is a skill folder that Lumo itself can read, change and write from Ask, without a rebuild.
-The rules are in [docs/RULES.md](docs/RULES.md).
+The Kotlin runtime provides the trusted parts: source access, local storage, permissions, typed tools, and UI. Built-in
+skills supply reusable rules, reader recipes, prompts, and action definitions. Agent can inspect and propose edits to
+supported parts of that system without an app update. Some connector and action support still lives in Kotlin.
 
+### One backbone (in development)
+
+The target architecture gives Agent one durable context across Home, Sources, notifications, Search and conversation.
+Sources produce evidence through available events or scheduled checks. Agent can learn from explicit corrections and
+deliberate actions, then propose changes to a shared set of skills, memories, and automations. It should be able to
+replay a proposed change, explain the result, and undo it without changing source permissions.
+
+```text
+source events + scheduled checks → normalized evidence
+                                      ↓
+             Agent-configured workflow: local rules / classifier / reasoning
+                                      ↓
+                    rank or draft → Home, Focus, or user review
+
+             Mind: skills, memories, automations, and run history
 ```
- phone sources ──► items ──► skills (local match) ──► Home rows, Focus pages, Notification Center
- notifications, calendar, contacts, files, notes, Gmail, Notion, web sources
 
- the bar ──► on-phone entities ──► router ──► typed tool ──► card or Preview ──► Apply (you)
-                                      └──────► agent (cloud, redacted) ──► tools, cards, skill edits
-```
+Stages are meant to be composable, not one fixed funnel. A local predicate can skip noise before classification;
+another source might classify first. Reasoning is reserved for work that needs it, such as answering a question,
+learning a preference, or repairing a reader. The goal is to inspect why a workflow ran, what it skipped, and what it
+cost. **The general runtime for configurable stage order, wake triggers, and run traces is not shipped yet.** Web
+WhatsApp is a test of that shared design, not a special-purpose workflow. The
+[spec and hero flows](docs/design/AGENT_WORKFLOW_SPEC.md) describe how we'll test it.
 
-### Skills
+### Skills, data, and actions
 
-Each flow is one folder, [`app/src/main/assets/skills/<id>/`](app/src/main/assets/skills), and every file in it is
-optional. The formats are in [skills/README.md](app/src/main/assets/skills/README.md).
+Built-in skills live in [`app/src/main/assets/skills/`](app/src/main/assets/skills). A skill can contain matching and
+display rules (`skill.json`), a read-only recipe (`read.json`), a typed tool (`tool.json`), site or ride configuration
+(`site.json`, `ride.json`), and model instructions (`prompt.md`). See the [skill format](app/src/main/assets/skills/README.md)
+and [connector guide](docs/CONNECTORS.md).
 
-| File | What it is |
-|---|---|
-| `skill.json` | A Home rule: which items it matches, the questions a model answers about them, what Home shows, which Focus it fills |
-| `read.json` | A read-only recipe: load a page, wait, run a sandboxed extract that returns JSON |
-| `tool.json` | An Ask tool over that recipe: typed params, output checks, cache, messages and its card |
-| `site.json` | What a web source needs from the one generic reader (user agent, sign-in, list to read, refresh) |
-| `ride.json` | A ride service: app links, the fare page, and product names to compare across services |
-| `prompt.md` | Instructions for the model |
+Web readers use an isolated WebView session and only read what the approved source makes visible. A public page
+doesn't imply account access. Some sites need manual sign-in or aren't readable at all. Home freshness controls don't
+delete indexed history. An app handoff is not a completed action: external actions such as sending a message or
+booking a ride require user confirmation. [OpenUI](docs/research/OPENUI.md) renders interactive answer cards in a
+sandboxed WebView.
 
-Skill rules are matched on the phone. The nightly brain learns new ones from your patterns and marks them "Learned by
-Lumo". You can also ask for a skill in plain words, and Ask shows the change as
-a diff you apply.
+### Models and privacy
 
-### Ask
-
-Typed text first goes through on-phone entity recognition (airports from OurAirports, contacts, apps, places, dates
-and numbers). A router, one short model decision over the redacted text, then either runs one typed tool directly (flights, ride, directions, open app, call,
-brightness, volume, phone status) or hands the request to the agent. The agent reads the phone through one generic
-`phone_tool`, and Ask shows each tool it calls. Anything consequential (send, call, book, change a setting or a
-skill) comes back as a Preview with an Apply button.
-
-### Cards
-
-Answers that need more than text are [OpenUI](docs/research/OPENUI.md) programs. They run in a sandboxed WebView
-on OpenUI's lang-core, styled with Lumo's design tokens. A card's editable values (an airport, a date) rerun its tool on the
-phone through `Query`, so changing a date reloads the prices without another model call. Past chats keep their cards.
-
-### Sources
-
-Phone sources come from Android APIs (notification listener, calendar, contacts, files). Gmail uses Google sign-in,
-and Notion uses its API. Websites (WhatsApp Web, Uber, Ola, Instagram, Amazon, Hacker News…) are read by one generic
-connector in a hidden WebView with its own cookie jar, configured only by each skill's `site.json`. Messages from web
-sources also feed the Inbox. See [docs/CONNECTORS.md](docs/CONNECTORS.md).
-
-### On-phone models
-
-| Job | Model |
-|---|---|
-| Voice notes and speech | whisper.cpp (base, q5_1) through JNI |
-| Search meaning, Focus matching | Universal Sentence Encoder (MediaPipe Text Embedder) |
-| Notification meaning | A small classifier head over those embeddings; an optional EmbeddingGemma 2 second pass, downloaded once |
-
-### Cloud AI
-
-Cloud AI is optional and goes through OpenRouter with zero data retention. Settings › AI picks the models, and you
-choose which sources may be sent. Before any request, `SemanticPrivacyGuard` runs on the phone. It drops passwords
-and one-time codes, and masks names, phone numbers, emails, card and account numbers and booking codes with
-placeholders. Live voice uses Gemini Live or OpenAI Realtime, each after its own consent. Lumo has no server, no
-telemetry and no analytics. Every network destination is listed in [docs/SECURITY.md](docs/SECURITY.md).
+Settings groups text models into **Small**, **Reasoning**, and **Classifier** roles; **Voice** has separate controls.
+Local models support semantic search, notification classification, and voice-note transcription. Optional cloud text
+goes through OpenRouter endpoints that meet Lumo's zero-data-retention requirement. Live voice uses the selected
+Gemini Live or OpenAI Realtime provider with separate consent. Lumo has no app server, telemetry, or analytics.
+See the [privacy and network details](docs/SECURITY.md) and [project rules](docs/RULES.md).
 
 ## Build and run
 
@@ -128,9 +106,9 @@ display over other apps for web sources) and their `adb` shortcuts are in
 
 ## Status
 
-Personal project, tested daily on a Samsung Galaxy S9. A few features, like the side-key shortcut, are Samsung-only.
-The next step is to smooth the rough edges, then help Lumo write its own skills, so it learns new flows by itself.
-Ideas and contributions are welcome. More about me and my other work: [sudhansh6.github.io](https://sudhansh6.github.io/).
+Lumo is a personal prototype tested on a Samsung Galaxy S9. Device shortcuts and provider integrations vary.
+See the [changelog](CHANGELOG.md) for recent changes and the [spec](docs/SPEC.md) for what's been verified and what's
+still open. Ideas and contributions are welcome. More about the project: [sudhansh6.github.io](https://sudhansh6.github.io/).
 
 ## License
 
