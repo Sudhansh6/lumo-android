@@ -47,7 +47,8 @@ internal object NativeNoticeWorkflowDevice {
                 !context.phoneLocked()) {
                 val elapsed = (android.os.SystemClock.elapsedRealtime() - evaluatedAt).coerceIn(0, 60_000).toInt()
                 WorkflowReceipts.record(context.filesDir, WorkflowReceipts.Kind.NATIVE_NOTICE, inspect.origin, receiptScope(pkg, rule),
-                    inspect.revision, now, result.state, result.metrics, snapshotMs, elapsed)
+                    inspect.revision, now, result.state, result.metrics, snapshotMs, elapsed,
+                    evidence = result.eligible.takeIf { inspect.origin == WorkflowReceipts.Origin.MIND_BACKGROUND })
             }
             result
         }

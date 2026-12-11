@@ -165,12 +165,13 @@ private fun MindWorkflowRuns(config: UiConfigSnapshot, onBack: () -> Unit) {
             context.phoneLocked() -> MindEmpty("Unlock this phone to see workflow runs.")
             rows == null -> MindEmpty("Loading…")
             rows.orEmpty().isEmpty() -> MindEmpty("No recent runs. Open Home or inspect an enabled workflow in Agent.")
-            else -> MindSection("Home and Agent") {
+            else -> MindSection("Home, Chat and the Mind") {
                 rows.orEmpty().forEachIndexed { index, (label, run) ->
                     if (index > 0) MindDivider()
                     val origin = when (run.origin) {
                         WorkflowReceipts.Origin.HOME_EVALUATION -> "Home"
-                        WorkflowReceipts.Origin.AGENT_INSPECTION -> "Agent"
+                        WorkflowReceipts.Origin.AGENT_INSPECTION -> "Chat inspection"
+                        WorkflowReceipts.Origin.MIND_BACKGROUND -> "Mind background check"
                     }
                     val whenText = java.time.format.DateTimeFormatter.ofPattern("MMM d, HH:mm")
                         .format(java.time.Instant.ofEpochMilli(run.minute * 60_000L).atZone(java.time.ZoneId.systemDefault()))

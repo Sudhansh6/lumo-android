@@ -76,10 +76,25 @@ class LumoNotificationListener : NotificationListenerService() {
         }
     }).apply { removeOnCancelPolicy = true }
 
+    private var pendingMindCheck: java.util.concurrent.ScheduledFuture<*>? = null
+
+    // Work is local and snapshot-based, so reconnect reconciles a missed post without replaying a phone action.
+    private fun scheduleMindCheck(source: String? = null) {
+        if (source != null && source !in UiConfigStore.shared(filesDir).state.value.config.nativeNoticeWorkflows) return
+        if (pendingMindCheck?.isDone == false) {
+            // Keep one trailing sample. A burst never queues one executor job per notification.
+            pendingMindCheck?.cancel(false)
+        }
+        pendingMindCheck = writer.schedule({
+            if (connected === this) MindLocalCheckpoint.reconcile(this)
+        }, 350, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         connected = this
         LumoBanners.apply(this)
+        scheduleMindCheck()
         LumoBus.publish("notification.feed.changed")
     }
 
@@ -91,6 +106,7 @@ class LumoNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         launcherCueGate.notificationChanged(sbn.key)
         banners.forget(sbn.key)
+        if (sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
         LumoBus.publish("notification.removed", "key" to sbn.key, "pkg" to sbn.packageName)
     }
 
@@ -231,6 +247,7 @@ class LumoNotificationListener : NotificationListenerService() {
         // the live feed views refresh, but Home, Focus and decisions never rebuild for it.
         val status = sbn.notification.flags and Notification.FLAG_ONGOING_EVENT != 0 && feedItem(sbn)?.let(ContextBuilder::isSystemStatus) == true
         LumoBus.publish(if (status) "notification.feed.changed" else "notification.posted", "key" to sbn.key, "pkg" to sbn.packageName)
+        if (!status && sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
         if (sbn.notification.category == Notification.CATEGORY_EMAIL) ConnectorScheduler.onMailEvent(this)
 
         val flags = sbn.notification.flags
@@ -260,6 +277,7 @@ class LumoNotificationListener : NotificationListenerService() {
 
     override fun onDestroy() {
         releaseFeed()
+        pendingMindCheck?.cancel(false)
         writer.shutdown()
         super.onDestroy()
     }

@@ -448,6 +448,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     /** Cloud AI is set once in Settings: when it is on, any question the person sends may use it; reads never ask again. */
     private suspend fun localAnswer(text: String, interfaceTurn: Boolean, focus: Focus?, direct: Boolean): AskTurn? {
+        if (direct && !interfaceTurn && focus == null && MindLocalCheckpoint.receiptQuery(text)) {
+            return AskTurn(0, AskRole.LUMO, MindLocalCheckpoint.summary(app), localOnly = true)
+        }
         if (cloudAllowed()) return null
         return AskTurn(0, AskRole.LUMO, "Cloud AI is off. Turn it on in Settings → Privacy to answer questions like this.", needsCloud = true, localOnly = true)
     }

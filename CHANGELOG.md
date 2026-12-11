@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Track an opted-in native notification workflow in the background without calling a model. Duplicate observations do not create another background receipt; Mind, Chat, and offline Voice can read the result. This is local groundwork, not a connected Pi Durable deployment.
+- Added the Mind acceptance plan covering process restart, client isolation, security gates, and device evidence.
+
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages

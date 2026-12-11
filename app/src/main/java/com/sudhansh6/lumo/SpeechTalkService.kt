@@ -377,7 +377,10 @@ class SpeechTalkService : Service() {
                 val reply = withContext(Dispatchers.IO) {
                     val app = this@SpeechTalkService
                     if (LiveLocalTools.locked(app)) null
-                    else LiveOfflineReply.focus(user) { FocusTool.items(app, it, allowCloud = false) }
+                    else if (MindLocalCheckpoint.receiptQuery(user)) {
+                        val answer = MindLocalCheckpoint.summary(app)
+                        LiveOfflineReply(answer, answer)
+                    } else LiveOfflineReply.focus(user) { FocusTool.items(app, it, allowCloud = false) }
                         ?: if (LiveLocalTools.locked(app)) null else LiveOfflineReply.search(AskLocal.search(app, user))
                 }
                 if (state.outputEpoch != turn || state.connection != SpeechConversationState.Connection.OFFLINE) return@launch
