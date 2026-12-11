@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object InterfacePatch {
     private val json = Json { encodeDefaults = true }
     private val sections = setOf("controlCenter", "homeSections", "notificationRules", "gestures", "accent", "statusRow",
-        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking", "homeSignalPolicy", "authoredConnectors", "sourcePresentation")
+        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking", "homeSignalPolicy", "authoredConnectors", "sourcePresentation", "nativeNoticeWorkflows")
     private val itemFields = mapOf(
         "controlCenter" to setOf("id", "kind", "size", "package", "url", "actionId", "seconds"),
         "homeSections" to setOf("id", "visible"),
@@ -89,6 +89,7 @@ internal object InterfacePatch {
             "notificationRules" -> tokens.size == 2 && member.isNotBlank() && '/' !in member && '~' !in member
             "gestures" -> tokens.size == 2 && member in gestureFields
             "homePage" -> tokens.size == 2 && member in setOf("layout", "query")
+            "nativeNoticeWorkflows" -> tokens.size == 2 && NativeNoticeWorkflow.validPackage(member)
             "sourcePresentation" -> tokens.size == 2 && SourcePresentation.validKey(member)
             "searchRanking" -> tokens.size == 2 && member in setOf("openBoost", "agentBoost", "ignorePenalty", "meaningShare", "halfLifeDays") ||
                 tokens.size == 3 && member == "halfLifeDays" && Regex("[a-z_]{1,24}").matches(tokens[2])

@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 class FocusedNotificationActivity : ComponentActivity() {
     internal var item by mutableStateOf<LumoNotificationItem?>(null)
         private set
+    internal var recentThread by mutableStateOf<RecentNotificationThread.Partial?>(null)
+        private set
     internal var reply by mutableStateOf<InboxReply?>(null)
         private set
     internal var confirmingReply by mutableStateOf(false)
@@ -70,9 +72,9 @@ class FocusedNotificationActivity : ComponentActivity() {
     override fun onPause() { leave(); super.onPause() }
 
     private fun available() = !ended && !isFinishing && !phoneLocked()
-    private fun leave() { ended = true; item = null; reply = null; finish() }
+    private fun leave() { ended = true; item = null; recentThread = null; reply = null; finish() }
     private fun stale() {
-        ended = true; item = null; reply = null; notice = "This preview changed or is no longer available."
+        ended = true; item = null; recentThread = null; reply = null; notice = "This preview changed or is no longer available."
     }
 
     private suspend fun current(config: UiConfig): LumoNotificationItem? = withContext(Dispatchers.IO) {
@@ -87,6 +89,7 @@ class FocusedNotificationActivity : ComponentActivity() {
     private fun refresh() {
         if (!available()) return
         refreshJob?.cancel()
+        recentThread = null
         refreshJob = lifecycleScope.launch {
             val config = store.load().config
             val live = current(config)
@@ -111,6 +114,12 @@ class FocusedNotificationActivity : ComponentActivity() {
                     NotificationTap.Destination.PREVIEW -> Unit
                 }
             }
+            // Keep the selected current message usable even if it did not contain prior turns.
+            val thread = withContext(Dispatchers.IO) {
+                if (available()) LumoNotificationListener.recentThread(this@FocusedNotificationActivity, live,
+                    config, InboxPreferences.read(this@FocusedNotificationActivity)) else null
+            }
+            if (available() && item === live) recentThread = thread
         }
     }
 

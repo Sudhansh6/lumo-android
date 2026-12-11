@@ -5,6 +5,8 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Native notification previews can show a bounded excerpt of the earlier messages included by the posting app. They label it as partial and do not change reply delivery or WhatsApp Web history.
+- Agent can preview one app’s active-native notification freshness and reply-ready ranking, with Apply and Undo. Home and Agent use the same exact notification evidence. This is opt-in and does not add an unread inbox or a send capability.
 - Dock the notification reply field above the keyboard and give the message preview its own scroll area. WhatsApp Web drafts still open the chat list to send; the latest captured message is not a thread transcript.
 - Keep live read and reply evidence intact when the web reader is visible. Home no longer restores cached live message cards before it can check the source again. This does not delete any source history.
 - Home ranks fresh, actionable messages instead of treating an unread count or a busy group as a priority. Confirmed replies and changes to a chat’s read state remove the corresponding suggestion without deleting already indexed history from Inbox or Search.

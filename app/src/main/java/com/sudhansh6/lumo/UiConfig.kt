@@ -23,7 +23,8 @@ data class UiConfig(
     val searchRanking: UiSearchRanking = UiSearchRanking(),
     val homeSignalPolicy: HomeSignalPolicy = HomeSignalPolicy(),
     val authoredConnectors: Map<String, AuthoredConnector> = emptyMap(),
-    val sourcePresentation: Map<String, SourcePresentation> = emptyMap()
+    val sourcePresentation: Map<String, SourcePresentation> = emptyMap(),
+    val nativeNoticeWorkflows: Map<String, NativeNoticeWorkflow> = emptyMap()
 )
 
 /** R13: Search's ranking weights, Lumo-editable through change_interface. Defaults are the tuned values. */
@@ -219,6 +220,8 @@ internal object UiConfigValidator {
         config.authoredConnectors.values.forEach(AuthoredConnector::validated)
         require(config.sourcePresentation.size <= SourcePresentation.LIMIT && config.sourcePresentation.keys.all { SourcePresentation.validKey(it) })
         config.sourcePresentation.values.forEach(SourcePresentation::validated)
+        require(config.nativeNoticeWorkflows.size <= 16 && config.nativeNoticeWorkflows.keys.all(NativeNoticeWorkflow::validPackage))
+        config.nativeNoticeWorkflows.values.forEach(NativeNoticeWorkflow::validated)
         return LauncherProject.validate(config.copy(
             controlCenter = tiles,
             homeSections = config.homeSections.toList(),

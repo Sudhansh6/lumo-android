@@ -469,7 +469,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     }
 
     private suspend fun commit(edit: AskEdit): AskEdit =
-        AskInterface.commit(edit, interfaceStore, locked = { app.getSystemService(KeyguardManager::class.java).isKeyguardLocked })
+        AskInterface.commit(edit, interfaceStore, locked = { app.getSystemService(KeyguardManager::class.java).isKeyguardLocked },
+            nativeWorkflowGuard = { before, after -> !app.phoneLocked() && FocusRuntime.active.value == null &&
+                NativeNoticeWorkflowDevice.reviewedChange(before, after) { NativeNoticeWorkflowDevice.installation(app, it) } })
 
     internal fun chooseFocus(turnId: Long, id: String) {
         val step = focusAction(turnId) as? AskFocus.Step.Choose ?: return
@@ -722,7 +724,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 previews = if (mode == AskMode.REASONING) emptyList() else listOf(IntentAgent)
                 val canPreviewLauncher = !app.phoneLocked()
                 if (canPreviewLauncher) {
-                    previews += if (turnFocus == null) listOf(LauncherProjectAuthor, ControlEdits(::launcherApps), HomeSignalPreview.scoped(history.last().text) { HomeSignalPreview.sources(app) }, AuthoredConnectorPreview.forPhone(app), SourcePresentationPreview.forPhone(app, history.last().text))
+                    previews += if (turnFocus == null) listOf(LauncherProjectAuthor, ControlEdits(::launcherApps), HomeSignalPreview.scoped(history.last().text) { HomeSignalPreview.sources(app) }, AuthoredConnectorPreview.forPhone(app), SourcePresentationPreview.forPhone(app, history.last().text), NativeNoticeWorkflowPreview(app, history.last().text))
                     else listOf(LauncherProjectAuthor.scoped(turnFocus.id))
                 }
                 val tools = listOf(AskTools.showUi) + previews.map { it.tool }
@@ -880,7 +882,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 /** Pure Ask logic (prompt, reply parsing, routing), kept out of the UI so unit tests cover it. */
 object AskProtocol {
     /** [change] is change_interface's arguments ({patch, summary}); only interface turns may use it. */
-    data class Reply(val text: String, val card: AskCard?, val change: JsonObject? = null, val request: JsonObject? = null)
+    data class Reply(val text: String, val card: AskCard?, val change: JsonObject? = null, val request: JsonObject? = null,
+                     val localWorkflowCard: Boolean = false)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private const val HISTORY_TURNS = 8
@@ -1056,9 +1059,10 @@ object AskInterface {
         if (policy(InterfaceTools.ACTION_KIND) == ActionDisposition.AUTO) edit else edit.copy(state = AskEditState.UNAVAILABLE)
 
     internal suspend fun commit(edit: AskEdit, store: UiConfigStore, locked: () -> Boolean,
-                                policy: (String) -> ActionDisposition = ActionPolicy::decide): AskEdit = withContext(Dispatchers.IO) {
+                                policy: (String) -> ActionDisposition = ActionPolicy::decide,
+                                nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean = { _, _ -> false }): AskEdit = withContext(Dispatchers.IO) {
         if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)
-        val tools = InterfaceTools(store, policy)
+        val tools = InterfaceTools(store, policy, nativeWorkflowGuard)
         val read = tools.execute(InterfaceTools.GET, JsonObject(emptyMap()))
         if (read.payload["revision"]?.jsonPrimitive?.longOrNull != edit.revision) return@withContext edit.copy(state = AskEditState.STALE)
         if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)
@@ -1083,7 +1087,7 @@ object AskInterface {
 
     /** Dry-runs the model's patch on the current config; the card lists what would actually change. */
     fun preview(reply: AskProtocol.Reply, snapshot: UiConfigSnapshot, homeSourceNames: () -> Map<String?, String> = { emptyMap() }): Pair<AskProtocol.Reply, AskEdit?> {
-        val change = reply.change ?: return reply.copy(card = null) to null
+        val change = reply.change ?: return reply.copy(card = reply.card.takeIf { reply.localWorkflowCard }) to null
         val patch = change["patch"] as? JsonArray
         val summary = AskProtocol.clean((change["summary"] as? JsonPrimitive)?.contentOrNull.orEmpty(), 120)
         // InterfacePatch/UiConfigValidator reject unknown paths, wrong types and out-of-schema values by throwing.
@@ -1099,7 +1103,12 @@ object AskInterface {
                         ?: "That's already how Lumo Control looks, so nothing changed.",
                     null
                 ) to null
-            else -> reply.copy(card = describe(snapshot.config, next, homeSourceNames), change = null) to AskEdit(patch, summary, snapshot.revision)
+            else -> reply.copy(card = if (reply.localWorkflowCard && reply.card != null) {
+                val rule = next.nativeNoticeWorkflows.entries.singleOrNull { snapshot.config.nativeNoticeWorkflows[it.key] != it.value }?.value
+                val proposed = rule?.let { ReadingItem("Proposed Home rule", "${it.maxAgeMinutes} min · " +
+                    if (it.replyFirst) "Prefer reply-ready posts" else "Usual ranking") }
+                reply.card.copy(rows = reply.card.rows + listOfNotNull(proposed))
+            } else describe(snapshot.config, next, homeSourceNames), change = null) to AskEdit(patch, summary, snapshot.revision)
         }
     }
 

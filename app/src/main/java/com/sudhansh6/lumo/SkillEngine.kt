@@ -255,11 +255,13 @@ object Ranker {
         return hit.skill.show.priority * 0.5.pow(distance / halfLife) * attention.score(now, policy)
     }
     /** A source item belongs to only one visible section, but may also fill any collection. */
-    fun rank(hits: List<SkillHit>, attention: Map<String, Attention>, now: Long, limit: Int = 4, policy: HomeSignalPolicy = HomeSignalPolicy()): List<SkillHit> {
+    fun rank(hits: List<SkillHit>, attention: Map<String, Attention>, now: Long, limit: Int = 4, policy: HomeSignalPolicy = HomeSignalPolicy(),
+             noticeBoost: Map<String, Double> = emptyMap()): List<SkillHit> {
         val used = hashSetOf<String>()
         val content = hashSetOf<List<String>>()
         return hits.filter { it.skill.show.section != "none" && !(attention[it.attentionKey]?.hidden ?: false) }
-            .sortedWith(compareByDescending<SkillHit> { score(it, attention[it.attentionKey] ?: Attention(), now, policy) }.thenBy { it.key })
+            .sortedWith(compareByDescending<SkillHit> { score(it, attention[it.attentionKey] ?: Attention(), now, policy) *
+                (noticeBoost[it.item.id]?.takeIf { _ -> it.item.source == "notification" } ?: 1.0) }.thenBy { it.key })
             .filter { hit ->
                 val signature = ContextBuilder.contentKey(hit.item)
                 if (hit.items.any { it.id in used } || !content.add(signature)) false else { used.addAll(hit.items.map { it.id }); true }

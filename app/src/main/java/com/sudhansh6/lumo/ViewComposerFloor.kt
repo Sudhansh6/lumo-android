@@ -34,9 +34,20 @@ internal object HomeFloor {
         val calendar = if (excluded == null) emptyList() else events.filter { MindLearning.digest(it.id.toString()) !in excluded }
         val attention = AttentionLog.read(context)
         val rules = InboxPreferences.read(context)
-        val notices = TestData.notifications(LumoNotificationListener.inboxFeed(context), test)
+        val rawNotices = TestData.notifications(LumoNotificationListener.inboxFeed(context), test)
             .filter { HomeNoticeEvidence.eligible(it, notificationRules, rules, attention) }
-        onEvidence?.invoke(calendar, notices)
+        val noticeWorkflows = if (test) emptyMap() else
+            NativeNoticeWorkflowDevice.results(context, config.nativeNoticeWorkflows, config, now.toInstant().toEpochMilli(), rules, attention)
+        // Apply the opted-in workflow only to native messaging posts. Keep unrelated notifications and all Web previews unchanged.
+        val notices = rawNotices.filter { notice ->
+            val result = noticeWorkflows[notice.packageName]
+            result == null || notice.isWebPreview || notice.sender == null ||
+                result.eligible[notice.key] == NotificationTap.revision(notice)
+        }
+        val noticeBoost = notices.asSequence().mapNotNull { notice ->
+            if (notice.isWebPreview) null else noticeWorkflows[notice.packageName]?.rankBoost?.get(notice.key)?.let { notice.key to it }
+        }.toMap()
+        onEvidence?.invoke(calendar, rawNotices)
         val consent = SettingsStore.cloudConsent(context)
         val messageDecisions = !test && consent.enabled &&
             AiRouter.decisions(SettingsStore.read(context))?.kind in consent.providers
@@ -67,7 +78,7 @@ internal object HomeFloor {
             }.toSet()
             val projected = compose(items, skills, now, attention, focuses,
                 if (test || collectionId != null) emptyList() else recentPages(context), decisions,
-                collectionId, focus?.title, members, apps::installed, FocusSkillEvidence.items(model), config.homeSignalPolicy)
+                collectionId, focus?.title, members, apps::installed, FocusSkillEvidence.items(model), config.homeSignalPolicy, noticeBoost)
             val rides = projected.skills.mapNotNull { hit ->
                 val destination = hit.skill.show.actions.firstOrNull { it.tool == "ride" }
                     ?.let { CardActions.skillDestination(it, hit.item, config) }.orEmpty()
@@ -75,7 +86,7 @@ internal object HomeFloor {
                     ?.let { CardActions.skillToken(hit) to it }
             }.toMap()
             val labels = projected.skills.map { it.item.app }.distinct().mapNotNull { pkg -> apps.label(pkg)?.takeIf(String::isNotBlank)?.let { pkg to it } }.toMap()
-            projected.copy(rides = rides, apps = labels, homeSet = config.homePlace.isNotBlank(), nextRideChange = (rides.values.mapNotNull { it.expiresAt } + listOfNotNull(projected.nextRideChange)).minOrNull(),
+            projected.copy(rides = rides, apps = labels, homeSet = config.homePlace.isNotBlank(), nextRideChange = (rides.values.mapNotNull { it.expiresAt } + listOfNotNull(projected.nextRideChange) + noticeWorkflows.values.mapNotNull { it.nextExpiry }).minOrNull(),
                 // A chat started inside this Focus is one of its notes (it lives in the Journal, under Chats).
                 focusItems = model?.items.orEmpty().filterNot { it.kind == FocusKind.TODO && it.done } +
                     collectionId?.let { id -> AskArchive.inFocus(context, id).take(6).map { chat ->
@@ -89,7 +100,8 @@ internal object HomeFloor {
                 attention: Map<String, Attention> = emptyMap(), focuses: List<FocusCard> = emptyList(),
                 pages: List<PageChip> = emptyList(), decisions: Map<String, Decision> = emptyMap(),
                 collectionId: String? = null, collectionTitle: String? = null, memberIds: Set<String> = emptySet(),
-                installed: (String) -> Boolean = { true }, focusEvidence: List<Item> = emptyList(), signalPolicy: HomeSignalPolicy = HomeSignalPolicy()): LocalHome {
+                installed: (String) -> Boolean = { true }, focusEvidence: List<Item> = emptyList(), signalPolicy: HomeSignalPolicy = HomeSignalPolicy(),
+                noticeBoost: Map<String, Double> = emptyMap()): LocalHome {
         val at = now.toInstant().toEpochMilli()
         val scoped = scopeItems(items.filter { signalPolicy.visible(it, at) }, skills, now, decisions, collectionId, collectionTitle, memberIds) +
             focusEvidence.filter { collectionId != null && it.source == "focus" && it.scope == collectionId }
@@ -98,7 +110,7 @@ internal object HomeFloor {
             if (hit.skill.show.actions.isNotEmpty() && actions.isEmpty()) null
             else hit.copy(skill = hit.skill.copy(show = hit.skill.show.copy(actions = actions)))
         }
-        val ranked = Ranker.rank(hits, attention, at, Int.MAX_VALUE, signalPolicy)
+        val ranked = Ranker.rank(hits, attention, at, Int.MAX_VALUE, signalPolicy, noticeBoost)
         val needs = needsRows(ranked.filter { it.skill.show.section == "needs" })
         val rows = needs.take(4) + ranked.filter { it.skill.show.section == "now" }.take(1) +
             ranked.filter { it.skill.show.section in setOf("arriving", "todo", "coming", "updates") }.groupBy { it.skill.show.section }.values.flatMap { it.take(3) }

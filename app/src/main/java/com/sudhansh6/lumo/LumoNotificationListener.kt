@@ -300,6 +300,18 @@ class LumoNotificationListener : NotificationListenerService() {
             return source to (native.orEmpty() + web).sortedByDescending { it.postTime }
         }
 
+        /** Read only the current Android user's active native posts; no web cache, rebind or capability use. */
+        internal fun workflowNativeSnapshot(context: android.content.Context): List<LumoNotificationItem>? {
+            if (context.phoneLocked()) return null
+            val listener = connected ?: return null
+            return runCatching {
+                if (!context.getSystemService(android.app.NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(ComponentName(context, LumoNotificationListener::class.java))) return null
+                listener.activeNotifications?.filter { it.user == android.os.Process.myUserHandle() }?.mapNotNull(listener::feedItem)
+                    ?.takeIf { connected === listener && !context.phoneLocked() }
+            }.getOrNull()
+        }
+
         internal fun understoodNativeItems(): List<LumoNotificationItem> = feedItems()
         /** Resolve exactly one live row on IO. Looking up a detail never schedules classification or a web sync. */
         internal fun detailItem(context: android.content.Context, key: String): LumoNotificationItem? {
@@ -312,6 +324,43 @@ class LumoNotificationListener : NotificationListenerService() {
             } ?: return null
             return raw
         }
+
+        /**
+         * Read-only local capability for an already selected native notification. No history file,
+         * content URI access, new grant, model, or cross-notification lookup. Run on IO.
+         */
+        internal fun recentThread(context: android.content.Context, item: LumoNotificationItem,
+                                  config: UiConfig, rules: InboxRules): RecentNotificationThread.Partial? = runCatching {
+            if (context.phoneLocked() || item.isWebPreview || NotificationTap.providerOnly(item)) return null
+            val listener = connected ?: return null
+            fun allowed() = connected === listener && !context.phoneLocked() &&
+                listener.getSystemService(android.app.NotificationManager::class.java)
+                    .isNotificationListenerAccessGranted(ComponentName(listener, LumoNotificationListener::class.java))
+            if (!allowed()) return null
+            val post = listener.exactPost(item)?.takeIf { it.user == android.os.Process.myUserHandle() } ?: return null
+            val notification = post.notification
+            if (notification.extras?.getString(Notification.EXTRA_TEMPLATE) != Notification.MessagingStyle::class.java.name) return null
+            val live = listener.feedItem(post) ?: return null
+            if (NotificationTap.selected(live, NotificationTap.revision(item), config, rules, System.currentTimeMillis()) == null ||
+                NotificationTap.providerOnly(live)) return null
+            fun androidx.core.app.NotificationCompat.MessagingStyle.Message.project() =
+                RecentNotificationThread.Posted(text?.toString(), person?.name?.toString(), timestamp,
+                    dataMimeType != null || dataUri != null)
+            fun read(sbn: StatusBarNotification): RecentNotificationThread.Partial? {
+                val current = listener.feedItem(sbn) ?: return null
+                if (NotificationTap.providerOnly(current)) return null
+                val style = androidx.core.app.NotificationCompat.MessagingStyle
+                    .extractMessagingStyleFromNotification(sbn.notification) ?: return null
+                return RecentNotificationThread.preceding(item, current,
+                    style.messages.takeLast(RecentNotificationThread.MAX_POSTED_ROWS).map { it.project() },
+                    style.historicMessages.takeLast(RecentNotificationThread.MAX_POSTED_ROWS).map { it.project() },
+                    canRead = allowed())
+            }
+            val view = read(post) ?: return null
+            // Also compare visible earlier turns if a replacement kept the same latest text/revision.
+            val after = listener.exactPost(live)?.takeIf { it.user == post.user } ?: return null
+            view.takeIf { allowed() && read(after) == view && allowed() }
+        }.getOrNull()
 
         internal fun openProvider(context: android.content.Context, item: LumoNotificationItem): Boolean = runCatching {
             if (context.phoneLocked() || NotificationTap.providerOnly(item)) return false

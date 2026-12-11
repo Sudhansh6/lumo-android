@@ -101,6 +101,13 @@ internal fun FocusedNotificationScreen(state: FocusedNotificationActivity) {
     FocusedItem(
         copy.heading, preview, state.notice,
         details = {
+            state.recentThread?.let { thread ->
+                Text("Earlier in this notification · Partial context", style = LumoType.footnote, color = LumoPalette.Label2)
+                thread.preceding.forEach { turn ->
+                    turn.author?.let { Text(it, style = LumoType.subhead, color = LumoPalette.Label2) }
+                    Text(turn.body, style = LumoType.body, color = LumoPalette.Label)
+                }
+            }
             copy.limitation?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
             if (reply?.web == true) Text("Draft here, then paste and send in WhatsApp Web.", style = LumoType.footnote, color = LumoPalette.Label2)
             if (reply != null && reply.text.isEmpty()) reply.suggestion?.let { suggestion ->

@@ -1,0 +1,9 @@
+# Native notification workflow integration checkpoint
+
+One Agent-authored, opt-in rule per installed Android package, default empty. A named-source review can set a freshness window or prefer posts with the publisher's existing reply control. The native Apply path rechecks current installed package identity, review scope and config revision; generic interface mutation cannot set the workflow. Disable and Undo remove the change.
+
+The shared projection is called by Home and Agent. It consumes a read-only, unlocked, listener-authorized snapshot of current-user native posts; its exact key/revision is checked against Home's own inputs. Only the opted-in app's sender-bearing native notifications are filtered/ranked. Ineligible, duplicate-ambiguous, replaced, stale or unprovable exact posts do not rank. Home refreshes at the rule's expiry. Brain callbacks, other apps, Web previews, Inbox, Search, and all action dispatch stay on their previous paths. No new model request, database read of provider content, or source permission is added.
+
+The phone can prove a notification is active and expose unique app-owned free-form RemoteInput metadata. It cannot prove that message is still unread in the provider or that a group post maps to the whole thread. Inspection reports aggregate active/fresh/capability counts only. No content, names, IDs, cache rows, or action intents are sent to a model. A source without its listener grant/current profile/installation fails closed. No send, no assertion of accepted/delivered, and no drafted text. This is an honest native active-notification workflow, not a pass for full provider unread, WhatsApp Web or batch reply.
+
+Run `./gradlew :app:testDebugUnitTest --tests '*NativeNoticeWorkflowTest'` for the exact local projection fixture. The live-device review and the broader multi-source runtime remain open.

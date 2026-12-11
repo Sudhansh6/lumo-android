@@ -14,8 +14,10 @@ import java.io.IOException
 /** One instance per explicit, unlocked interface request. No tools are run from background context. */
 class InterfaceTools internal constructor(
     private val store: UiConfigStore,
-    private val policy: (String) -> ActionDisposition
+    private val policy: (String) -> ActionDisposition,
+    private val nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean
 ) {
+    internal constructor(store: UiConfigStore, policy: (String) -> ActionDisposition) : this(store, policy, { _, _ -> false })
     constructor(store: UiConfigStore) : this(store, ActionPolicy::decide)
 
     data class Change(val summary: String, val revision: Long)
@@ -59,7 +61,13 @@ class InterfaceTools internal constructor(
             "Use one short, plain-text sentence for summary (up to 120 characters)."
         }
         val patch = args["patch"] as? JsonArray ?: throw IllegalArgumentException("patch must be an array of operations.")
-        val saved = store.update(expectedRevision = revision) { InterfacePatch.apply(it, patch) }
+        val saved = store.update(expectedRevision = revision) { before ->
+            InterfacePatch.apply(before, patch).also { next ->
+                require(before.nativeNoticeWorkflows == next.nativeNoticeWorkflows || nativeWorkflowGuard(before, next)) {
+                    "Review this notification workflow on the unlocked phone before applying changes."
+                }
+            }
+        }
             ?: return Result(buildJsonObject { put("changed", false); put("revision", revision) })
         committed = true
         return Result(buildJsonObject {
