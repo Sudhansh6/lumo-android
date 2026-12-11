@@ -5,6 +5,7 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Keep an eligible blank Home contact long enough for Android to deliver the rest of the swipe when WebView declines the initial touch. Existing taps and controls retain their routing.
 - Expire WhatsApp Web previews on Home at the source’s 24-hour deadline, even when offline ranking uses a longer window. Stale actions cannot open a replaced preview.
 - Keep one fast return swipe when a Focus preview lands before the new tab finishes loading, and apply it only if the current Home tab still matches.
 - Focus shows whether it is checking saved sources, found no eligible items, or is paused. It does not start a new connector sync just because a Focus was created.

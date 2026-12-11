@@ -195,6 +195,7 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
                     createLockedWebView(it, nativeFocusSwipes = card == null, mayReplayFocusSwipe = { mayReplayFocusSwipe() },
                         onGone = { webViews++ }).also { view ->
                         holder.view = view
+                        view.allowBlankFocusContact = { mayReplayFocusSwipe() }
                         view.onReturn = { view.post { view.ensurePainted() } }
                     }
                 },

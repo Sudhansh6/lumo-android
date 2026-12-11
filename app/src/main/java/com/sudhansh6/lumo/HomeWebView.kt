@@ -14,6 +14,8 @@ private const val PAINTED_JS = "(function(){var s=document.querySelector('sectio
 /** Keeps Home's DOM, open thread and scroll through data updates and attachment/size changes. */
 internal class HomeWebView(context: Context, private val nativeFocusSwipes: Boolean = false) : WebView(context) {
     var onReturn: (() -> Unit)? = null
+    var allowBlankFocusContact: () -> Boolean = { false }
+    private val contactRetention = HomeTouchRetention()
     var shown: String? = null
     var ready = false
     @Volatile var hRows: List<HRow> = emptyList()
@@ -33,8 +35,14 @@ internal class HomeWebView(context: Context, private val nativeFocusSwipes: Bool
      * when WebView does not expose a usable DOM pointer stream for the gesture.
      */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (nativeFocusSwipes && ready && width > 0 && height > 0) observeSwipe(event)
-        return super.dispatchTouchEvent(event)
+        val eligible = nativeFocusSwipes && ready && width > 0 && height > 0
+        if (eligible) observeSwipe(event)
+        val down = event.actionMasked == MotionEvent.ACTION_DOWN
+        val terminal = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
+        val handled = super.dispatchTouchEvent(event)
+        // AndroidView interop otherwise drops MOVE/UP after WebView declines empty content on DOWN.
+        // Preserve the original event sequence without synthesizing a click or cancelling native pulls.
+        return contactRetention.dispatch(down, terminal, down && !handled && eligible && allowBlankFocusContact(), handled)
     }
 
     private fun observeSwipe(event: MotionEvent) {
@@ -104,7 +112,11 @@ internal class HomeWebView(context: Context, private val nativeFocusSwipes: Bool
     }
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); onReturn?.invoke() }
-    override fun onDetachedFromWindow() { stopTracking(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        contactRetention.reset()
+        stopTracking()
+        super.onDetachedFromWindow()
+    }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (oldh > 0 && h > oldh) onReturn?.invoke()
