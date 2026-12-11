@@ -95,11 +95,14 @@ data class HomeSignalPolicy(
 internal object HomeNoticeEvidence {
     fun item(notice: LumoNotificationItem, canClassify: Boolean = true): Item = ContextBuilder.notification(notice).let {
         if ("message" !in it.facts || "person" !in it.facts) it
-        else it.copy(at = notice.sourceMessageAt ?: it.at, facts = it.facts + buildSet {
-            add("home_message")
-            if (!notice.conversation.isNullOrBlank()) add("group_message")
-            else if (!canClassify && !notice.sender.isNullOrBlank() && "reply" in it.facts) add("local_direct_reply")
-        })
+        // A source can withdraw live evidence sooner than an editable Home rule would expire it.
+        else it.copy(at = notice.sourceMessageAt ?: it.at,
+            end = if (WebMessages.verifiedIncoming(notice)) WebMessages.expiresAt(notice.postTime) else it.end,
+            facts = it.facts + buildSet {
+                add("home_message")
+                if (!notice.conversation.isNullOrBlank()) add("group_message")
+                else if (!canClassify && !notice.sender.isNullOrBlank() && "reply" in it.facts) add("local_direct_reply")
+            })
     }
 
     private const val RECEIPT_PREFIX = "receipt:"

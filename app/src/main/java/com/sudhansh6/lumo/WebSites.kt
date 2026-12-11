@@ -288,6 +288,10 @@ internal object WebLists {
 internal object WebMessages {
     const val KEY_PREFIX = "web:"
     private const val WINDOW_MS = 24L * 60 * 60 * 1000
+
+    /** Local live-evidence deadline, independent of the retention window or skill's max_age. */
+    fun expiresAt(postedAt: Long): Long? = postedAt.takeIf { it > 0 && it <= Long.MAX_VALUE - WINDOW_MS }
+        ?.plus(WINDOW_MS)
     private const val PREFS = "web_messages"
     private const val KEY_HIDDEN = "hidden"
     private val json = Json { ignoreUnknownKeys = true }
@@ -352,7 +356,7 @@ internal object WebMessages {
         return items.asSequence()
             .filter { it.unread > 0 }
             .mapNotNull { item ->
-                val at = item.sourceMessageAt?.takeIf { it > 0 && now - it in 0..WINDOW_MS } ?: return@mapNotNull null
+                val at = item.sourceMessageAt?.takeIf { it <= now && expiresAt(it)?.let { end -> now < end } == true } ?: return@mapNotNull null
                 if (hidden[key(item)]?.let { at <= it.ts && now < it.until } == true) return@mapNotNull null
                 val (sender, conversation, text) = incomingPreview(item) ?: return@mapNotNull null
                 LumoNotificationItem(
