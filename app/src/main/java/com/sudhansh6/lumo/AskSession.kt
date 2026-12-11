@@ -448,9 +448,6 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     /** Cloud AI is set once in Settings: when it is on, any question the person sends may use it; reads never ask again. */
     private suspend fun localAnswer(text: String, interfaceTurn: Boolean, focus: Focus?, direct: Boolean): AskTurn? {
-        if (direct && !interfaceTurn && focus == null && MindLocalCheckpoint.receiptQuery(text)) {
-            return AskTurn(0, AskRole.LUMO, MindLocalCheckpoint.summary(app), localOnly = true)
-        }
         if (cloudAllowed()) return null
         return AskTurn(0, AskRole.LUMO, "Cloud AI is off. Turn it on in Settings → Privacy to answer questions like this.", needsCloud = true, localOnly = true)
     }
@@ -576,6 +573,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val turnFocus = focusScope
         val question = history.last()
         job = scope.launch {
+            // This explicit local receipt read must precede IntentRuntime: its fallback may call Jev.
+            if (presetAction == null && turnFocus == null && question.directlySubmitted && MindLocalCheckpoint.receiptQuery(question.text)) {
+                val summary = withContext(Dispatchers.IO) { MindLocalCheckpoint.summary(app) }
+                replace(pending.id) { it.copy(text = summary, localOnly = true, state = AskTurnState.DONE) }
+                return@launch
+            }
             if (mode == AskMode.REASONING) {
                 answerCloud(history, pending, turnFocus, mode)
                 return@launch // Explicit cloud retry never reruns a local action or learning event.
