@@ -114,6 +114,7 @@ class UiConfigStore internal constructor(private val filesDir: File) {
             if (temp.exists()) temp.delete()
         }
         publishLocked(next)
+        runCatching { LumoBus.publish("launcher.config.changed") }
         return next.snapshot()
     }
 

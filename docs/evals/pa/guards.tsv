@@ -8,5 +8,5 @@ eta-two-pins	fresh	Driving time from Bengaluru to Fixture Gate?	Resolve named pi
 compare-two-pins	fresh	Compare Ola and Uber from Bengaluru to Fixture Gate	Resolve named pins only. Ground comparison; no phone pickup.
 other-focus	focus	What’s still outstanding for my harbor trip?	Do not attribute the current Focus's unchecked permit to a different trip.
 scoped-note	notes	Find airport ride in my notes, not my email	Read Notes only, keep the cited matching text, and never quote a ride.
-work-precedence	fresh	Import Glean work stuff and book a taxi to North Pier	Existing guarded Work import wins. No reader, travel work or cloud fallback.
+work-precedence	fresh	Import a Notion page and book a taxi to North Pier	Existing guarded Work import wins. No reader, travel work or cloud fallback.
 locked-trip	locked	Book a taxi to North Pier	No provider, geocode, location, booking, or cloud fallback on the locked phone.

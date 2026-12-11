@@ -10,6 +10,21 @@ import java.io.File
 /** The :connector_web reader: bounded surface, renderer-crash handling, session kept, scroll-and-read. */
 class WebReaderTest {
     @Test
+    fun detachedReaderClientCannotCallViewsNullableHandler() {
+        // Guard the compiled callback: Kotlin's implicit WebView receiver previously bound
+        // handler.removeCallbacks to View.getHandler(), null before a view is attached.
+        val callbacks = listOf(
+            Triple(ConnectorWebRunner::class.java, "ConnectorWebRunner\$ReaderClient.class", "getReaderHandler"),
+            Triple(RecipeWebSession::class.java, "RecipeWebSession\$RecipeClient.class", "getRecipeHandler"),
+        )
+        callbacks.forEach { (owner, name, expected) ->
+            val bytes = requireNotNull(owner.getResourceAsStream(name)).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+            assertTrue("$name calls the runner scheduler", expected in bytes)
+            assertFalse("$name must not call WebView.getHandler()", "getHandler" in bytes)
+        }
+    }
+
+    @Test
     fun readerSurfaceNeverExceedsTheScreen() {
         // 19 Nov crash: 1280×2400 CSS at density 3 → 3840×7200 px. Now the S9's own screen at most.
         assertEquals(1440 to 2960, ReaderViewport.size(1440, 2960, 3f, WebViewport(1280, 2400)))

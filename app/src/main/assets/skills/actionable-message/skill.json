@@ -1,0 +1,24 @@
+{
+  "id": "actionable-message",
+  "label": "Important messages on Home",
+  "match": [
+    {
+      "facts": ["home_message"],
+      "not": [{"facts": ["code"]}]
+    }
+  ],
+  "ask": {
+    "needs_attention": {
+      "type": "noul",
+      "instructions": "Does the latest incoming message itself give clear evidence the user should see it now, such as a direct request for them, an imminent deadline, a consequential change to their plans, or a personal concern that calls for attention? Distinguish a request aimed at the user from a group-wide remark or routine chatter. A group name, unread total, activity volume, passive scrolling or an unanswered group-wide question does not establish personal importance. Return a low score when the message lacks enough evidence."
+    }
+  },
+  "when": {"anchor": "at", "before": 0, "after": 86400, "answers": {"needs_attention": {"gte": 0.8}}},
+  "show": {
+    "section": "needs",
+    "priority": 85,
+    "max_age": 86400,
+    "actions": [{"tool": "reply"}, {"tool": "open"}]
+  },
+  "group": "item"
+}

@@ -34,9 +34,12 @@ data class AiSettings(
     val openRouterThinking: ThinkingLevel = ThinkingLevel.MEDIUM,
     val openRouterAskModel: String = AiRouter.DEFAULT_MODEL,
     val openRouterAskThinking: ThinkingLevel = ThinkingLevel.LOW,
+    // Legacy encrypted fields kept readable; background uses the Small model now.
     val openRouterAutomaticModel: String = AiRouter.DEFAULT_MODEL,
     val openRouterAutomaticThinking: ThinkingLevel = ThinkingLevel.LOW,
     val openRouterDecisionsModel: String = "typesafe/jev-1.14",
+    /** A validated Gemini bidi model ID, or null to select automatically. */
+    val geminiLiveModel: String? = null,
     val embeddingsEnabled: Boolean = true, // on-device only (EmbeddingFacts); unset == on, so older installs turn on too
     val embeddingsOnDevice: Boolean = true,
     // Gmail IMAP (GmailSync.kt). websiteUrl: the pre-Sources single website, moved to a Web source once by WebSources.migrateOnce.
@@ -175,7 +178,7 @@ object SettingsStore {
         // An in-flight session must not keep using a removed or replaced credential.
         activeLiveRoute?.get()?.let { route ->
             val sameKey = when (route.provider) {
-                AiProviderKind.GEMINI -> settings.apiKey.trim() == route.config.apiKey && settings.baseUrl == route.config.baseUrl
+                AiProviderKind.GEMINI -> settings.apiKey.trim() == route.config.apiKey && settings.baseUrl == route.config.baseUrl && settings.geminiLiveModel == route.config.settings.geminiLiveModel
                 AiProviderKind.OPENAI -> settings.openAiKey.trim() == route.config.settings.openAiKey
                 AiProviderKind.OPENROUTER -> false
             }

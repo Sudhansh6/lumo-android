@@ -106,7 +106,7 @@ class DiagnosticJournalTest {
         history.attach(dir, backgroundScope) { emptyFlow() }
         history.record(LogEvent.ASK_FAILED)
         assertFalse(history.view.first().durable)
-        assertEquals("Ask", history.view.first().rows.single().component)
+        assertEquals("Agent", history.view.first().rows.single().component)
         assertTrue(dir.delete()); assertTrue(dir.mkdir())
         // No collector or new producer is needed for a failed write to retry and commit.
         advanceTimeBy(1_001); runCurrent()

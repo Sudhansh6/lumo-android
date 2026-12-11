@@ -98,6 +98,32 @@ class AskInterfaceTest {
     }
 
     @Test
+    fun namedCommutePinCanBePreviewedAppliedAndUndoneThroughAskTools() = runBlocking {
+        val store = UiConfigStore(directory.root)
+        val initial = store.load()
+        val patch = """[{"op":"add","path":"/pinnedShortcuts/-","value":{"id":"bike-to-work","label":"Bike to work","package":"me.lyft.android"}}]"""
+        val (preview, edit) = AskInterface.preview(reply(patch, "Pin Bike to work."), initial)
+        assertNotNull(preview.card)
+        assertNotNull(edit)
+        assertTrue(store.state.value.config.pinnedShortcuts.isEmpty())
+        val tools = InterfaceTools(store) { ActionDisposition.AUTO }
+        tools.execute(InterfaceTools.GET, JsonObject(emptyMap()))
+        val saved = tools.execute(InterfaceTools.CHANGE, buildJsonObject {
+            put("summary", "Pin Bike to work.")
+            put("patch", Json.parseToJsonElement(patch) as JsonArray)
+        }).change ?: error("expected an applied pin")
+        val pin = store.state.value.config.pinnedShortcuts.single()
+        assertEquals("me.lyft.android", pin.packageName)
+        assertEquals("Bike to work", pin.label)
+        val now = ZonedDateTime.of(2030, 1, 22, 9, 0, 0, 0, ZoneId.of("UTC"))
+        val links = listOf(HomeShortcutLink(pin.id, requireNotNull(pin.label), primary = true))
+        assertTrue(HomeRenderer.render(now, shortcuts = links).contains("data-id=\"bike-to-work\""))
+        assertFalse(HomeRenderer.render(now, LocalHome(collectionId = "some-trip"), shortcuts = links).contains("Bike to work"))
+        assertNotNull(store.undo(expectedRevision = saved.revision))
+        assertTrue(store.state.value.config.pinnedShortcuts.isEmpty())
+    }
+
+    @Test
     fun homeSkipsHiddenSections() {
         val now = ZonedDateTime.of(2026, 11, 19, 9, 41, 0, 0, ZoneId.of("UTC"))
         val local = LocalHome(pages = listOf(PageChip("p-1", null, "Long essay")))

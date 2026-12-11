@@ -12,7 +12,7 @@
       "AskSession": "4509d8718b38f8f2424571b4ec6b679019d5433b2a690599fb93ea65e3d57454",
       "AskNoteWrites": "070428f9201525598a3defd6ba10682a55a576f99da78680de91a18204a44783",
       "AskWorkImport": "777a34148b7aa6f1d0e2ae03e9cc29ec5b315a6c22d2e19dd238b4641788f0eb",
-      "GleanWorkPage": "5611638b05939226d3e19005269ca773975a47e14af1a80b6f4ced2fc6c55f54",
+      "SavedNotionPage": "5611638b05939226d3e19005269ca773975a47e14af1a80b6f4ced2fc6c55f54",
       "AskTasks": "78f1a5c99946d210296d495687f5b6caf108260df1cc7da0be17b255773d89ff",
       "AskTopic": "a53d3096b887707d475ad0caaa39f3bd576d3fc95f5e16d6ad153830e307585d",
       "AskModes": "244cc268bb9755b5c257428ee29d0387ff3a75a850f42a61721c9aeac58a8d7f",
@@ -510,7 +510,7 @@
     {
       "id": "work-precedence",
       "priorReplies": [],
-      "text": "Nothing was imported. To copy just Glean day-to-day, ask “Import Glean work stuff” outside a Focus. Enter connection details only in Sources.",
+      "text": "Legacy result omitted because the former import named a private page.",
       "localOnly": true,
       "needsCloud": false,
       "cloudEligibleUser": false,

@@ -16,7 +16,7 @@ class LumoIconsTest {
             "Wi-Fi off", "Wi-Fi 0", "Wi-Fi 1", "Wi-Fi 2", "Wi-Fi 3", "Bluetooth on", "Bluetooth off", "Bluetooth connected",
             "Battery 0%", "Battery 25%", "Battery 50%", "Battery 75%", "Battery 100%", "Battery charging",
             "Ringer", "Vibrate", "Silent", "Do not disturb", "Focus", "Sleep", "Out", "Drive", "Torch", "Rotate", "Timer", "Camera",
-            "Settings", "Apps", "Brightness", "Volume", "Search", "Ask", "Orb", "Mic", "Note", "Journal", "Page", "Space", "Calendar",
+            "Settings", "Apps", "Brightness", "Volume", "Search", "Agent", "Orb", "Mic", "Note", "Journal", "Page", "Space", "Calendar",
             "Ride", "Flight", "Package", "Food", "Payment", "Link", "File", "Image", "Check", "Chevron", "Close", "More"
         )))
     }

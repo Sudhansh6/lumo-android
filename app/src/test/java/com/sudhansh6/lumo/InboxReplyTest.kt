@@ -12,7 +12,7 @@ class InboxReplyTest {
     private fun source(url: String = this.url) = WebSource(WebSourceIds.forUrl(url), url, lastSyncAt = 40, state = WebSourceState.SYNCED)
     private fun item(source: WebSource = source(), title: String = "[Test] Club", preview: String = "Rae: Can we meet at 4:30 pm?"): LumoNotificationItem {
         val message = WebContextItem(source.id, WebLists.thread(title), title, preview, 40, 1, url,
-            PreviewDirection.INCOMING, previewSender = "Rae", listScope = ChatListScope.ACTIVE)
+            PreviewDirection.INCOMING, previewSender = "Rae", listScope = ChatListScope.ACTIVE, sourceMessageAt = 40)
         return WebMessages.feed(listOf(message), WebSiteProfile(host = "web.whatsapp.com", name = "WhatsApp", kind = "messages"), 50, emptyMap(), "lumo").single()
     }
 

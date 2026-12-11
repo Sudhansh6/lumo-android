@@ -121,7 +121,7 @@ class ConnectorRecipeService : Service() {
 
 /** One hidden page of one site, driven step by step from the recipe's data. */
 internal class RecipeWebSession(private val context: Context, private val site: String, private val done: (Bundle) -> Unit) {
-    private val handler = Handler(Looper.getMainLooper())
+    private val recipeHandler = Handler(Looper.getMainLooper())
     private val started = SystemClock.elapsedRealtime()
     private var view: WebView? = null
     private var host: WebViewHost? = null
@@ -134,45 +134,50 @@ internal class RecipeWebSession(private val context: Context, private val site: 
 
     private fun js(value: String) = JsonPrimitive(value).toString()
 
-    private fun create(): WebView = WebView(context).apply {
-        ConnectorWebRunner.configure(this, context, WebSites.forUrl(context, site))
-        webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String?) {
-                if (url == null || Recipes.resolve(site, url) == null) return
-                when {
-                    mainStatus == 401 -> fail(ConnectorRecipeService.KIND_SIGNED_OUT, "${host()} asked to sign in again.")
-                    mainStatus >= 400 -> fail(ConnectorRecipeService.KIND_BROKEN, "HTTP $mainStatus loading ${RecipeSkeleton.path(site, url) ?: "the page"}")
-                    else -> pageDone?.let { next -> pageDone = null; handler.postDelayed(next, SETTLE_MS) }
-                }
+    private fun create(): WebView {
+        val view = WebView(context)
+        ConnectorWebRunner.configure(view, context, WebSites.forUrl(context, site))
+        view.webViewClient = RecipeClient()
+        return view
+    }
+
+    /** Recipe pages use our scheduler even when their WebView is detached. */
+    private inner class RecipeClient : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) {
+            if (url == null || Recipes.resolve(site, url) == null) return
+            when {
+                mainStatus == 401 -> fail(ConnectorRecipeService.KIND_SIGNED_OUT, "${host()} asked to sign in again.")
+                mainStatus >= 400 -> fail(ConnectorRecipeService.KIND_BROKEN, "HTTP $mainStatus loading ${RecipeSkeleton.path(site, url) ?: "the page"}")
+                else -> pageDone?.let { next -> pageDone = null; recipeHandler.postDelayed(next, SETTLE_MS) }
             }
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (Recipes.resolve(site, request.url.toString()) != null) return false
-                // The site sent the page elsewhere (its sign-in, most often): stay put and say so.
-                if (request.isForMainFrame) handler.post { fail(ConnectorRecipeService.KIND_SIGNED_OUT, "${host()} asked to sign in again.") }
-                return true
+        }
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (Recipes.resolve(site, request.url.toString()) != null) return false
+            // The site sent the page elsewhere (its sign-in, most often): stay put and say so.
+            if (request.isForMainFrame) recipeHandler.post { fail(ConnectorRecipeService.KIND_SIGNED_OUT, "${host()} asked to sign in again.") }
+            return true
+        }
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url.toString()
+            if (tripRead && Recipes.resolve(site, url) == null || !RecipeGuard.allowsRequest(site, request.method, url)) {
+                return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by Lumo", emptyMap(), ByteArrayInputStream(ByteArray(0)))
             }
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                val url = request.url.toString()
-                if (tripRead && Recipes.resolve(site, url) == null || !RecipeGuard.allowsRequest(site, request.method, url)) {
-                    return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by Lumo", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                }
-                if (inspecting && !request.isForMainFrame && request.method.equals("GET", true) && Recipes.resolve(site, url) != null && requested.size < 60) requested += url
-                return null
-            }
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame) mainStatus = response.statusCode
-            }
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                if (request.isForMainFrame) fail(ConnectorRecipeService.KIND_BUSY, WebFailure.load(error.errorCode, error.description?.toString().orEmpty()))
-            }
-            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                host?.detach()
-                host = null
-                this@RecipeWebSession.view = null
-                runCatching { view.destroy() }
-                fail(ConnectorRecipeService.KIND_RENDERER_GONE, WebFailure.CRASHED)
-                return true
-            }
+            if (inspecting && !request.isForMainFrame && request.method.equals("GET", true) && Recipes.resolve(site, url) != null && requested.size < 60) requested += url
+            return null
+        }
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame) mainStatus = response.statusCode
+        }
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (request.isForMainFrame) fail(ConnectorRecipeService.KIND_BUSY, WebFailure.load(error.errorCode, error.description?.toString().orEmpty()))
+        }
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            host?.detach()
+            host = null
+            this@RecipeWebSession.view = null
+            runCatching { view.destroy() }
+            fail(ConnectorRecipeService.KIND_RENDERER_GONE, WebFailure.CRASHED)
+            return true
         }
     }
 
@@ -188,7 +193,7 @@ internal class RecipeWebSession(private val context: Context, private val site: 
         v.loadUrl(url)
     }
 
-    private fun deadline(ms: Long) = handler.postDelayed({ fail(ConnectorRecipeService.KIND_BUSY, "The site took too long.") }, ms)
+    private fun deadline(ms: Long) = recipeHandler.postDelayed({ fail(ConnectorRecipeService.KIND_BUSY, "The site took too long.") }, ms)
 
     /** Evaluates [script] every [every] ms until [accept] takes its value, or [onTimeout] at [until]. */
     private fun poll(script: String, until: Long, every: Long = 150L, accept: (String) -> Boolean, onTimeout: () -> Unit) {
@@ -198,7 +203,7 @@ internal class RecipeWebSession(private val context: Context, private val site: 
             if (finished) return@evaluateJavascript
             val value = decode(raw)
             if (accept(value)) return@evaluateJavascript
-            if (SystemClock.elapsedRealtime() >= until) onTimeout() else handler.postDelayed({ poll(script, until, every, accept, onTimeout) }, every)
+            if (SystemClock.elapsedRealtime() >= until) onTimeout() else recipeHandler.postDelayed({ poll(script, until, every, accept, onTimeout) }, every)
         }
     }
 
@@ -287,7 +292,7 @@ catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e).slice(0,1
         deadline(INSPECT_TIMEOUT_MS)
         open(url) {
             view?.evaluateJavascript(HOOK, null)
-            handler.postDelayed({ collect() }, INSPECT_WAIT_MS)
+            recipeHandler.postDelayed({ collect() }, INSPECT_WAIT_MS)
         }
     }
 
@@ -323,13 +328,13 @@ catch(e){return JSON.stringify({ok:false,error:String(e&&e.message||e).slice(0,1
         if (finished) return
         finished = true
         bundle.putLong(ConnectorRecipeService.RESULT_MS, SystemClock.elapsedRealtime() - started)
-        handler.removeCallbacksAndMessages(null)
+        recipeHandler.removeCallbacksAndMessages(null)
         done(bundle)
     }
 
     fun close() {
         finished = true
-        handler.removeCallbacksAndMessages(null)
+        recipeHandler.removeCallbacksAndMessages(null)
         host?.detach()
         view?.let { v -> runCatching { v.stopLoading(); v.destroy() } }
         view = null

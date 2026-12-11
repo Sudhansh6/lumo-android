@@ -23,7 +23,7 @@ internal enum class UsageOrigin(val label: String) : CoroutineContext.Element {
 }
 internal suspend fun usageOrigin(default: UsageOrigin = UsageOrigin.UNKNOWN) = currentCoroutineContext()[UsageOrigin] ?: default
 internal enum class UsageFeature(val label: String) {
-    ASK("Ask"), HOME("Home"), FOCUS_PROFILE("Focus profile"), FOCUS_RANK("Focus ranking"), RULES("Launcher rules"),
+    ASK("Agent"), HOME("Home"), FOCUS_PROFILE("Focus profile"), FOCUS_RANK("Focus ranking"), RULES("Launcher rules"),
     INTERFACE("Interface"), RECIPES("Web recipes"), DECISIONS("Decisions"), EMBEDDING("Cloud embedding"), DIAGNOSTIC("Connection check"), VOICE("Live voice"), UNKNOWN("Other")
 }
 @Serializable internal data class UsageTag(val feature: UsageFeature = UsageFeature.UNKNOWN, val origin: UsageOrigin = UsageOrigin.UNKNOWN)

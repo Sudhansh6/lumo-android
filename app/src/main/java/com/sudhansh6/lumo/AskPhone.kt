@@ -43,23 +43,23 @@ internal sealed interface AskPhoneStep {
 
 /** Fixed local receipts. Only contact lookup failures keep the existing Open Phone recovery. */
 internal enum class AskPhoneBlock(val text: String, private val keypad: Boolean = false) {
-    HANDOFF("Calls can’t start from Search or other handoffs. Type the call request directly in Ask."),
-    REUSED_TEXT("Calls can’t start from reused text. Clear the Ask field and type a new call request."),
-    FOCUS("Calls aren’t available inside a Focus. Leave the Focus and type the request in Ask."),
-    TEST_DATA("Ask can’t start calls while Test data is on. Turn it off and ask again."),
-    TEST_REQUEST("Test requests can’t start calls. Type a new request in Ask without the test label."),
-    LOCKED("Unlock your phone, then type the call request again in Ask."),
+    HANDOFF("Calls can’t start from Search or other handoffs. Type the call request directly in Agent."),
+    REUSED_TEXT("Calls can’t start from reused text. Clear the Agent field and type a new call request."),
+    FOCUS("Calls aren’t available inside a Focus. Leave the Focus and type the request in Agent."),
+    TEST_DATA("Agent can’t start calls while Test data is on. Turn it off and ask again."),
+    TEST_REQUEST("Test requests can’t start calls. Type a new request in Agent without the test label."),
+    LOCKED("Unlock your phone, then type the call request again in Agent."),
     SCREEN_OFF("Wake and unlock your phone, then ask again."),
-    CALL_POLICY("Lumo’s rules don’t allow calls from Ask. Use Phone directly."),
-    UNAVAILABLE("Couldn’t verify that Ask can start a call. Open Phone directly or try again."),
+    CALL_POLICY("Lumo’s rules don’t allow calls from Agent. Use Phone directly."),
+    UNAVAILABLE("Couldn’t verify that Agent can start a call. Open Phone directly or try again."),
     CONTACTS_PERMISSION("Lumo doesn’t have Android Contacts permission. Allow Contacts in Android settings or open Phone to enter a number.", true),
-    READ_POLICY("Lumo’s rules don’t allow Ask to read Contacts. Open Phone to enter a number.", true),
+    READ_POLICY("Lumo’s rules don’t allow Agent to read Contacts. Open Phone to enter a number.", true),
     INCOMPLETE("Couldn’t verify every matching number. Open Phone to choose a contact.", true),
     NO_MATCH("No matching phone number. Use the name as saved in Contacts, or open Phone to enter a number.", true),
     CHANGED("The contact choices changed. Ask again or choose a contact in Phone.", true),
     CLOSED("Call review closed. Ask again for a new review."),
     TIMEOUT("Call review timed out. Ask again for a new review."),
-    INVALID_NUMBER("Couldn’t verify the number. Type a new call request in Ask.");
+    INVALID_NUMBER("Couldn’t verify the number. Type a new call request in Agent.");
 
     fun step() = if (keypad) AskPhoneStep.Keypad(text) else AskPhoneStep.Message(text)
 }

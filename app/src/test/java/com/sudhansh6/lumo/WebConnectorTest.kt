@@ -155,6 +155,21 @@ class WebConnectorTest {
     }
 
     @Test
+    fun optionalSignInIsSeparateFromBlockedAndKeepsPublicPageHtml() {
+        fun result(fields: String) = WebPageResult.parse(
+            """{"ready":true,"title":"Fixture","url":"https://shop.test/","html":"<p>public</p>"$fields}"""
+        )!!
+        val optional = result(""","loggedOut":false,"signInAvailable":true""")
+        assertTrue(optional.ready)
+        assertFalse(optional.loggedOut)
+        assertTrue(optional.signInAvailable)
+        assertEquals("<p>public</p>", optional.html)
+        assertFalse(result(""","loggedOut":true,"signInAvailable":true""").signInAvailable)
+        assertFalse(result(""","signInAvailable":"true"""").signInAvailable)
+        assertFalse(result("").signInAvailable)
+    }
+
+    @Test
     fun storedItemsAreBoundedAndDeduplicated() {
         val long = "word ".repeat(2_000)
         val items = (1..300).map { WebContextItem("w-1", "s:${it % 250}", "T", long, 0, 0, "http://insecure.test/") }

@@ -7,6 +7,7 @@ package com.sudhansh6.lumo
  */
 enum class SourceStatus { NOT_LINKED, LINKED, SYNCING, WAITING, ERROR }
 
+@kotlinx.serialization.Serializable
 enum class SourceAction(val label: String) {
     LINK_QR("Link with QR"),
     SIGN_IN("Log in"),
@@ -60,6 +61,8 @@ data class SourceRow(
     val linkedDevice: Boolean = false,
     /** When the page reader crashed on this source (0 = it didn't). */
     val crashedAt: Long = 0L,
+    /** A manual login opportunity to show directly in the collapsed row, not an automation. */
+    val signInPrompt: SourceAction? = null,
 )
 
 /** Imported Spaces, counted by ConnectorScreens from NoteStore. */
@@ -100,7 +103,7 @@ internal object SourceRegistry {
 
     /** Notion's row: not linked, syncing, the real error, or linked with what still waits (unsent changes, conflicts). */
     fun notion(input: NotionRowInput, now: Long): SourceRow {
-        if (input.workOnly) return SourceRow("notion", "Notion", "Read-only access for Glean day-to-day in Glean-Work. No workspace sync.", SourceStatus.LINKED,
+        if (input.workOnly) return SourceRow("notion", "Notion", "Read-only for a page you choose. No workspace sync.", SourceStatus.LINKED,
             "Read-only", "", null, "pages", 0L, SourceAction.NOTION_TOKEN, listOf(SourceAction.UNLINK), SourceTarget.Notion, true)
         val state = input.state
         val detail = "Two-way sync for the spaces you choose" + (state.workspace?.let { " in $it" } ?: "") + ". Notes never go to an AI provider from here."
@@ -140,6 +143,7 @@ internal object SourceRegistry {
         val qr = profile.qr
         // Known sites (a sites.json profile) are used signed in; any other page is just followed.
         val needsAccount = profile.host.isNotBlank()
+        val publicOnly = source.state == WebSourceState.SYNCED && source.signInAvailable
         val link = if (qr) SourceAction.LINK_QR else SourceAction.SIGN_IN
         val stale = source.state == WebSourceState.SYNCING && now - source.lastTriedAt > STALE_SYNC_MS
         val crashed = source.state == WebSourceState.FAILED && source.error == WebFailure.CRASHED && source.crashedAt > 0
@@ -153,24 +157,33 @@ internal object SourceRegistry {
             source.state == WebSourceState.FAILED -> Triple(SourceStatus.ERROR, "Error", source.error.ifBlank { "The page didn't load." })
             source.state == WebSourceState.NEW && needsAccount -> Triple(SourceStatus.NOT_LINKED, "Waiting for login", if (qr) "Scan the QR code with your main phone." else "Sign in on the site's own page.")
             source.state == WebSourceState.NEW -> Triple(SourceStatus.LINKED, "Added", "Not synced yet.")
+            publicOnly -> Triple(SourceStatus.LINKED, "Public page only",
+                "Lumo read the public page. Sign in on the website to make account pages available.")
             else -> Triple(SourceStatus.LINKED, if (needsAccount) "Linked" else "Following", "")
         }
         val primary = when (status) {
             SourceStatus.NOT_LINKED -> link
-            else -> SourceAction.SYNC_NOW
+            else -> if (publicOnly) link else SourceAction.SYNC_NOW
         }
-        // A generic page can look readable while signed out. Let the user open it without waiting for a failed sync.
         val secondary = buildList {
-            when {
-                status == SourceStatus.ERROR -> add(link)
-                !needsAccount && status != SourceStatus.NOT_LINKED -> add(SourceAction.OPEN_WEBSITE)
-            }
+            if (publicOnly) add(SourceAction.SYNC_NOW)
+            else if (status == SourceStatus.ERROR) add(link)
+            else if (!needsAccount && status != SourceStatus.NOT_LINKED) add(SourceAction.OPEN_WEBSITE)
             add(SourceAction.UNLINK)
         }
         val title = profile.name.ifBlank { siteTitle(source.title).ifBlank { host(source.url) } }
         return SourceRow("web:${source.id}", title, source.url.removePrefix("https://").removeSuffix("/"), status, label, reason,
             source.items, profile.itemNoun, source.lastSyncAt, primary, secondary, SourceTarget.Web(source.id), true, linkedDevice = qr,
-            crashedAt = if (crashed) source.crashedAt else 0L)
+            crashedAt = if (crashed) source.crashedAt else 0L,
+            signInPrompt = link.takeIf { status == SourceStatus.NOT_LINKED || publicOnly })
+    }
+
+    /** User-approved display preferences never manufacture an action or hide required access. */
+    fun present(row: SourceRow, preference: SourcePresentation?): SourceRow {
+        if (preference == null || !row.connected || row.status == SourceStatus.NOT_LINKED) return row
+        val protected = setOfNotNull(row.signInPrompt, row.primary.takeIf { row.status == SourceStatus.ERROR })
+        val (primary, secondary) = preference.project(row.primary, row.secondary, protected)
+        return row.copy(primary = primary, secondary = secondary)
     }
 
     fun email(account: EmailAccount, now: Long): SourceRow {

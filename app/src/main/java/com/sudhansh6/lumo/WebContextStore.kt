@@ -48,6 +48,8 @@ data class WebContextItem(
     @SerialName("whatsAppSender") val previewSender: String = "",
     /** Membership in the last observed active list, not an attribute inferred from retained history. */
     @SerialName("whatsAppListScope") val listScope: ChatListScope = ChatListScope.UNKNOWN,
+    /** Source-provided time for the latest message; [ts] can be a search/index observation time. */
+    val sourceMessageAt: Long? = null,
 )
 
 /** Pure bounds for stored web items. ContextStore/WebItemFiles own the I/O and encryption. */

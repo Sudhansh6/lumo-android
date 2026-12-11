@@ -8,3 +8,9 @@
 5. When something needs you, the Lumo dot glides to that row once and fades.
 
 Empty sections are hidden, so Home stays short.
+
+Home suggestions based on native and web notifications expire after 48 hours by default. This does not dismiss the
+original notification. To change the window, tell Agent “Only show notifications from the last six hours on Home,”
+then review and apply the proposed change.
+
+**Return from Notes.** Swipe down on the Notes handle or tap **Back to Home**. A swipe starting at the very top of the screen can still open Android’s notification shade.

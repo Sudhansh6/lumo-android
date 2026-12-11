@@ -8,9 +8,9 @@ package com.sudhansh6.lumo
 internal enum class LumoDot(val label: String, val active: Boolean) {
     HIDDEN("", false),
     /** A phone action waits in Ask for the user's OK. Tap: Ask. */
-    REVIEW("Lumo needs your OK in Ask", false),
+    REVIEW("Lumo needs your OK in Agent", false),
     /** Ask is thinking or streaming while the user is elsewhere. Tap: Ask. */
-    ANSWERING("Lumo is answering in Ask", true),
+    ANSWERING("Lumo is answering in Agent", true),
     /** A Home refresh or a Focus refresh is running. Tap: Activity. */
     WORKING("Lumo is working in the background", true);
 

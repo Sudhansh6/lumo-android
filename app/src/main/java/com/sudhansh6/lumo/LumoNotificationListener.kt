@@ -55,7 +55,11 @@ data class LumoNotificationItem(
     /** The posting app explicitly asked not to expose this item on glanceable surfaces. */
     val secret: Boolean = false,
     /** Set only by the incoming WhatsApp Web projection, not by an unread badge or a key prefix. */
-    val incomingWhatsAppPreview: Boolean = false
+    val incomingWhatsAppPreview: Boolean = false,
+    /** An actual source message time, which need not equal Android's notification-post time. */
+    val sourceMessageAt: Long? = null,
+    /** A source identified the latest styled message as the local user's own. */
+    val outgoingMessage: Boolean = false
 ) {
     companion object { const val IMPORTANCE_UNKNOWN = -1000 }
 }
@@ -126,6 +130,8 @@ class LumoNotificationListener : NotificationListenerService() {
                     (latest?.text ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString().orEmpty()
                 ),
                 postTime = sbn.postTime,
+                sourceMessageAt = latest?.timestamp?.takeIf { it > 0 },
+                outgoingMessage = latest != null && latest.person == null,
                 canReply = textReplyAction(sbn) != null,
                 iconPackageName = iconPackage,
                 ongoing = ongoing,
@@ -308,21 +314,25 @@ class LumoNotificationListener : NotificationListenerService() {
         }
 
         internal fun openProvider(context: android.content.Context, item: LumoNotificationItem): Boolean = runCatching {
-            if (context.phoneLocked()) return false
+            if (context.phoneLocked() || NotificationTap.providerOnly(item)) return false
             if (item.isWebPreview) return WebMessages.open(context, item.key, expected = item)
             val sbn = connected?.exactPost(item) ?: return false
-            // An authentication provider owns its decision. Launch the app, never an action PendingIntent.
-            // The content intent is exactly what a tap in the system shade sends (it opens that email or chat), so it is
-            // sent when the posting app created it. Android 12+ also confirms it starts an activity; Android 10 cannot check
-            // the type, and the shade sends it unchecked there too. Button (action) intents are never sent here.
-            val intent = sbn.notification.contentIntent?.takeIf {
-                !NotificationTap.providerOnly(item) && it.creatorPackage == sbn.packageName &&
-                    (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S || it.isActivity)
-            }
-            if (intent != null) intent.send() else {
-                val launch = context.packageManager.getLaunchIntentForPackage(sbn.packageName) ?: return false
-                context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
+            // Only the selected post's content intent; never a notification button or an app fallback.
+            val intent = sbn.notification.contentIntent ?: return false
+            val activity = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S || intent.isActivity
+            if (!NotificationTap.exactContentEligible(intent.creatorPackage, sbn.packageName, activity, providerOnly = false)) return false
+            if (context.phoneLocked()) return false
+            intent.send()
+            true
+        }.getOrDefault(false)
+
+        /** The default app is a separate, honestly labelled user action, not an exact open. */
+        internal fun openProviderApp(context: android.content.Context, item: LumoNotificationItem): Boolean = runCatching {
+            if (context.phoneLocked() || item.isWebPreview) return false
+            val sbn = connected?.exactPost(item) ?: return false
+            val launch = context.packageManager.getLaunchIntentForPackage(sbn.packageName) ?: return false
+            if (context.phoneLocked()) return false
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         }.getOrDefault(false)
 

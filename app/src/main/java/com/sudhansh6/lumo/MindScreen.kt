@@ -55,7 +55,7 @@ private sealed interface MindPage {
     /** A file under files/mind (a bundled doc or SKILL.md), read on open. */
     data class Doc(val title: String, val path: String) : MindPage
     data class Memory(val id: String) : MindPage
-    data class Skill(val kind: MindSkillRow.Kind, val id: String) : MindPage
+    data class Skill(val kind: MindSkillRow.Kind, val id: String, val suggested: Boolean, val title: String) : MindPage
     data class System(val path: String) : MindPage
 }
 
@@ -100,18 +100,34 @@ fun MindScreen(onClose: () -> Unit) {
         when (page) {
             MindPage.Home -> MindHome(model, sources, skills, onBack = onClose, open = push, onUndoLearned = { learnedUndo = it })
             is MindPage.Doc -> MindDoc(page.title, onBack = pop) {
-                MindTree.body(MindRuntime.readFile(context, page.path).orEmpty())
+                val content = MindRuntime.readFile(context, page.path)
+                if (page.path.startsWith("episodes/")) {
+                    if (content == null) "This activity log is unavailable." else MindTree.episodeBody(content)
+                } else MindTree.body(content.orEmpty())
             }
             is MindPage.Memory -> model?.memories?.firstOrNull { it.id == page.id }.let { memory ->
                 LumoPage(memory?.title.orEmpty(), onBack = pop) { memory?.let { MindMemoryEditor(it, pop) } }
             }
-            is MindPage.Skill -> LumoPage(skills.firstOrNull { it.kind == page.kind && it.id == page.id }?.title.orEmpty(), onBack = pop) {
+            is MindPage.Skill -> LumoPage(page.title, onBack = pop) {
                 val id = page.id
-                when (page.kind) {
-                    MindSkillRow.Kind.HOME -> (sources.pending.firstOrNull { it.id == id }?.let { it to true } ?: sources.home.firstOrNull { it.id == id }?.let { it to false })
-                        ?.let { (skill, suggested) -> HomeSkillEditor(skill, suggested, onApplied = { pending = pending.filterNot { it.id == id } }) }
-                    MindSkillRow.Kind.LEARNED -> model?.skills?.firstOrNull { it.id == id }?.let { MindSkillEditor(it, pop) }
-                    MindSkillRow.Kind.RECIPE -> sources.recipes.firstOrNull { it.first.id == id }?.let { RecipeEditor(it.first, pop) }
+                if (context.phoneLocked()) MindEmpty("Unlock this phone to read this skill.")
+                else when (page.kind) {
+                    MindSkillRow.Kind.HOME -> {
+                        val pendingSkill = sources.pending.firstOrNull { it.id == id }.takeIf { page.suggested }
+                        val current = pendingSkill ?: sources.home.firstOrNull { it.id == id }
+                        if (current == null) MindEmpty("This skill is no longer available.")
+                        else HomeSkillEditor(current, pendingSkill != null, onApplied = { pending = pending.filterNot { it.id == id } })
+                    }
+                    MindSkillRow.Kind.LEARNED -> {
+                        val current = model?.skills?.firstOrNull { it.id == id }
+                        if (current == null) MindEmpty("This learned routine is no longer available.")
+                        else MindSkillEditor(current, pop)
+                    }
+                    MindSkillRow.Kind.RECIPE -> {
+                        val current = sources.recipes.firstOrNull { it.first.id == id }
+                        if (current == null) MindEmpty("This website reader is no longer available.")
+                        else RecipeEditor(current.first, pop)
+                    }
                 }
             }
             is MindPage.System -> LumoPage(if (page.path.endsWith("profile.md")) "Profile" else "Standing rules", onBack = pop) {
@@ -149,7 +165,7 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
                 if (model == null) MindEmpty("Loading…") else MindEmpty(when {
                     model.learningPaused -> "No saved memories. Learning is paused."
                     model.pendingCount > 0 -> "No saved memories yet. Choose Review memories now above."
-                    else -> "No saved memories. In Ask, try “Remember that I prefer tea for breakfast.”"
+                    else -> "No saved memories. In Agent, try “Remember that I prefer tea for breakfast.”"
                 })
             }
             memories.forEachIndexed { i, memory ->
@@ -173,10 +189,10 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
         note?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
 
         MindSection("Skills") {
-            if (skills.isEmpty()) MindEmpty("Loading…")
+            if (skills.isEmpty()) MindEmpty(if (model == null) "Loading…" else "No skills available.")
             skills.forEachIndexed { i, row ->
                 if (i > 0) MindDivider()
-                MindEntryRow(row.title, row.detail, suggested = row.suggested) { open(MindPage.Skill(row.kind, row.id)) }
+                MindEntryRow(row.title, row.detail, suggested = row.suggested) { open(MindPage.Skill(row.kind, row.id, row.suggested, row.title)) }
             }
         }
 
@@ -185,10 +201,16 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
             if (rows.isEmpty()) MindEmpty(if (model == null) "Loading…" else "No files yet")
             rows.forEachIndexed { i, file ->
                 if (i > 0) MindDivider()
-                MindFileRow(file, open = file.relativePath in expanded) {
+                MindFileRow(file, MindTree.fileMeta(file, files), open = file.relativePath in expanded) {
                     if (file.isDirectory) expanded = if (file.relativePath in expanded) expanded - file.relativePath else expanded + file.relativePath
                     else if (file.relativePath in setOf("system/profile.md", "system/rules.md")) open(MindPage.System(file.relativePath))
                     else if (file.relativePath.endsWith(".md")) open(MindPage.Doc(MindTree.name(file), file.relativePath))
+                }
+                if (file.isDirectory && file.relativePath in expanded) {
+                    when (file.relativePath) {
+                        "skills" -> MindEmpty(MindTree.SKILL_FILES_DESCRIPTION)
+                        "episodes" -> MindEmpty(MindTree.EPISODES_DESCRIPTION)
+                    }
                 }
             }
         }
@@ -352,7 +374,7 @@ private fun MindNavRow(title: String, onClick: () -> Unit) {
 
 /** Folder rows toggle open/closed (chevron turns 90°); file rows open the viewer. Indent 16 dp per level. */
 @Composable
-private fun MindFileRow(node: MindFile, open: Boolean, onClick: () -> Unit) {
+private fun MindFileRow(node: MindFile, meta: String, open: Boolean, onClick: () -> Unit) {
     val depth = MindTree.depth(node)
     val turn by animateFloatAsState(if (open) 90f else 0f, GestureMotion.reveal(), label = "folder")
     Row(
@@ -368,7 +390,7 @@ private fun MindFileRow(node: MindFile, open: Boolean, onClick: () -> Unit) {
             modifier = Modifier.size(LumoSpace.iconRow)
         )
         Text(MindTree.name(node), style = LumoType.body, color = LumoPalette.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(MindTree.size(node.sizeBytes), style = LumoType.footnote, color = LumoPalette.Label2)
+        Text(meta, style = LumoType.footnote, color = LumoPalette.Label2)
         if (node.isDirectory) Icon(Icons.Rounded.ChevronRight, contentDescription = if (open) "Collapse" else "Expand", tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow).rotate(turn))
     }
 }

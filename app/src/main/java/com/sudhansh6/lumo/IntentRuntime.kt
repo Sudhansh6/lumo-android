@@ -40,12 +40,8 @@ internal object IntentRuntime {
         val query = (args["query"] as? JsonPrimitive)?.content?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val sources = (args["sources"] as? JsonPrimitive)?.content?.split(',')?.map { it.trim() }?.toSet()
         if (sources != null && !setOf("notes", "calendar", "contacts", "apps", "files", "email", "web").containsAll(sources)) return null
-        val allowed = focus?.let { scope ->
-            val model = FocusRuntime.models.value[scope.id]?.takeIf { it.focus == scope }
-            val store = PhoneAskEvidenceStore(context)
-            model?.items.orEmpty().filter { item -> item.citation == null || FocusLocalEvidence.resolve(store, scope.title, item.citation) != null }
-        }
-        val ids = allowed?.flatMap { item -> listOfNotNull(item.id, item.citation?.item?.hit?.id) }?.toSet()
+        val allowed = focus?.let { FocusSearch.items(context, it.id, expected = it) }
+        val ids = allowed?.let(FocusSearch::indexIds)
         val hits = SearchTool.search(context, query, sources, 8, onlyIds = ids)
         val reply = AskProtocol.localSearchReply(query, hits)
         // R27: inside a Focus the answer comes from what the Focus holds, not only from keyword hits.

@@ -1,5 +1,25 @@
 # Lumo Android setup
 
+## Android emulator for Home, Search, and Focus
+
+On an x86_64 Android emulator (Android 10 or later), build the opt-in debug APK:
+
+```sh
+./gradlew -PlumoEmulator=true :app:testDebugUnitTest :app:assembleDebug
+adb -e install -r app/build/outputs/apk/debug/app-debug.apk
+adb -e shell am start -n com.sudhansh6.lumo/.MainActivity
+```
+
+Use synthetic data. This build omits the bundled ARM speech library and cannot assemble a release. Search falls back to lexical results when the emulator lacks the embedding library. It does not replace checks on the S9 for Samsung gestures, live voice, physical scans, or handoffs to installed apps.
+
+To check trip isolation against two synthetic bookings, run the smoke test on a
+disposable emulator where Lumo is **not** installed yet. The script installs the
+debug build and adds only its synthetic fixtures:
+
+```sh
+bash docs/test/focus-search-smoke.sh emulator-5554 app/build/outputs/apk/debug/app-debug.apk
+```
+
 ## Configure the nightly brain
 
 Create `config.json` locally using `config.example.json` as a template. Set an OpenAI-compatible `baseUrl`, API key, chat `model`, and optionally `transcribeModel` (for example `whisper-1`; use `null` to disable cloud transcription). Keep the config private. Lumo reads it from its private app files and never logs the API key. Without a valid config, the brain does nothing and logs `LumoBrain: no config`.
@@ -122,3 +142,11 @@ Restore native pop-ups by hand (for example, if Lumo was uninstalled while the s
 adb shell settings put global heads_up_notifications_enabled 1
 adb shell settings get global heads_up_notifications_enabled   # expect 1
 ```
+
+For the connected S9, build the normal arm64 release and run
+`bash docs/setup/install-lumo.sh path/to/app-release.apk` as soon as the APK is
+ready. Use `--check` to validate version, architecture, and signing without
+installing. The script only updates the existing package in place, then opens
+Home; the [day-to-day checklist](../test/DAY_TO_DAY.md) is the separate runtime
+verification. If signing differs, use the original build setup, never an
+uninstall or another package.

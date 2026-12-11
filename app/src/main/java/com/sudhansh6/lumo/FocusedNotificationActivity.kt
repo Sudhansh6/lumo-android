@@ -30,6 +30,8 @@ class FocusedNotificationActivity : ComponentActivity() {
         private set
     internal var notice by mutableStateOf<String?>(null)
         private set
+    internal var appFallback by mutableStateOf(false)
+        private set
     private var expected: String? = null
     private var first = true
     @Volatile private var ended = false
@@ -122,8 +124,17 @@ class FocusedNotificationActivity : ComponentActivity() {
     }
 
     internal fun openProvider() = act { live ->
-        if (!withContext(Dispatchers.IO) { available() && LumoNotificationListener.openProvider(this@FocusedNotificationActivity, live) })
-            notice = "The source could not be opened."
+        if (!withContext(Dispatchers.IO) { available() && LumoNotificationListener.openProvider(this@FocusedNotificationActivity, live) }) {
+            appFallback = !live.isWebPreview
+            notice = if (appFallback) "This notification doesn’t offer an exact open. You can open the app separately."
+                else "The source could not be opened."
+        }
+    }
+
+    internal fun openProviderApp() = act { live ->
+        if (!appFallback) return@act
+        if (!withContext(Dispatchers.IO) { available() && LumoNotificationListener.openProviderApp(this@FocusedNotificationActivity, live) })
+            notice = "The app could not be opened."
     }
 
     internal fun dismissItem() = act { live ->

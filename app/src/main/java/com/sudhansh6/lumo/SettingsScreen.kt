@@ -58,7 +58,7 @@ internal object SettingsRoute {
 }
 
 internal enum class SettingsPage(val title: String) {
-    AI("AI"), PRIVACY("Privacy"), SOURCES("Sources"), VOICE("Voice"), PHONE("Phone"), DISPLAY("Display & search"),
+    AI("Models"), PRIVACY("Privacy"), SOURCES("Sources"), VOICE("Voice"), PHONE("Phone"), DISPLAY("Display & search"),
     LAUNCHER("Launcher project"), ANALYTICS("Analytics"), DIAGNOSTICS("Diagnostics")
 }
 
@@ -136,7 +136,7 @@ fun SettingsScreen(onClose: () -> Unit, onRefresh: () -> Unit) {
                         }
                     })
                     SettingsPage.SOURCES -> Unit // Opens the one Sources activity directly from Settings.
-                    SettingsPage.VOICE -> VoicePage(editor, connections, preferredLanguages, onLanguages = { voiceLanguagesOpen = true }, onConnect = { page = SettingsPage.AI })
+                    SettingsPage.VOICE -> VoicePage(editor, connections, cloudConsent, preferredLanguages, onLanguages = { voiceLanguagesOpen = true })
                     SettingsPage.PHONE -> PhoneRoleSettings()
                     SettingsPage.DISPLAY -> DisplayPage(editor, onMessage = { message = it })
                     SettingsPage.LAUNCHER -> LauncherProjectSettings()
@@ -185,7 +185,7 @@ private fun RootPage(cloudOn: Boolean, onMind: () -> Unit, onPage: (SettingsPage
         SettingsPage.entries.forEachIndexed { index, page ->
             if (index > 0) SettingDivider()
             val value = when (page) {
-                SettingsPage.AI -> "OpenRouter"
+                SettingsPage.AI -> "Text models"
                 SettingsPage.PRIVACY -> if (cloudOn) "Cloud AI on" else "Cloud AI off"
                 SettingsPage.VOICE -> SettingsStore.liveProvider(context)?.label.orEmpty()
                 else -> ""
@@ -224,28 +224,40 @@ private fun PrivacyPage(cloudConsent: CloudConsent, onReview: () -> Unit, onTurn
 @Composable
 private fun VoicePage(
     editor: SettingsEditor, connections: SnapshotStateMap<AiProviderKind, ProviderConnection>,
-    preferredLanguages: List<String>, onLanguages: () -> Unit, onConnect: () -> Unit
+    cloudConsent: CloudConsent, preferredLanguages: List<String>, onLanguages: () -> Unit
 ) {
-    val models = connections[AiProviderKind.GEMINI]?.models.orEmpty()
-    var picking by remember { mutableStateOf(false) }
-    SettingsSection("Voice notes") {
-        SettingActionRow("Voice notes", "On this phone")
+    SettingsSection("Transcription") {
+        SettingActionRow("Voice notes", "On this phone · Whisper")
         SettingDivider()
         val languageSummary = when (preferredLanguages.size) {
             0 -> "Automatic"
             1 -> SpeechLanguages.label(preferredLanguages.first())
             else -> "${preferredLanguages.size} preferred"
         }
-        SettingActionRow("Transcription languages", languageSummary, onClick = onLanguages)
+        SettingActionRow("Languages", languageSummary, onClick = onLanguages)
     }
-    SettingsSection("Live") { LiveProviderRows(SettingsStore.cloudConsent(LocalContext.current)) }
-    SettingsSection("Gemini") {
-        SettingActionRow("Transcription model", editor.settings.transcribeModel ?: "Not set", if (models.isNotEmpty()) ({ picking = true }) else onConnect)
-        if (models.isEmpty()) SettingsFootnote("Connect Gemini in AI to choose a transcription model.")
-    }
-    if (picking) ModelPickerDialog("Transcription model", models, allowNone = true, onDismiss = { picking = false }) { selected ->
-        editor.set { it.copy(transcribeModel = selected) }
-        picking = false
+    SettingsSection("Live voice") {
+        LiveProviderRows(cloudConsent) { kind ->
+            val fields = if (kind == AiProviderKind.GEMINI) AiProviderTabs.gemini else AiProviderTabs.openAi
+            val connection = connections[kind] ?: ProviderConnection()
+            SettingDivider()
+            if (kind == AiProviderKind.GEMINI) {
+                var picking by remember { mutableStateOf(false) }
+                val model = editor.settings.geminiLiveModel
+                SettingActionRow("Live model", model?.removePrefix("models/") ?: "Automatic",
+                    if (connection.models.isNotEmpty() || model != null) ({ picking = true }) else null)
+                if (connection.models.isEmpty() && model == null) SettingsFootnote("Check the connection below to see available Live models.")
+                if (picking) ModelPickerDialog("Live model", connection.models, allowNone = true, noneLabel = "Automatic",
+                    onDismiss = { picking = false }) { selected ->
+                    editor.set { it.copy(geminiLiveModel = selected) }
+                    picking = false
+                }
+            } else {
+                SettingActionRow("Live model", OpenAiLiveWire.MODEL)
+            }
+            SettingDivider()
+            ProviderTab(fields, editor, connection) { connections[kind] = it }
+        }
     }
 }
 

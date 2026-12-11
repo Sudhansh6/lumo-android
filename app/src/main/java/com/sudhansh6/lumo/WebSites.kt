@@ -167,7 +167,8 @@ internal object WebSites {
 
     /** generic.js reads its hints from this one variable (var: the script is re-run every poll); data, never code. */
     fun hintsScript(profile: WebSiteProfile, mode: String = profile.extract.mode, scroll: Boolean = false): String =
-        "var LUMO_HINTS = ${json.encodeToString(profile.extract.copy(mode = mode, scroll = scroll))};\n"
+        "var LUMO_HINTS = ${json.encodeToString(profile.extract.copy(mode = mode, scroll = scroll))};\n" +
+            if (profile.qr) "LUMO_HINTS.signIn = 'qr';\n" else ""
 }
 
 internal object WebSourceStatus {
@@ -198,14 +199,21 @@ internal object WebLists {
         rows.filter { it.title.isNotBlank() }.groupBy { it.title.lowercase() }.values
             .map { sightings ->
                 val row = sightings.reduce(WebRow::withConsistentEvidence)
+                val shownAt = parseTime(row.time, now, zone, monthFirst)
+                val messageList = WebMessages.listUrl(pageUrl)
+                // A date-only “Today” indicates a day, not the instant this extraction happened.
+                val messageAt = if (!messageList) null else if (row.time.trim().equals("today", true))
+                    Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                else shownAt
                 WebContextItem(
                     // A row with only a title (a conversation list) is still findable by that title.
                     sourceId, thread(row.title), row.title.take(180), row.preview.ifBlank { row.title }.take(800),
-                    parseTime(row.time, now, zone, monthFirst) ?: 0L, row.badge.coerceAtLeast(0), pageUrl,
+                    shownAt ?: 0L, row.badge.coerceAtLeast(0), pageUrl,
                     previewDirection = row.previewDirection.takeIf { row.preview.isNotBlank() && WebMessages.messagesUrl(pageUrl) }
                         ?: PreviewDirection.UNKNOWN,
                     previewSender = row.previewSender,
-                    listScope = row.listScope.takeIf { WebMessages.listUrl(pageUrl) } ?: ChatListScope.UNKNOWN,
+                    listScope = row.listScope.takeIf { messageList } ?: ChatListScope.UNKNOWN,
+                    sourceMessageAt = messageAt,
                 )
             }
 
@@ -342,13 +350,14 @@ internal object WebMessages {
     ): List<LumoNotificationItem> {
         if (!profile.messages || !isMessagesHost(profile.host)) return emptyList()
         return items.asSequence()
-            .filter { it.unread > 0 && it.ts > 0 && now - it.ts in 0..WINDOW_MS }
-            .filter { item -> hidden[key(item)]?.let { item.ts > it.ts || now >= it.until } ?: true }
+            .filter { it.unread > 0 }
             .mapNotNull { item ->
+                val at = item.sourceMessageAt?.takeIf { it > 0 && now - it in 0..WINDOW_MS } ?: return@mapNotNull null
+                if (hidden[key(item)]?.let { at <= it.ts && now < it.until } == true) return@mapNotNull null
                 val (sender, conversation, text) = incomingPreview(item) ?: return@mapNotNull null
                 LumoNotificationItem(
                     key = key(item), packageName = profile.host, app = profile.name.ifBlank { profile.host },
-                    title = item.from, text = text, postTime = item.ts, canReply = false, iconPackageName = iconPackage,
+                    title = item.from, text = text, postTime = at, canReply = false, iconPackageName = iconPackage,
                     canOpen = true, category = Notification.CATEGORY_MESSAGE, hasPeople = true,
                     sender = sender, conversation = conversation, incomingWhatsAppPreview = true,
                 )
@@ -456,14 +465,18 @@ internal object WebMessages {
 
 /** Opens a Web item: in Lumo's signed-in WebView when the site's profile says so, otherwise in the browser. */
 internal object WebSiteOpen {
-    fun open(context: Context, url: String) {
+    fun open(context: Context, url: String, onOpened: () -> Unit = {}) {
         if (!url.startsWith("https://")) return
         val app = context.applicationContext
         Thread {
             val profile = WebSites.forUrl(app, url)
             val source = if (profile.openInLumo) WebSources.all(app).firstOrNull { WebSites.match(listOf(profile), it.url) == profile } else null
-            if (source != null) inLumo(app, source)
-            else app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (app.phoneLocked()) return@Thread
+            val opened = runCatching {
+                if (source != null) inLumo(app, source)
+                else app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (opened) onOpened()
         }.start()
     }
 

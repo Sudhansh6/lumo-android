@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,11 +83,11 @@ private fun WorkSourceScreen(onClose: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var manage by remember { mutableStateOf(false) }
     if (manage) { ConnectorsScreen(onClose = { manage = false }); return }
-    LumoPage("Notion · Glean-Work", onBack = onClose, modifier = Modifier.background(LumoPalette.Canvas)) {
+    LumoPage("Notion · Saved page", onBack = onClose, modifier = Modifier.background(LumoPalette.Canvas)) {
         if (message.isNotBlank()) Text(message, style = LumoType.subhead, color = LumoPalette.Label2)
-        val blocked = GleanWorkStore.blocked(context)
+        val blocked = SavedNotionStore.blocked(context)
         if (blocked != null || NotionStore.linked(context)) {
-            Text(blocked?.let { WorkReply.from(it, -1).text } ?: "In Notion, open Glean day-to-day and share it with the integration connected under Lumo Settings → Sources. If access was revoked, repair that connection in Sources.",
+            Text(blocked?.let { WorkReply.from(it, -1).text } ?: "In Notion, share the page you want to read with the integration connected in Lumo Settings → Sources. Then enter the exact page title in Lumo.",
                 style = LumoType.body, color = LumoPalette.Label2)
             if (blocked == null) LumoComponents.PillButton("Open Sources", LumoComponents.PillVariant.Secondary, onClick = { manage = true })
         } else NotionSetupForm(onClose, { message = it }, readOnly = true, onImport = { generation ->
@@ -99,6 +101,9 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
+    val presentationStore = remember(context) { UiConfigStore.shared(context.filesDir) }
+    val config by presentationStore.state.collectAsState()
+    LaunchedEffect(presentationStore) { presentationStore.load() }
     var rows by remember { mutableStateOf(emptyList<SourceRow>()) }
     var imports by remember { mutableStateOf(emptyMap<String, ImportStat>()) }
     var notion by remember { mutableStateOf<NotionRowInput?>(null) }
@@ -148,6 +153,8 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     }
 
     fun act(row: SourceRow, action: SourceAction) {
+        if (action != row.primary && action !in row.secondary) return
+        if (action == SourceAction.SYNC_NOW && row.status == SourceStatus.SYNCING) return
         val target = row.target
         when (action) {
             SourceAction.LINK_QR, SourceAction.SIGN_IN, SourceAction.OPEN_WEBSITE -> when (target) {
@@ -197,7 +204,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     }
 
     val time = { at: Long -> DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at)) }
-    val (connected, available) = rows.partition { it.connected }
+    val (connected, available) = rows.map { SourceRegistry.present(it, config.config.sourcePresentation[it.key]) }.partition { it.connected }
     val closeForm: () -> Unit = { editing = null; refreshSoon() }
     val toggle: (SourceRow) -> Unit = { row ->
         expanded = if (expanded == row.key) null else row.key
@@ -338,7 +345,16 @@ private fun SourceGroup(
                 val isOpen = expanded == row.key
                 LumoComponents.ListRow(row.title, trailingValue = row.statusLabel.takeIf { row.connected },
                     trailingColor = if (row.status == SourceStatus.ERROR) LumoPalette.Danger else LumoPalette.Label2,
-                    chevron = !isOpen, onClick = { onToggle(row) }, divider = index < rows.lastIndex && !isOpen)
+                    chevron = !isOpen, onClick = { onToggle(row) },
+                    divider = index < rows.lastIndex && !isOpen && row.signInPrompt == null)
+                if (!isOpen) row.signInPrompt?.let { action ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small),
+                        verticalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
+                        if (row.reason.isNotBlank()) Text(row.reason, style = LumoType.subhead, color = LumoPalette.Label2)
+                        LumoComponents.PillButton(action.label, LumoComponents.PillVariant.Secondary, onClick = { onAction(row, action) })
+                    }
+                    if (index < rows.lastIndex) HorizontalDivider(Modifier.padding(start = LumoSpace.inset), thickness = LumoSpace.hairline, color = LumoPalette.Separator)
+                }
                 if (isOpen) {
                     SourceRowView(row, time, onAction, actions = editing != row.key)
                     if (editing == row.key) Column(Modifier.padding(start = LumoSpace.inset, end = LumoSpace.inset, bottom = LumoSpace.small)) { form(row) }
@@ -374,9 +390,18 @@ private fun SourceRowView(row: SourceRow, time: (Long) -> String, onAction: (Sou
             val syncing = row.status == SourceStatus.SYNCING && row.primary == SourceAction.SYNC_NOW
             LumoComponents.PillButton(if (syncing) "Syncing…" else row.primary.label, LumoComponents.PillVariant.Secondary, enabled = !syncing, onClick = { onAction(row, row.primary) })
             row.secondary.filter { it != SourceAction.UNLINK }.forEach { action ->
-                LumoComponents.PillButton(action.label, LumoComponents.PillVariant.Quiet, onClick = { onAction(row, action) })
+                val busy = action == SourceAction.SYNC_NOW && row.status == SourceStatus.SYNCING
+                LumoComponents.PillButton(if (busy) "Syncing…" else action.label, LumoComponents.PillVariant.Quiet,
+                    enabled = !busy, onClick = { onAction(row, action) })
             }
-            if (SourceAction.UNLINK in row.secondary) DangerText(SourceAction.UNLINK.label) { onAction(row, SourceAction.UNLINK) }
+            if (SourceAction.UNLINK in row.secondary) Box {
+                var manage by remember(row.key) { mutableStateOf(false) }
+                LumoComponents.PillButton("Manage", LumoComponents.PillVariant.Quiet, onClick = { manage = true })
+                DropdownMenu(expanded = manage, onDismissRequest = { manage = false }, containerColor = LumoPalette.Elevated) {
+                    DropdownMenuItem(text = { Text(SourceAction.UNLINK.label, color = LumoPalette.Danger) },
+                        onClick = { manage = false; onAction(row, SourceAction.UNLINK) })
+                }
+            }
         }
     }
 }
@@ -429,7 +454,7 @@ private fun UnlinkDialog(row: SourceRow, onDismiss: () -> Unit, onConfirm: () ->
     val target = row.target
     val saved = WebSourceStatus.count(row.count ?: 0, row.noun)
     val body = when {
-        target == SourceTarget.Notion -> "Removes the Notion connection and its saved Glean-Work copy from this phone."
+        target == SourceTarget.Notion -> "Removes the Notion connection and its saved read-only copy from this phone."
         target is SourceTarget.Email && target.google -> "Deletes its $saved from this phone and from Search. You can also remove Lumo at myaccount.google.com/permissions."
         target is SourceTarget.Email -> "Deletes its $saved from this phone and from Search, and its app password."
         row.linkedDevice ->

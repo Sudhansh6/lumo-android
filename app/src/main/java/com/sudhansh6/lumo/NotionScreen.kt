@@ -36,11 +36,11 @@ internal fun NotionSetupForm(onDone: () -> Unit, onMessage: (String) -> Unit, re
     var token by remember { mutableStateOf("") }
     var revealed by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
-    val generation = remember { GleanWorkStore.generation.value }
+    val generation = remember { SavedNotionStore.generation.value }
     val steps = if (readOnly) listOf(
         "In Notion, create an internal integration with Read content only at notion.so/my-integrations.",
-        "Open Glean day-to-day in Notion and add the integration under Connections.",
-        "Paste its secret here, not in Ask. Only this page is copied; workspace sync stays off."
+        "Open the Notion page you want to read and add the integration under Connections.",
+        "Paste its secret here, not in Agent. Only this page is copied; workspace sync stays off."
     ) else NotionSetup.steps
     Column(verticalArrangement = Arrangement.spacedBy(LumoSpace.compact)) {
         steps.forEachIndexed { index, step ->
@@ -55,13 +55,13 @@ internal fun NotionSetupForm(onDone: () -> Unit, onMessage: (String) -> Unit, re
                     var linkedGeneration = -1L
                     val problem = withContext(Dispatchers.IO) {
                         try {
-                            if (readOnly) check(GleanWorkStore.blocked(context) == null)
+                            if (readOnly) check(SavedNotionStore.blocked(context) == null)
                             val me = NotionClient(OkHttpNotionTransport(input)).me()
                             ensureActive()
                             if (readOnly) synchronized(NotionStore) {
                                 require(me.str("object") == "user" && me.str("type") == "bot")
                                 NotionStore.saveWorkGrant(context, input, generation)
-                                linkedGeneration = GleanWorkStore.generation.value
+                                linkedGeneration = SavedNotionStore.generation.value
                             } else {
                                 NotionStore.saveToken(context, input)
                                 val workspace = me.obj("bot")?.str("workspace_name")
@@ -79,7 +79,7 @@ internal fun NotionSetupForm(onDone: () -> Unit, onMessage: (String) -> Unit, re
                     else if (readOnly) {
                         token = ""
                         if (onImport != null) onImport(linkedGeneration)
-                        else { onMessage("Linked Notion for Glean-Work only."); onDone() }
+                        else { onMessage("Linked Notion for read-only page imports."); onDone() }
                     } else {
                         token = ""
                         onMessage("Linked Notion. Open Notion in Sources and choose the spaces to sync.")

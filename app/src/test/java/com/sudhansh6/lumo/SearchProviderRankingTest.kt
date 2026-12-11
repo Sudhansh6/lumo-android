@@ -48,7 +48,7 @@ class SearchProviderRankingTest {
         assertTrue(SearchRanking.score(sms, listOf(recent), emptyMap(), now) > SearchRanking.score(sms, listOf(old), emptyMap(), now))
     }
 
-    @Test fun nightlyFitUsesPositiveAndIgnoredFeedbackAndPreservesUnobservedKinds() {
+    @Test fun nightlyFitUsesPositiveFeedbackAndDisregardsPreviouslyIgnoredQueries() {
         val now = 1_800_000_000_000L
         val events = listOf(
             SearchFeedbackEvent("sms:1", "sms", SearchFeedbackAction.OPENED, now),
@@ -57,17 +57,16 @@ class SearchProviderRankingTest {
         )
         val fitted = SearchRanking.fitWeights(events, mapOf("call_log" to 0.9), setOf("sms", "notes", "call_log"), now)
         assertTrue(fitted.getValue("sms") > 1.0)
-        assertTrue(fitted.getValue("notes") < 1.0)
+        assertEquals(1.0, fitted.getValue("notes"), 0.0001)
         assertEquals(0.9, fitted.getValue("call_log"), 0.0001)
     }
 
-    @Test fun replacingAQueryMarksOnlyUnopenedDisplayedResultsIgnored() {
-        val tracker = SearchFeedbackTracker()
-        val opened = SearchHit("contact:1", "Alex", "", "contacts")
-        val ignored = SearchHit("sms:2", "Text", "", "sms")
-        assertTrue(tracker.update("alex", listOf(opened, ignored)).isEmpty())
-        tracker.opened(opened)
-        assertEquals(listOf(ignored), tracker.update("flight", emptyList()))
+    @Test fun legacyQueryReplacementDoesNotPenalizeTheResult() {
+        val now = 1_800_000_000_000L
+        val hit = SearchHit("sms:2", "Text", "", "sms", lexicalScore = 0.7f)
+        val legacy = SearchFeedbackEvent(hit.id, hit.source, SearchFeedbackAction.IGNORED, now)
+        assertEquals(SearchRanking.score(hit, emptyList(), emptyMap(), now),
+            SearchRanking.score(hit, listOf(legacy), emptyMap(), now), 0.0001)
     }
 
     @Test fun newPrivateKindsHaveExplicitCloudConsentBits() {

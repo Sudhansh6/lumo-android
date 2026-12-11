@@ -7,23 +7,74 @@
   const text = (el) => ((el && el.innerText) || '').trim();
   const bodyText = text(document.body).replace(/\s+/g, ' ');
 
-  // Sign-in: a login address, a visible password field or Log in button on a short page, or a visible QR code
-  // (device-linking sign-in).
-  const loginPath = /\/(accounts\/)?(log-?in|sign-?in|signin|auth)(\/|$|\?)/i.test(location.pathname);
-  const password = Array.from(document.querySelectorAll('input[type="password"]')).some(visible);
-  const loginButton = Array.from(document.querySelectorAll('a, button, [role="button"]'))
-    .some((el) => visible(el) && /^(log ?in|sign ?in)$/i.test(text(el)));
-  const qr = Array.from(document.querySelectorAll('canvas[aria-label], img[alt], [role="img"][aria-label]'))
-    .some((el) => visible(el) && /\bqr\b/i.test(el.getAttribute('aria-label') || el.getAttribute('alt') || ''));
-  const loggedOut = qr || loginPath || ((password || loginButton) && bodyText.length < 1500);
+  // Account access is an observed affordance, not proof the public page is unreadable.
+  // A dedicated sign-in URL, visible credential form, or explicit gate can block reading.
+  const presented = (el) => visible(el) && !el.closest('[aria-hidden="true"], [inert], [hidden]');
+  const authPath = (path) => /\/(log-?in|sign-?in|signin)(\/|$)|\/auth\/?$/i.test(path);
+  const label = (el) => (el.getAttribute('aria-label') || text(el)).replace(/\s+/g, ' ').trim();
+  const authLabel = /^(?:(?:hello|welcome)(?:[,!]|\s)*\s*)?(?:log ?in|sign ?in)(?:\s+(?:(?:to|for)\b.{1,80}|account|my account|account (?:menu|& lists)))?$/i;
+  const gateLabel = /^(?:please\s+)?(?:sign ?in|log ?in)\s+(?:to (?:continue|access|view|see)|required\b)|^(?:sign ?in|log ?in) required[.!]?$/i;
+  const controls = Array.from(document.querySelectorAll('a[href], button, [role="button"]')).slice(0, 500)
+    .filter((el) => presented(el) && authLabel.test(label(el)));
+  function pointsToAuth(el) {
+    const href = el.getAttribute('href');
+    if (!href) return false;
+    try {
+      const address = new URL(href, location.href);
+      return address.protocol === 'https:' && !address.username && !address.password && authPath(address.pathname);
+    } catch (_) { return false; }
+  }
+  const loginForm = Array.from(document.querySelectorAll('form')).slice(0, 100).find((form) => presented(form) &&
+    Array.from(form.querySelectorAll('input[type="password"]')).some(presented) &&
+    (controls.some((el) => form.contains(el) && el.tagName !== 'A') ||
+      Array.from(form.querySelectorAll('input[type="submit"]')).some((el) => presented(el) && authLabel.test(el.value.trim()))));
+  const primary = document.querySelector('main,[role="main"]') || document.body;
+  const gateHeading = primary && Array.from(primary.querySelectorAll('h1,h2,[role="heading"]')).slice(0, 50)
+    .some((el) => presented(el) && gateLabel.test(label(el)) && !el.closest('article'));
+  const gateControl = controls.some((el) => primary && primary.contains(el) && !el.closest('article'));
+  const qr = Array.from(document.querySelectorAll('canvas[aria-label], img[alt], [role="img"][aria-label]')).slice(0, 100)
+    .some((el) => presented(el) && /\bqr\b/i.test(el.getAttribute('aria-label') || el.getAttribute('alt') || '') &&
+      // Only a QR-linked site's profile treats a QR on the page as a sign-in challenge.
+      hints.signIn === 'qr');
+  const loggedOut = authPath(location.pathname) || qr ||
+    (!!loginForm && primary && text(primary).length < 1500) ||
+    (gateHeading && gateControl && text(primary).length < 1500);
+  const accountChrome = 'header, nav, [role="navigation"], [role="banner"]';
+  const signInAvailable = !loggedOut && controls.some((el) =>
+    !el.closest('article, footer, [role="contentinfo"]') &&
+    (el.closest(accountChrome) || pointsToAuth(el) && gateControl && gateLabel.test(label(el))));
 
   const page = {
     ready: document.readyState === 'complete' && bodyText.length > 0,
-    loggedOut,
+    loggedOut: !!loggedOut,
+    signInAvailable,
     title: (document.title || location.host).slice(0, 300),
     url: location.href,
     textLength: bodyText.length,
   };
+  if (hints.reader) {
+    const read = (fields) => {
+      if (!fields || !page.ready || loggedOut) return [];
+      const nodes = document.querySelectorAll(fields.row);
+      const records = [];
+      for (let i = 0; i < nodes.length && i < 500 && records.length < 50; i++) {
+        const node = nodes[i];
+        if (!visible(node)) continue;
+        const link = node.querySelector(fields.link);
+        const time = fields.time && node.querySelector(fields.time);
+        records.push({
+          title: text(node.querySelector(fields.title)).slice(0, 180),
+          href: (link && link.tagName === 'A' && link.getAttribute('href') && link.href || '').slice(0, 2000),
+          preview: text(fields.preview && node.querySelector(fields.preview)).slice(0, 800),
+          time: ((time && time.getAttribute('datetime')) || text(time)).slice(0, 40),
+        });
+      }
+      return records;
+    };
+    page.rows = read(hints.reader.primary);
+    page.alternateRows = read(hints.reader.fallback);
+    return page;
+  }
   if (hints.mode === 'text') {
     // A followed page (a conversation): its main text, bounded.
     page.text = text(document.querySelector('main') || document.body).slice(0, 60000);

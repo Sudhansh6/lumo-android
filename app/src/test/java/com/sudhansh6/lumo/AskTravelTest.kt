@@ -23,6 +23,28 @@ class AskTravelTest {
         val physical = AskTravel.plan(AskTrip("River Hall"), { start }, { _, bias -> assertEquals(start, bias); AskTravel.Match.One(drop) }) as AskTravel.Plan.Route
         assertEquals("Recent phone location", physical.pickupLabel)
     }
+    @Test fun pickupClarificationRetainsDestinationAndNeverReadsCurrentLocation() {
+        val question = AskTravel.Question(AskTrip("River Hall"), true, "Where from?")
+        val corrected = AskTravel.clarify(question, "37.7955, -122.3937") as AskTravel.Clarification.Continue
+        assertEquals(AskTrip("River Hall", "37.7955, -122.3937"), corrected.trip)
+        val route = AskTravel.plan(corrected.trip, { error("No GPS needed") }) { place, _ ->
+            AskTravel.Match.One(if (place == "River Hall") drop else RidePlace("Pickup", start))
+        } as AskTravel.Plan.Route
+        assertEquals(start, route.pickup)
+        assertEquals(drop, route.drop)
+    }
+
+    @Test fun destinationClarificationDoesNotReplacePickupOrTriggerFareComparison() {
+        val original = named.copy(compareFares = false)
+        val question = AskTravel.Question(original, false, "Where to?")
+        val corrected = AskTravel.clarify(question, "   New  Hall  ") as AskTravel.Clarification.Continue
+        assertEquals(original.copy(destination = "New Hall"), corrected.trip)
+        assertEquals(AskTravel.Clarification.Cancel, AskTravel.clarify(question, "Cancel"))
+        assertNull(AskTravel.clarify(question, "What is my battery?"))
+        assertNull(AskTravel.clarify(question, "https://example.invalid/place"))
+        assertNull(AskTravel.clarify(question, "${TestData.TEST_PREFIX} fake place"))
+    }
+
     @Test fun requireTwoRealComparableServicesWithConsistentNumbersAndCurrency() {
         val now = 600_000L
         val a = RideQuote("Go", "₹300", 300.0)

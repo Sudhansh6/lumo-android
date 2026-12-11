@@ -117,7 +117,7 @@ internal fun LiveScreen(
             }
         } else if (!state.locked) {
             if (!canTalk && provider != null && !starting) Text(
-                "Set up ${provider.label} in Settings › AI and allow Ask and voice transcripts for ${provider.label} in Privacy.",
+                "Set up ${provider.label} in Settings › AI and allow Agent chats and voice transcripts for ${provider.label} in Privacy.",
                 Modifier.padding(vertical = LumoSpace.small), style = LumoType.footnote, color = LumoPalette.Label2
             )
             LumoComponents.PillButton(state.error?.action ?: if (canTalk && provider != null) "Talk with ${provider.label}" else "Set up ${provider?.label ?: "Live"}", primary,

@@ -31,7 +31,7 @@ class KeyboardInsetTest {
     }
 
     @Test fun noSecondKeyboardInsetSource() {
-        val banned = Regex("""\bimePadding\(|WindowInsets\.safe(Drawing|Content)|bringIntoViewRequester\(|getWindowVisibleDisplayFrame""")
+        val banned = Regex("""\bimePadding\(|WindowInsets\.safe(Drawing|Content)(?!\.only\(WindowInsetsSides\.Top\))|bringIntoViewRequester\(|getWindowVisibleDisplayFrame""")
         assertEquals(emptyList<String>(), hits(banned))
     }
 

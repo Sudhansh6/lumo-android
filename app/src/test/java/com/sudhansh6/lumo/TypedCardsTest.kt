@@ -132,7 +132,7 @@ class TypedCardsTest {
         assertEquals("1 Test Street, Springfield", card.name)
         assertEquals("1 Test Street, Springfield", card.address)
         assertNull(card.cuisine); assertNull(card.distance)
-        assertTrue(card.ctas[0].uri.startsWith("geo:0,0?q=1%20Test%20Street"))
+        assertTrue(card.ctas[0].uri.startsWith("https://www.google.com/maps/dir/?api=1&destination=1%20Test%20Street"))
         assertEquals("app.launch", card.ctas[1].action)
         assertNull(TypedCardRules.restaurant(Evidence("Standup", "", app = "Calendar"), true, true))
     }

@@ -42,6 +42,7 @@ class ConnectorWebSyncService : Service() {
         else @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_RECEIVER)
         val ids = intent?.getStringArrayListExtra(EXTRA_IDS).orEmpty()
         val urls = intent?.getStringArrayListExtra(EXTRA_URLS).orEmpty()
+        val readers = intent?.getStringArrayListExtra(EXTRA_READERS).orEmpty()
         if (acquired) {
             // A second start must not replace the active ResultReceiver or tear down its WebView.
             reply.sendResults(skippedWebTargets(ids))
@@ -61,8 +62,14 @@ class ConnectorWebSyncService : Service() {
         }
         acquired = true
         ConnectorWebProfile.applyForgets(this)
-        val targets = ids.zip(urls).mapNotNull { (id, url) ->
-            WebUrls.normalize(url)?.takeIf { WebSourceIds.isSafe(id) }?.let { ConnectorWebRunner.Target(id, it, WebSites.forUrl(this, it)) }
+        val targets = ids.zip(urls).mapIndexedNotNull { index, (id, url) ->
+            val exact = WebUrls.normalize(url)?.takeIf { WebSourceIds.isSafe(id) } ?: return@mapIndexedNotNull null
+            val profile = WebSites.forUrl(this, exact)
+            val wire = readers.getOrNull(index).orEmpty()
+            val reader = if (wire.isEmpty()) null else AuthoredConnectors.decode(wire)?.takeIf {
+                id == WebSourceIds.forUrl(exact) && AuthoredConnectors.eligible(exact, profile)
+            } ?: return@mapIndexedNotNull null
+            ConnectorWebRunner.Target(id, exact, profile, reader)
         }
         val active = ConnectorWebRunner(this, ::finish) { id, line ->
             receiver?.send(RESULT_STEP, Bundle().apply { putString(RESULT_STEP_ID, id); putString(RESULT_STEP_LINE, line) })
@@ -98,6 +105,7 @@ class ConnectorWebSyncService : Service() {
     companion object {
         const val EXTRA_IDS = "connector.ids"
         const val EXTRA_URLS = "connector.urls"
+        const val EXTRA_READERS = "connector.readers"
         const val EXTRA_RECEIVER = "connector.receiver"
         const val RESULT_LINES = "connector.results"
         const val RESULT_DONE = 1
@@ -125,11 +133,11 @@ class ConnectorWebRunner(
     private val onStep: (id: String, line: String) -> Unit = { _, _ -> },
 ) {
     private fun step(target: Target, line: String) = runCatching { onStep(target.id, line.take(120)) }
-    data class Target(val id: String, val url: String, val profile: WebSiteProfile)
+    data class Target(val id: String, val url: String, val profile: WebSiteProfile, val reader: AuthoredConnector? = null)
 
     // The runner's own main-looper Handler. An off-screen WebView has no window, so WebView.getHandler() is null:
     // calling removeCallbacks on it crashed :connector_web in onPageFinished on every sync (19 Nov device logs).
-    private val handler = Handler(Looper.getMainLooper())
+    private val readerHandler = Handler(Looper.getMainLooper())
     private val script by lazy { runCatching { context.assets.open("connectors/generic.js").bufferedReader().use { it.readText() } }.getOrDefault("") }
     private val results = ArrayList<String>()
     private var targets: List<Target> = emptyList()
@@ -181,40 +189,9 @@ class ConnectorWebRunner(
         scrollPass = 0
         confirmingWhatsApp = false
         step(target, "Opening ${Uri.parse(target.url).host.orEmpty().removePrefix("www.")}")
-        val view = WebView(context).apply {
-            configure(this, context, target.profile, reader = true)
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, finishedUrl: String?) {
-                    if (view !== webView) return
-                    handler.removeCallbacks(extract)
-                    if (finishedUrl == null || !WebUrls.permitsCapture(finishedUrl)) {
-                        record(at, WebSourceState.FAILED, "", "The site sent Lumo to an address it doesn't read.")
-                        return
-                    }
-                    handler.postDelayed(extract, FIRST_READ_MS)
-                }
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                    blocked(request.url) || !WebUrls.permitsCapture(request.url.toString())
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                    if (request.isForMainFrame && view === webView) {
-                        val network = WebNetwork.read(context)
-                        val state = WebNetwork.failureState(error.errorCode, network.ready)
-                        // A numeric WebView code and network state only: no URL, page content or account data.
-                        LumoLog.record(LogEvent.WEB_PAGE, code = error.errorCode, state = state, flag = network.ready)
-                        record(at, state, "", if (state == WebSourceState.WAITING_FOR_NETWORK) WebFailure.WAITING_FOR_INTERNET
-                            else WebFailure.load(error.errorCode, error.description?.toString().orEmpty()))
-                    }
-                }
-                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-                    if (request.isForMainFrame && view === webView) httpStatus = response.statusCode
-                }
-                // Without this, a dead renderer takes the whole :connector_web process (and every later site) down.
-                override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                    if (view === webView) rendererGone(at) else runCatching { view.destroy() }
-                    return true
-                }
-            }
-        }
+        val view = WebView(context)
+        configure(view, context, target.profile, reader = true)
+        view.webViewClient = ReaderClient(at, target)
         webView = view
         host = WebViewHost.attach(context, view, viewport(context, target.profile), target.profile.renderVisible)
         val limit = PAGE_TIMEOUT_MS + target.profile.keepAliveSeconds * 1000L + target.profile.extract.followMax * FOLLOW_TIMEOUT_MS
@@ -223,9 +200,46 @@ class ConnectorWebRunner(
             (listRead ?: scrollBase?.copy(rows = scrollRows.values.toList()) ?: firstRead)?.let { saveFallback(at, target, it) }
                 ?: if (httpStatus == 0 && !WebNetwork.read(context).ready) record(at, WebSourceState.WAITING_FOR_NETWORK, "", WebFailure.WAITING_FOR_INTERNET)
                 else record(at, WebSourceState.FAILED, "", WebFailure.timeout(limit, httpStatus))
-        }.also { handler.postDelayed(it, limit) }
+        }.also { readerHandler.postDelayed(it, limit) }
         httpStatus = 0
         view.loadUrl(target.url)
+    }
+
+    /** Detached WebViews have no Handler. Keep callbacks outside any WebView receiver scope. */
+    private inner class ReaderClient(private val at: Int, private val target: Target) : WebViewClient() {
+        override fun onPageFinished(view: WebView, finishedUrl: String?) {
+            if (view !== webView) return
+            readerHandler.removeCallbacks(extract)
+            if (finishedUrl != null && target.reader != null && !AuthoredConnectors.atSourceOrigin(target.url, finishedUrl)) {
+                return record(at, WebSourceState.NEEDS_SIGN_IN, "", "The reader stayed on the approved origin.")
+            }
+            if (finishedUrl == null || !WebUrls.permitsCapture(finishedUrl)) {
+                record(at, WebSourceState.FAILED, "", "The site sent Lumo to an address it doesn't read.")
+                return
+            }
+            readerHandler.postDelayed(extract, FIRST_READ_MS)
+        }
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+            blocked(request.url) || !WebUrls.permitsCapture(request.url.toString()) ||
+                (target.reader != null && request.isForMainFrame && !AuthoredConnectors.atSourceOrigin(target.url, request.url.toString()))
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (request.isForMainFrame && view === webView) {
+                val network = WebNetwork.read(context)
+                val state = WebNetwork.failureState(error.errorCode, network.ready)
+                // A numeric WebView code and network state only: no URL, page content or account data.
+                LumoLog.record(LogEvent.WEB_PAGE, code = error.errorCode, state = state, flag = network.ready)
+                record(at, state, "", if (state == WebSourceState.WAITING_FOR_NETWORK) WebFailure.WAITING_FOR_INTERNET
+                    else WebFailure.load(error.errorCode, error.description?.toString().orEmpty()))
+            }
+        }
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+            if (request.isForMainFrame && view === webView) httpStatus = response.statusCode
+        }
+        // Without this, a dead renderer takes the whole :connector_web process (and every later site) down.
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            if (view === webView) rendererGone(at) else runCatching { view.destroy() }
+            return true
+        }
     }
 
     private val extract = object : Runnable {
@@ -236,16 +250,31 @@ class ConnectorWebRunner(
             if (saving) return
             if (view.url?.let(WebUrls::permitsCapture) != true) return record(at, WebSourceState.FAILED, "", "The site sent Lumo to an address it doesn't read.")
             val mode = if (followAt >= 0) "text" else target.profile.extract.mode
-            view.evaluateJavascript(WebSites.hintsScript(target.profile, mode, scroll = scrollPass > 0) + script) { encoded ->
+            val reader = target.reader
+            if (reader != null && !AuthoredConnectors.atSourceOrigin(target.url, view.url.orEmpty()))
+                return record(at, WebSourceState.NEEDS_SIGN_IN, "", "The reader stayed on the approved origin.")
+            val hints = WebSites.hintsScript(target.profile, mode, scroll = scrollPass > 0) +
+                if (reader == null) "" else "LUMO_HINTS.reader = ${AuthoredConnectors.encode(reader)};\n"
+            view.evaluateJavascript(hints + script) { encoded ->
                 if (webView !== view || at != index || saving) return@evaluateJavascript
                 val page = WebPageResult.parse(decode(encoded))
                 if (page != null && !WebUrls.permitsCapture(page.url)) return@evaluateJavascript record(at, WebSourceState.FAILED, "", "The site sent Lumo to an address it doesn't read.")
                 polls++
+                if (reader != null) {
+                    if (page?.loggedOut == true) return@evaluateJavascript record(at, WebSourceState.NEEDS_SIGN_IN, "", "The site shows its sign-in page.")
+                    val verified = page?.let { AuthoredConnectors.verify(target.id, target.url, reader, it,
+                        System.currentTimeMillis(), ZoneId.systemDefault(), monthFirst()) }
+                    if (page != null && verified != null && (!verified.usedFallback || polls >= 3)) {
+                        save(at, target, page, verified)
+                    } else if (polls < MAX_POLLS) readerHandler.postDelayed(this, POLL_MS)
+                    else record(at, WebSourceState.FAILED, "", AuthoredConnectors.NO_MATCH)
+                    return@evaluateJavascript
+                }
                 if (followAt >= 0) return@evaluateJavascript onFollowRead(at, target, view, page)
                 if (confirmingWhatsApp) return@evaluateJavascript finishWhatsAppScan(at, target, view, page)
                 if (scrollPass > 0) return@evaluateJavascript onScrollRead(at, target, view, page)
                 val retry = {
-                    if (polls < MAX_POLLS) handler.postDelayed(this, POLL_MS)
+                    if (polls < MAX_POLLS) readerHandler.postDelayed(this, POLL_MS)
                     else firstRead?.let { saveFallback(at, target, it) } ?: record(at, WebSourceState.FAILED, page?.title.orEmpty(), WebFailure.empty(page != null, httpStatus))
                 }
                 when {
@@ -253,14 +282,14 @@ class ConnectorWebRunner(
                     page.loggedOut -> record(at, WebSourceState.NEEDS_SIGN_IN, page.title,
                         if (target.profile.qr) "${target.profile.name.ifBlank { "The site" }} shows its QR code: Lumo isn't linked." else "The site shows its sign-in page.")
                     // Redirected to another site (usually its sign-in): never store that site's page as this source.
-                    page.ready && !WebUrls.sameSite(target.url, page.url) -> record(at, WebSourceState.NEEDS_SIGN_IN, "", "The site sent Lumo to another site to sign in.")
+                    page.ready && !WebUrls.sameSite(target.url, page.url) -> record(at, WebSourceState.FAILED, "", "The site redirected outside this source.")
                     // Wait for script-rendered pages to fill in.
                     !page.ready || (!target.profile.listMode && page.textLength < 200 && polls < 3) -> retry()
                     // Stay open a while (linked-device sites deliver pending messages after connecting), then read again.
                     target.profile.keepAliveSeconds > 0 && firstRead == null -> {
                         step(target, "Connected · waiting ${target.profile.keepAliveSeconds}s for new messages")
                         firstRead = page
-                        handler.postDelayed(this, target.profile.keepAliveSeconds * 1000L)
+                        readerHandler.postDelayed(this, target.profile.keepAliveSeconds * 1000L)
                     }
                     // Virtualized lists render only what fits: scroll the list and read again for older rows.
                     target.profile.listMode && page.rows.isNotEmpty() && page.rows.size < target.profile.extract.maxRows -> {
@@ -278,7 +307,7 @@ class ConnectorWebRunner(
         scrollRows.clear()
         ListScroll.merge(scrollRows, page.rows)
         scrollPass = 1
-        handler.post(extract)
+        readerHandler.post(extract)
     }
 
     private fun onScrollRead(at: Int, target: Target, view: WebView, page: WebPageResult?) {
@@ -292,7 +321,7 @@ class ConnectorWebRunner(
         val added = if (usable) ListScroll.merge(scrollRows, page!!.rows) else 0
         if (usable && !ListScroll.done(scrollPass, added, page!!.more, scrollRows.size, max)) {
             scrollPass++
-            handler.postDelayed(extract, SCROLL_SETTLE_MS)
+            readerHandler.postDelayed(extract, SCROLL_SETTLE_MS)
             return
         }
         if (whatsapp) {
@@ -302,7 +331,7 @@ class ConnectorWebRunner(
             scrollPass = 0
             confirmingWhatsApp = true
             view.evaluateJavascript(WebSites.hintsScript(target.profile) + "LUMO_HINTS.scrollHome = true;\n" + script) {
-                if (webView === view && at == index && !saving) handler.postDelayed(extract, SCROLL_SETTLE_MS)
+                if (webView === view && at == index && !saving) readerHandler.postDelayed(extract, SCROLL_SETTLE_MS)
             }
             return
         }
@@ -333,7 +362,7 @@ class ConnectorWebRunner(
         LumoLog.record(LogEvent.WEB_SYNC_FAILED, code = crashes)
         teardown()
         val wait = ReaderCrash.retryDelay(crashes)
-        if (wait != null) handler.postDelayed(::loadNext, wait) else record(at, WebSourceState.FAILED, "", WebFailure.CRASHED)
+        if (wait != null) readerHandler.postDelayed(::loadNext, wait) else record(at, WebSourceState.FAILED, "", WebFailure.CRASHED)
     }
 
     /** Lists with extract.follow: open the newest matching row links one by one, then save everything. */
@@ -351,22 +380,22 @@ class ConnectorWebRunner(
 
     private fun loadFollow(view: WebView) {
         polls = 0
-        handler.removeCallbacks(extract)
+        readerHandler.removeCallbacks(extract)
         view.loadUrl(follows[followAt].href)
     }
 
     private fun onFollowRead(at: Int, target: Target, view: WebView, page: WebPageResult?) {
         val done = page != null && page.ready && WebUrls.sameSite(target.url, page.url)
-        if (!done && polls < FOLLOW_POLLS && page?.loggedOut != true) { handler.postDelayed(extract, POLL_MS); return }
+        if (!done && polls < FOLLOW_POLLS && page?.loggedOut != true) { readerHandler.postDelayed(extract, POLL_MS); return }
         if (done) followed[follows[followAt].href] = page!!.text
         followAt++
         if (followAt < follows.size) loadFollow(view) else save(at, target, listRead ?: return)
     }
 
-    private fun save(at: Int, target: Target, page: WebPageResult) {
+    private fun save(at: Int, target: Target, page: WebPageResult, verified: AuthoredConnectors.Verified? = null) {
         if (saving) return
         saving = true
-        handler.removeCallbacks(extract)
+        readerHandler.removeCallbacks(extract)
         val pageUrl = WebUrls.normalize(page.url) ?: target.url
         val monthFirst = monthFirst()
         step(target, if (target.profile.listMode) "Read ${WebSourceStatus.count(page.rows.size, "rows")} · saving" else "Read the page · saving")
@@ -374,7 +403,11 @@ class ConnectorWebRunner(
         Thread {
             val outcome = runCatching {
                 val now = System.currentTimeMillis()
-                val (fresh, title) = if (target.profile.listMode) {
+                val (fresh, title) = if (verified != null) {
+                    val current = kotlinx.coroutines.runBlocking { UiConfigStore(context.filesDir).load().config.authoredConnectors[target.id] }
+                    check(current == target.reader && WebSources.get(context, target.id)?.url == target.url)
+                    verified.records to page.title
+                } else if (target.profile.listMode) {
                     val rows = WebLists.items(target.id, page.rows, pageUrl, now, ZoneId.systemDefault(), monthFirst)
                     // Followed pages replace their row's item with the page text (same thread) plus more chunks.
                     val pages = follows.flatMap { row -> followed[row.href]?.let { WebLists.followItems(target.id, row, it, now) }.orEmpty() }
@@ -389,32 +422,34 @@ class ConnectorWebRunner(
                 ContextStore.replaceWebItems(context, target.id, diff.items)
                 title
             }
-            handler.post {
-                outcome.onSuccess { record(at, WebSourceState.SYNCED, it) }
+            readerHandler.post {
+                outcome.onSuccess { record(at, WebSourceState.SYNCED, it,
+                    if (verified?.usedFallback == true) AuthoredConnectors.FALLBACK else "", signInAvailable = page.signInAvailable) }
                     .onFailure { LumoLog.record(LogEvent.WEB_SYNC_FAILED, failure = it); record(at, WebSourceState.FAILED, page.title, "Lumo couldn't save what it read (${it.javaClass.simpleName}).") }
             }
         }.start()
     }
 
     /** Records the outcome of page [at] once; late callbacks for an earlier page are ignored. */
-    private fun record(at: Int, state: WebSourceState, title: String, reason: String = "") {
+    private fun record(at: Int, state: WebSourceState, title: String, reason: String = "", signInAvailable: Boolean = false) {
         if (finished || at != index) return
         val target = targets.getOrNull(index) ?: return
-        results += line(target.id, state.name, title, reason)
-        step(target, if (state == WebSourceState.SYNCED) "Saved" else reason.ifBlank { state.name.lowercase().replace('_', ' ') })
+        results += line(target.id, state.name, title, reason, signInAvailable)
+        step(target, if (state == WebSourceState.SYNCED) reason.ifBlank { "Saved" } else reason.ifBlank { state.name.lowercase().replace('_', ' ') })
         crashes = 0
         teardown()
         index++
-        handler.post(::loadNext)
+        readerHandler.post(::loadNext)
     }
 
-    private fun line(id: String, state: String, title: String, reason: String = "") =
-        listOf(id, state, title, reason).map { it.replace('\t', ' ').replace('\n', ' ').take(180) }.joinToString("\t")
+    private fun line(id: String, state: String, title: String, reason: String = "", signInAvailable: Boolean = false) =
+        listOf(id, state, title, reason).map { it.replace('\t', ' ').replace('\n', ' ').take(180) }.joinToString("\t") +
+            if (signInAvailable) "\t1" else ""
 
     private fun teardown() {
-        timeout?.let(handler::removeCallbacks)
+        timeout?.let(readerHandler::removeCallbacks)
         timeout = null
-        handler.removeCallbacks(extract)
+        readerHandler.removeCallbacks(extract)
         CookieManager.getInstance().flush()
         val view = webView
         webView = null

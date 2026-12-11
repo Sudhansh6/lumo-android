@@ -27,6 +27,14 @@ class CloudConsentTest {
         assertEquals(0, fake.requests)
     }
 
+    @Test fun agentLabelPreservesExistingChatAndVoiceConsent() {
+        val consent = CloudConsent.restore(1, enabled = true, sources = 8, providers = AiProviderKind.OPENROUTER.bit)
+        assertEquals(setOf(CloudSource.ASK), consent.sources)
+        assertEquals(setOf(AiProviderKind.OPENROUTER), consent.providers)
+        assertEquals("Agent chats and voice transcripts", CloudSource.ASK.label)
+        assertTrue(CloudSource.ASK in CloudSource.notHome)
+    }
+
     @Test fun turningConsentOffAfterAdmissionStopsTheTransport() {
         val fake = FakeHttp()
         val sources = setOf(CloudSource.ASK)

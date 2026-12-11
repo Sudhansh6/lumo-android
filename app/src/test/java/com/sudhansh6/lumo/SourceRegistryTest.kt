@@ -127,6 +127,30 @@ class SourceRegistryTest {
     }
 
     @Test
+    fun publicPageWithAnAccountAffordancePromptsWithoutPretendingTheReadFailed() {
+        val source = web("https://store.example.test/", WebSourceState.SYNCED, 3).copy(signInAvailable = true)
+        val row = SourceRegistry.web(source, WebSites.DEFAULT, now)
+        assertEquals("Public page only", row.statusLabel)
+        assertEquals(SourceStatus.LINKED, row.status)
+        assertEquals(SourceAction.SIGN_IN, row.signInPrompt)
+        assertTrue(SourceAction.SYNC_NOW in row.secondary)
+        assertEquals(3, row.count)
+        // A display preference cannot hide the login prompt or promote unlink.
+        val view = SourceRegistry.present(row, SourcePresentation(
+            prioritize = listOf(SourceAction.UNLINK, SourceAction.SYNC_NOW),
+            hide = setOf(SourceAction.SIGN_IN, SourceAction.UNLINK)
+        ))
+        assertEquals(SourceAction.SIGN_IN, view.primary)
+        assertEquals(SourceAction.SIGN_IN, view.signInPrompt)
+        assertTrue(SourceAction.UNLINK in view.secondary)
+        // The next read can replace the observation. An authentication block is a different state.
+        assertEquals(null, SourceRegistry.web(source.copy(signInAvailable = false), WebSites.DEFAULT, now).signInPrompt)
+        val blocked = SourceRegistry.web(source.copy(state = WebSourceState.NEEDS_SIGN_IN), WebSites.DEFAULT, now)
+        assertEquals(SourceStatus.NOT_LINKED, blocked.status)
+        assertEquals("Waiting for login", blocked.statusLabel)
+    }
+
+    @Test
     fun emailRowsAndImports() {
         val gmail = EmailAccount("e-1", "test@example.test", "gmail.googleapis.com", 443, folders = listOf(EmailFolder("INBOX", title = "Inbox")),
             state = EmailState.NEEDS_PASSWORD, messages = 7, provider = EmailAccount.GMAIL, error = "Google access expired. Allow it again.")

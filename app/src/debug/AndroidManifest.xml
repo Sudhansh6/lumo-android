@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <receiver android:name=".FocusSearchSmokeIndex" android:exported="true" android:permission="android.permission.DUMP" />
         <activity android:name=".FocusFixtureActivity" android:process=":focus_fixture" android:exported="true" android:excludeFromRecents="true" android:permission="android.permission.DUMP" />
         <!-- Debug-only launch hook for LiveActivity QA. Release remains non-exported. -->
         <activity

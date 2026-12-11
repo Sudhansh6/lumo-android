@@ -5,7 +5,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import java.time.Instant
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.ColumnScope
 import java.time.LocalDate
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,8 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
@@ -87,25 +90,42 @@ fun SearchScreen(
     var permissionVersion by remember { mutableStateOf(0) }
     var appVersion by remember { mutableStateOf(0) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionVersion++ }
-    var query by remember { mutableStateOf(initialQuery) }
+    val focusId by FocusRuntime.active.collectAsState()
+    // Losing or switching Focus should not silently rerun a private query in a different scope.
+    var query by remember(focusId) { mutableStateOf(initialQuery) }
+    val focusModels by FocusRuntime.models.collectAsState()
+    val focusModel = focusId?.let { focusModels[it] }
+    val focusTitle = focusModel?.focus?.title
+    var allSources by remember(focusId) { mutableStateOf(false) }
+    val scoped = focusId != null && !allSources
+    // Resolve source grants once per collection revision, not once per keystroke.
+    var focusIds by remember(focusId, focusModel, scoped, permissionVersion) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    LaunchedEffect(focusId, focusModel, scoped, permissionVersion) {
+        val id = focusId ?: return@LaunchedEffect
+        if (scoped) focusIds = withContext(Dispatchers.IO) {
+            FocusSearch.indexIds(FocusSearch.items(context, id))
+        }
+    }
     val answerRates by AnswerRates.table.collectAsState()
     var answerZonesReady by remember { mutableStateOf(false) }
     // Not reset per keystroke: re-inserting the item at index 0 of the reversed list would land it under the field,
     // below the hits LazyColumn keeps anchored. The effect replaces it (or clears it) a moment later.
     var answer by remember { mutableStateOf<InstantAnswer?>(null) }
     val list = rememberLazyListState()
-    LaunchedEffect(query, answerRates, answerZonesReady) {
-        answer = withContext(Dispatchers.Default) { SearchRepository.instantAnswer(query, answerRates) }
+    LaunchedEffect(query, answerRates, answerZonesReady, scoped) {
+        answer = if (scoped) null else withContext(Dispatchers.Default) { SearchRepository.instantAnswer(query, answerRates) }
     }
     var answerNow by remember(query) { mutableStateOf(LumoTime.now().toInstant()) }
     // Hybrid search, two stages. Apps come from memory on every keystroke (AppMatcher, no debounce); content
     // (index, calendar, contacts, files, then on-device meaning) follows after a short debounce.
     var appsReady by remember { mutableStateOf(false) }
-    val instantApps = remember(query, appVersion, appsReady) {
-        if (query.isBlank() || !appsReady) emptyList() else SearchRepository.instantApps(context, query, limit = 4)
+    val instantApps = remember(query, appVersion, appsReady, scoped) {
+        if (scoped || query.isBlank() || !appsReady) emptyList() else SearchRepository.instantApps(context, query, limit = 4)
     }
-    var hits by remember(query) { mutableStateOf<List<SearchHit>>(emptyList()) }
-    var contentDone by remember(query) { mutableStateOf(false) }
+    var hits by remember(query, focusId, scoped, focusIds) { mutableStateOf<List<SearchHit>>(emptyList()) }
+    var contentDone by remember(query, focusId, scoped, focusIds) { mutableStateOf(false) }
     var suggestedApps by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var recents by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -157,17 +177,20 @@ fun SearchScreen(
         recents = withContext(Dispatchers.IO) { SearchSuggestions.recents(context) }
     }
 
-    LaunchedEffect(query, permissionVersion, appVersion) {
+    LaunchedEffect(query, permissionVersion, appVersion, focusId, scoped, focusIds) {
         if (query.isBlank()) {
             hits = emptyList()
             return@LaunchedEffect
         }
         delay(100)
         val text = query
-        val lexical = withContext(Dispatchers.IO) { SearchRepository.search(context, text, includeApps = false) }
+        val onlyIds = if (scoped) focusIds ?: return@LaunchedEffect else null
+        val lexical = withContext(Dispatchers.IO) {
+            SearchRepository.search(context, text, includeApps = false, onlyIds = onlyIds)
+        }
         hits = lexical
         contentDone = true
-        hits = SearchRepository.withMeaning(context, text, lexical)
+        hits = SearchRepository.withMeaning(context, text, lexical, onlyIds = onlyIds)
     }
 
     LaunchedEffect(Unit) {
@@ -193,13 +216,13 @@ fun SearchScreen(
     LaunchedEffect(query, answer != null, otherHits.firstOrNull()?.id, appHits.firstOrNull()?.id) { list.scrollToItem(0) }
 
     fun keepRecent(q: String) {
+        if (focusId != null) return
         SearchSuggestions.recordSearch(context, q)
         recents = SearchSuggestions.withRecent(recents, q)
     }
 
     // Notes and journal results open in Notes (page, or the journal at that day); media stays in Lumo's player.
-    fun open(hit: SearchHit) {
-        input.dismiss() // the opened page (Settings, a note, an app) never inherits Search's keyboard
+    fun openAvailable(hit: SearchHit) {
         fun rememberQuery() { if (query.isNotBlank()) keepRecent(query) }
         when {
             SearchOpen.isPage(hit) && NotesRoute.open(hit.id) -> { rememberQuery(); onClose() }
@@ -211,6 +234,23 @@ fun SearchScreen(
             }
             else -> if (SearchRepository.launch(context, hit)) rememberQuery()
                     else Toast.makeText(context, "Couldn't open this result.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun open(hit: SearchHit) {
+        input.dismiss() // the opened page (Settings, a note, an app) never inherits Search's keyboard
+        val id = focusId
+        if (!scoped || id == null) {
+            openAvailable(hit)
+            return
+        }
+        scope.launch {
+            val present = withContext(Dispatchers.IO) {
+                hit.id in FocusSearch.indexIds(FocusSearch.items(context, id))
+            }
+            if (FocusRuntime.active.value != id) return@launch
+            if (present) openAvailable(hit)
+            else Toast.makeText(context, "This result is no longer available in this Focus.", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -231,18 +271,8 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(LumoSpace.small, Alignment.Bottom)
         ) {
             if (query.isBlank()) {
-                if (suggestedApps.isNotEmpty()) item(key = "zero-apps") { AppsRow(suggestedApps, appVersion, ::open) }
-                item(key = "zero-actions") {
-                    Group("Quick actions") {
-                        LumoComponents.ListRow("Lumo settings", leadingIcon = LumoIcons.settings, onClick = onOpenSettings, divider = true)
-                        LumoComponents.ListRow("New note", leadingIcon = LumoIcons.note, onClick = onNewNote, divider = true)
-                        LumoComponents.ListRow("Past chats", leadingIcon = AskIcons.history, onClick = onPastChats, divider = true)
-                        LumoComponents.ListRow("Set a timer", leadingIcon = LumoIcons.timer, onClick = {
-                            runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        })
-                    }
-                }
-                if (recents.isNotEmpty()) item(key = "zero-recents") {
+                if (!scoped && suggestedApps.isNotEmpty()) item(key = "zero-apps") { AppsRow(suggestedApps, appVersion, ::open) }
+                if (!scoped && recents.isNotEmpty()) item(key = "zero-recents") {
                     RecentSearches(
                         recents,
                         onPick = { query = it },
@@ -250,17 +280,22 @@ fun SearchScreen(
                     )
                 }
             } else {
-                answer?.let { value -> item(key = "instant-answer") { key(query) { AnswerView(value, answerRates, answerNow) } } }
+                if (!scoped) answer?.let { value -> item(key = "instant-answer") { key(query) { AnswerView(value, answerRates, answerNow) } } }
                 if (appHits.isNotEmpty()) item(key = "apps-row") { AppsRow(appHits, appVersion, ::open) }
                 items(otherHits, key = { it.id }) { hit -> SearchResultRow(hit, query) { open(hit) } }
-                if (contentDone && answer == null && otherHits.isEmpty() && appHits.isEmpty()) item(key = "empty") {
+                if (contentDone && (scoped || answer == null) && otherHits.isEmpty() && appHits.isEmpty()) item(key = "empty") {
                     LumoComponents.EmptyState(
-                        "No results for \u201c${query.trim()}\u201d",
+                        when {
+                            !scoped -> "No results for \u201c${query.trim()}\u201d"
+                            focusModel == null || focusModel.gathering -> "Still gathering items for this Focus"
+                            focusModel.unavailable -> "Couldn’t load items for this Focus"
+                            else -> "No matches in ${focusTitle ?: "this Focus"}"
+                        },
                         modifier = Modifier.padding(vertical = LumoSpace.inset),
                         icon = LumoIcons.search
                     )
                 }
-                if (needsPermission(context)) item(key = "permission") {
+                if (!scoped && needsPermission(context)) item(key = "permission") {
                     LumoComponents.InsetGroup {
                         LumoComponents.ListRow("Enable calendar, contacts and file search", leadingIcon = LumoIcons.calendar, chevron = true, onClick = {
                             permissionRequest.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_EXTERNAL_STORAGE))
@@ -268,7 +303,7 @@ fun SearchScreen(
                     }
                 }
                 // The demo's Web group: the query as a web search in the default browser (nothing leaves through Lumo).
-                item(key = "web") {
+                if (!scoped) item(key = "web") {
                     val browser = remember { WebSearch.browserName(context) }
                     Column {
                         LumoComponents.SectionHeader("Web", Modifier.padding(start = LumoSpace.tight))
@@ -284,15 +319,43 @@ fun SearchScreen(
                 // Ask is the explicit row (never a silent hand-off); H: writing stays one tap away (docs/SPEC.md).
                 item(key = "query-actions") {
                     LumoComponents.InsetGroup {
-                        LumoComponents.ListRow("New note: \u201c${query.trim()}\u201d", leadingIcon = LumoIcons.note, onClick = { onNoteWith(query.trim()) }, divider = true)
+                        if (!scoped) LumoComponents.ListRow("New note: \u201c${query.trim()}\u201d", leadingIcon = LumoIcons.note, onClick = { onNoteWith(query.trim()) }, divider = true)
                         // The AI marker (A2's AiDot) trails only the Ask row: the one action here that goes to Lumo's AI.
                         LumoComponents.ListRow(
-                            "Ask Lumo about \u201c${query.trim()}\u201d", leadingIcon = LumoIcons.ask, onClick = { ask(query.trim()) },
+                            if (focusId != null) "Ask Agent in ${focusTitle ?: "this Focus"}" else "Ask Agent about \u201c${query.trim()}\u201d",
+                            leadingIcon = LumoIcons.ask, onClick = { ask(query.trim()) },
                             trailing = { LumoComponents.AiDot(label = "Uses Lumo AI") }
                         )
                     }
                 }
             }
+        }
+        if (focusId != null) Row(
+            Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LumoComponents.SectionHeader(
+                if (scoped) "Searching ${focusTitle ?: "this Focus"}" else "Searching everywhere",
+                Modifier.weight(1f)
+            )
+            LumoComponents.PillButton(
+                if (scoped) "Search everywhere" else "Back to Focus",
+                LumoComponents.PillVariant.Quiet,
+                onClick = { allSources = !allSources }
+            )
+        }
+        // Keep the drawer controls immediately above the field in its own compact row, not several
+        // screens above it in the reversed results list. The same dock raises them above the IME.
+        if (query.isBlank() && !scoped) {
+            SearchQuickActions(
+                onSettings = { input.dismiss(); onOpenSettings() },
+                onNote = { input.dismiss(); onNewNote() },
+                onHistory = { input.dismiss(); onPastChats() },
+                onTimer = {
+                    input.dismiss()
+                    runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                },
+            )
         }
         LumoComponents.DockedInput(
             value = query,
@@ -304,7 +367,7 @@ fun SearchScreen(
             state = input,
             leading = { Icon(LumoIcons.search, null, tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow)) },
             trailing = {
-                if (query.isNotBlank()) DockedInputButton(LumoIcons.ask, "Ask Lumo", fill = LumoPalette.Tint, tint = LumoPalette.Canvas) {
+                if (query.isNotBlank()) DockedInputButton(LumoIcons.ask, "Ask Agent", fill = LumoPalette.Tint, tint = LumoPalette.Canvas) {
                     input.dismiss(); ask(query.trim())
                 }
             },
@@ -316,10 +379,41 @@ fun SearchScreen(
 }
 
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = LumoSpace.compact), verticalArrangement = Arrangement.spacedBy(LumoSpace.headerToGroup)) {
-        LumoComponents.SectionHeader(title, Modifier.padding(start = LumoSpace.tight))
-        LumoComponents.InsetGroup(content = content)
+private fun SearchQuickActions(
+    onSettings: () -> Unit,
+    onNote: () -> Unit,
+    onHistory: () -> Unit,
+    onTimer: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset),
+        horizontalArrangement = Arrangement.spacedBy(LumoSpace.tight)
+    ) {
+        SearchQuickAction("Settings", "Lumo settings", LumoIcons.settings, Modifier.weight(1f), onSettings)
+        SearchQuickAction("New note", "New note", LumoIcons.note, Modifier.weight(1f), onNote)
+        SearchQuickAction("Past chats", "Past chats", AskIcons.history, Modifier.weight(1f), onHistory)
+        SearchQuickAction("Timer", "Set a timer", LumoIcons.timer, Modifier.weight(1f), onTimer)
+    }
+}
+
+@Composable
+private fun SearchQuickAction(label: String, action: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    androidx.compose.material3.Surface(
+        modifier.heightIn(min = LumoSpace.rowHeight)
+            .clip(RoundedCornerShape(LumoRadii.insetGroup))
+            .clickable(role = Role.Button, onClickLabel = action, onClick = onClick),
+        shape = RoundedCornerShape(LumoRadii.insetGroup),
+        color = LumoPalette.Group,
+        contentColor = LumoPalette.Label
+    ) {
+        Column(
+            Modifier.padding(horizontal = LumoSpace.tight, vertical = LumoSpace.compact),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(LumoSpace.tight, Alignment.CenterVertically)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(label, style = LumoType.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

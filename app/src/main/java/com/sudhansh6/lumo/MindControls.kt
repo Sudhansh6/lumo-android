@@ -41,7 +41,7 @@ internal fun MindLearningControls(model: MindReadModel) {
             Text("Pause learning", style = LumoType.body, color = LumoPalette.Label)
             Switch(checked = model.learningPaused, onCheckedChange = { paused -> scope.launch { MindRuntime.setLearningPaused(context, paused) } })
         }
-        Text("Ask saves a memory when you ask it to remember. Episodes record memory changes you request and skills you run successfully, without their contents.",
+        Text("Agent saves a memory when you ask it to remember. Episodes record memory changes you request and skills you run successfully, without their contents.",
             style = LumoType.footnote, color = LumoPalette.Label2)
         model.recentSignal?.let { signal ->
             val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(signal.atMillis))
@@ -170,7 +170,7 @@ internal fun HomeSkillEditor(skill: Skill, suggested: Boolean, onApplied: () -> 
         } catch (_: Exception) { error = "Couldn't save that. Try again." }
     }
     if (suggested) SettingsSection("Suggested routine") {
-        SettingsFootnote("${skill.run?.prompt}\n${skill.run?.schedule}. Cloud AI and the existing privacy guard still apply.", LumoPalette.Label2)
+        SettingsFootnote("Review the routine below before applying. Cloud AI and the existing privacy guard still apply.", LumoPalette.Label2)
         SettingDivider()
         SettingActionRow("Apply", "", onClick = { save(skill) {
             withContext(Dispatchers.IO) { MemoryStore.updateSkillState(context) { s -> s.copy(pending = s.pending.filterNot { it.id == skill.id }) } }
@@ -190,6 +190,7 @@ internal fun HomeSkillEditor(skill: Skill, suggested: Boolean, onApplied: () -> 
         }
     }
     error?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Danger) }
+    MindSkillContentSections(MindSkillDetail.home(skill))
 }
 
 /** A site reader (RecipeRunner): its status and last error; Delete. Lumo rewrites a broken one on its next run. */
@@ -198,9 +199,10 @@ internal fun RecipeEditor(recipe: Recipe, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(LumoSpace.small)) {
-        Text(RecipeLabels.status(recipe, System.currentTimeMillis()), style = LumoType.subhead, color = LumoPalette.Label2)
+        Text(ApiErrorBody.redact(RecipeLabels.status(recipe, System.currentTimeMillis())), style = LumoType.subhead, color = LumoPalette.Label2)
         TextButton(onClick = { scope.launch { withContext(Dispatchers.IO) { RecipeRunner.book(context).delete(recipe.id) }; onBack() } }) { Text("Delete") }
     }
+    MindSkillContentSections(MindSkillDetail.reader(recipe))
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

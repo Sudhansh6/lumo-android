@@ -23,50 +23,65 @@ internal data class LocalHome(val skills: List<SkillHit> = emptyList(), val more
 }
 
 internal object HomeFloor {
-    fun build(context: Context, now: ZonedDateTime = ZonedDateTime.now(),
-              onEvidence: ((List<CalendarContext>, List<LumoNotificationItem>) -> Unit)? = null,
-              notificationRules: Map<String, UiNotificationMode> = emptyMap(), cachedRides: Boolean = false, collectionId: String? = null): LocalHome {
+    /** Sample device sources once; project the current and nearby tabs from the same local inputs. */
+    fun snapshot(context: Context, now: ZonedDateTime,
+                 onEvidence: ((List<CalendarContext>, List<LumoNotificationItem>) -> Unit)?,
+                 notificationRules: Map<String, UiNotificationMode>, cachedRides: Boolean): (String?) -> LocalHome {
         val test = TestData.shown(context)
         val config = UiConfigStore.shared(context.filesDir).state.value.config
         val events = ContextStore.calendar(context, now.toInstant().minusSeconds(86400), now.toInstant().plusSeconds(14 * 86400), testData = test)
         val excluded = MindFiles.calendarExclusions(context.filesDir)
         val calendar = if (excluded == null) emptyList() else events.filter { MindLearning.digest(it.id.toString()) !in excluded }
+        val attention = AttentionLog.read(context)
+        val rules = InboxPreferences.read(context)
         val notices = TestData.notifications(LumoNotificationListener.inboxFeed(context), test)
-            .filter { (notificationRules[it.packageName] ?: UiNotificationMode.NORMAL) != UiNotificationMode.MUTE }
+            .filter { HomeNoticeEvidence.eligible(it, notificationRules, rules, attention) }
         onEvidence?.invoke(calendar, notices)
-        val items = ContextBuilder.items(context, calendar, notices, now, test)
+        val consent = SettingsStore.cloudConsent(context)
+        val messageDecisions = !test && consent.enabled &&
+            AiRouter.decisions(SettingsStore.read(context))?.kind in consent.providers
+        val items = ContextBuilder.items(context, calendar, notices, now, test) {
+            messageDecisions && (if (it.isWebPreview) CloudSource.WEB_MESSAGES else CloudSource.NOTIFICATIONS) in consent.sources
+        }
+        val currentTime = now.toInstant().toEpochMilli()
         val skills = UiConfigStore.all(context, config)
-        val hits = SkillEngine.evaluate(items, skills, now.toInstant().toEpochMilli(), now.zone, MemoryStore.skillState(context).decisions)
-        val focuses = if (test) emptyList() else FocusStore.list(context).map { focus ->
+        val decisions = MemoryStore.skillState(context).decisions
+        val hits = SkillEngine.evaluate(items.filter { config.homeSignalPolicy.visible(it, currentTime) }, skills, currentTime, now.zone, decisions)
+        val collections = if (test) emptyList() else FocusStore.list(context)
+        val models = if (FocusRuntime.unlocked(context)) FocusRuntime.models.value else emptyMap()
+        val focuses = collections.map { focus ->
             val members = hits.filter { it.skill.into == focus.title || it.skill.into == focus.id }.flatMap { it.items }.distinctBy { it.id }
             // A tab's dot: something in this Focus is newer than the last time it was opened.
             val newest = members.maxOfOrNull { it.at } ?: 0L
             FocusCard(focus.id, focus.title, "project", if (members.isNotEmpty()) "${members.size} items from skills" else "Open collection",
-                pinned = focus.pinned, dot = focus.id != collectionId && newest > FocusSeen.at(context, focus.id))
+                pinned = focus.pinned, dot = newest > FocusSeen.at(context, focus.id))
         }
-        val focus = collectionId?.let { id -> FocusStore.list(context).firstOrNull { it.id == id } }
-        val model = collectionId?.let { FocusRuntime.models.value[it] }
-        val members = model?.items.orEmpty().flatMap { row ->
-            listOfNotNull(row.id.removePrefix("active:").replaceFirst("calendar:", "event:"), row.citation?.item?.hit?.id)
-        }.toSet()
         val apps = AppCues.phone(context)
-        val projected = compose(items, skills, now, AttentionLog.read(context), focuses,
-            if (test || collectionId != null) emptyList() else recentPages(context), MemoryStore.skillState(context).decisions,
-            collectionId, focus?.title, members, apps::installed)
         val fares = if (test) null else RideCompare.inputs(context, cachedRides)
-        val rides = projected.skills.mapNotNull { hit ->
-            val destination = hit.skill.show.actions.firstOrNull { it.tool == "ride" }
-                ?.let { CardActions.skillDestination(it, hit.item, config) }.orEmpty()
-            if (destination.isBlank() || fares == null) null else RideCompare.compare(fares, apps::installed, destination, now)
-                ?.let { CardActions.skillToken(hit) to it }
-        }.toMap()
-        val labels = projected.skills.map { it.item.app }.distinct().mapNotNull { pkg -> apps.label(pkg)?.takeIf(String::isNotBlank)?.let { pkg to it } }.toMap()
-        return projected.copy(rides = rides, apps = labels, homeSet = config.homePlace.isNotBlank(), nextRideChange = (rides.values.mapNotNull { it.expiresAt } + listOfNotNull(projected.nextRideChange)).minOrNull(),
-            // A chat started inside this Focus is one of its notes (it lives in the Journal, under Chats).
-            focusItems = model?.items.orEmpty().filterNot { it.kind == FocusKind.TODO && it.done } +
-                collectionId?.let { id -> AskArchive.inFocus(context, id).take(6).map { chat ->
-                    FocusItem("chat:${chat.id}", FocusKind.NOTE, chat.title, source = "ask", target = "lumo-page:${chat.id}") } }.orEmpty(),
-            focusStatus = collectionId?.let { model?.summary(now.toLocalDate()) ?: "Gathering what’s related…" })
+        return { collectionId ->
+            val focus = collections.firstOrNull { it.id == collectionId }
+            val model = collectionId?.let(models::get)?.takeIf { it.focus == focus }
+
+            val members = model?.items.orEmpty().flatMap { row ->
+                listOfNotNull(row.id.removePrefix("active:").replaceFirst("calendar:", "event:"), row.citation?.item?.hit?.id)
+            }.toSet()
+            val projected = compose(items, skills, now, attention, focuses,
+                if (test || collectionId != null) emptyList() else recentPages(context), decisions,
+                collectionId, focus?.title, members, apps::installed, FocusSkillEvidence.items(model), config.homeSignalPolicy)
+            val rides = projected.skills.mapNotNull { hit ->
+                val destination = hit.skill.show.actions.firstOrNull { it.tool == "ride" }
+                    ?.let { CardActions.skillDestination(it, hit.item, config) }.orEmpty()
+                if (destination.isBlank() || fares == null) null else RideCompare.compare(fares, apps::installed, destination, now)
+                    ?.let { CardActions.skillToken(hit) to it }
+            }.toMap()
+            val labels = projected.skills.map { it.item.app }.distinct().mapNotNull { pkg -> apps.label(pkg)?.takeIf(String::isNotBlank)?.let { pkg to it } }.toMap()
+            projected.copy(rides = rides, apps = labels, homeSet = config.homePlace.isNotBlank(), nextRideChange = (rides.values.mapNotNull { it.expiresAt } + listOfNotNull(projected.nextRideChange)).minOrNull(),
+                // A chat started inside this Focus is one of its notes (it lives in the Journal, under Chats).
+                focusItems = model?.items.orEmpty().filterNot { it.kind == FocusKind.TODO && it.done } +
+                    collectionId?.let { id -> AskArchive.inFocus(context, id).take(6).map { chat ->
+                        FocusItem("chat:${chat.id}", FocusKind.NOTE, chat.title, source = "ask", target = "lumo-page:${chat.id}") } }.orEmpty(),
+                focusStatus = collectionId?.let { model?.summary(now.toLocalDate()) ?: "Gathering what’s related…" })
+        }
     }
 
     /** Pure Home output. Collections do not consume visible section slots or duplicate calendar rows. */
@@ -74,26 +89,29 @@ internal object HomeFloor {
                 attention: Map<String, Attention> = emptyMap(), focuses: List<FocusCard> = emptyList(),
                 pages: List<PageChip> = emptyList(), decisions: Map<String, Decision> = emptyMap(),
                 collectionId: String? = null, collectionTitle: String? = null, memberIds: Set<String> = emptySet(),
-                installed: (String) -> Boolean = { true }): LocalHome {
+                installed: (String) -> Boolean = { true }, focusEvidence: List<Item> = emptyList(), signalPolicy: HomeSignalPolicy = HomeSignalPolicy()): LocalHome {
         val at = now.toInstant().toEpochMilli()
-        val scoped = scopeItems(items, skills, now, decisions, collectionId, collectionTitle, memberIds)
+        val scoped = scopeItems(items.filter { signalPolicy.visible(it, at) }, skills, now, decisions, collectionId, collectionTitle, memberIds) +
+            focusEvidence.filter { collectionId != null && it.source == "focus" && it.scope == collectionId }
         val hits = SkillEngine.evaluate(scoped, skills, at, now.zone, decisions).mapNotNull { hit ->
             val actions = hit.skill.show.actions.filter { it.tool != "open" || it.target.isBlank() || installed(it.target) }
             if (hit.skill.show.actions.isNotEmpty() && actions.isEmpty()) null
             else hit.copy(skill = hit.skill.copy(show = hit.skill.show.copy(actions = actions)))
         }
-        val ranked = Ranker.rank(hits, attention, at, Int.MAX_VALUE)
+        val ranked = Ranker.rank(hits, attention, at, Int.MAX_VALUE, signalPolicy)
         val needs = needsRows(ranked.filter { it.skill.show.section == "needs" })
         val rows = needs.take(4) + ranked.filter { it.skill.show.section == "now" }.take(1) +
             ranked.filter { it.skill.show.section in setOf("arriving", "todo", "coming", "updates") }.groupBy { it.skill.show.section }.values.flatMap { it.take(3) }
-        val next = (items.asSequence().flatMap { sequenceOf(it.start ?: it.at, it.end) } + skills.asSequence().flatMap { skill ->
+        val next = (items.asSequence().flatMap { sequenceOf(it.start ?: it.at, it.end, signalPolicy.cutoff(it)) } + skills.asSequence().flatMap { skill ->
             sequence {
                 skill.until?.let { yield(it) }
                 skill.window?.routine?.let { RoutineTime.parse(it) }?.windows(now)?.forEach { yield(it.first); yield(it.last + 1) }
                 // Only items this skill can show move its boundaries; device items are stamped "now" and would wake every build.
-                for (item in items) if (skill.match.any { SkillEngine.matches(item, it, at) }) {
-                    skill.window?.before?.let { yield((item.start ?: item.at) - it * 1000); yield((item.start ?: item.at) + (skill.window.after * 1000) + 1) }
-                    yield((item.start ?: item.at) + skill.show.maxAge * 1000 + 1)
+                for (item in scoped) if (skill.match.any { SkillEngine.matches(item, it, at) }) {
+                    if (skill.show.sameLocalDay) yield(SkillEngine.evidenceDayEnd(item, now.zone))
+                    val anchor = SkillEngine.anchor(item, skill.window) ?: continue
+                    skill.window?.before?.let { yield(anchor - it * 1000); yield(anchor + (skill.window.after * 1000) + 1) }
+                    yield(anchor + skill.show.maxAge * 1000 + 1)
                 }
             }
         }).filterNotNull().filter { it > at }.minOrNull()

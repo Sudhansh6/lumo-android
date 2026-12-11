@@ -1,7 +1,6 @@
 package com.sudhansh6.lumo
 
 import android.content.Context
-import android.content.Intent
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -445,10 +444,7 @@ object EmailSync {
 
     private fun decode(value: String): String = runCatching { MimeUtility.decodeText(value) }.getOrDefault(value)
 
-    /** Search result tap: the phone's email app (a message has no portable link). */
-    fun openMailApp(context: Context): Boolean = runCatching {
-        context.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
+
 }
 
 /** Plain-words causes for an Email account that didn't sync. The server's own words are kept (they say what to do). Pure. */

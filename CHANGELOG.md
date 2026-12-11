@@ -1,0 +1,26 @@
+# Lumo changelog
+
+## Unreleased
+
+### Home and messages
+- Home ranks fresh, actionable messages instead of treating an unread count or a busy group as a priority. Confirmed replies and changes to a chat’s read state remove the corresponding suggestion without deleting already indexed history from Inbox or Search.
+- Message importance is an editable skill, informed by intentional actions and explicit preferences. Recent direct messages can still surface offline. Agent can tune Home freshness by source without changing what is stored.
+- Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
+
+### Agent, Mind, and Sources
+- Mind shows the active content of a skill: matching rules, classifier questions, schedules, prompts, and actions. Episodes describe completed memory changes and skill runs. Built-in, Agent-edited, and learned skills no longer look like one empty disk folder.
+- Agent can preview a source’s button order and visibility with Apply and Undo. That changes presentation only, not permissions or execution; required login and unlink remain available.
+- Sources distinguishes an accessible public page from a login barrier and offers manual sign-in when a public page exposes an account entry. Online account access is never inferred merely because a page loaded.
+- Fixed a crash shared by the website reader and recipe runner when a page-finished callback hit a detached WebView. WhatsApp chat-list parsing and generic webpage reading are separate from authenticated order parsing.
+- Documented the event-plus-reconciliation model and the distinction between simple filters, decision models, and reasoning.
+- Agent opens full-screen after submit. Model setup is organized around Small, Reasoning, and Classifier, with transcription and live voice separated.
+
+### Actions and navigation
+- Maps and supported Uber links prefill the selected destination. Plans and ride previews don’t start navigation or book rides. Notification actions distinguish exact-item opens from generic app launches.
+- Added a direct Home Settings shortcut and a consistently visible Add Focus button. Notes now has a swipe handle and a Back to Home button that don’t compete with Lumo’s Home shade.
+- OpenUI supports local interactive controls without an extra model turn for each tap. The launcher recognizes supported intent words before submission.
+- Replaced the flying dot with a subtle amber light at the edge of Needs you. The light is absent on a quiet Home; it never promotes an item or starts another model call.
+
+### Not yet supported
+- The generic Amazon website reader is not an authenticated Your Orders parser. Amazon order and return suggestions are currently based on other available evidence, such as email or notifications.
+- Android still controls the true top-edge gesture and can temporarily reveal its native status bar.

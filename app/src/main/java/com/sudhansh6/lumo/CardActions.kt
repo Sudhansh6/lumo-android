@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Typed-card actions, one table for both renderers: the WebView bridge (Home's HTML cards) and Ask's native cards.
@@ -27,10 +30,15 @@ internal object CardActions {
         "{origin}" -> item.origin
         else -> action.to
     }
-    private fun notification(context: Context, item: Item): LumoNotificationItem? = LumoNotificationListener.inboxFeed(context)
-        .firstOrNull { it.key == item.id && it.postTime == item.at && it.title == item.title && it.text == item.text }
-        ?.let { NotificationTap.selected(it, NotificationTap.revision(it), UiConfigStore.shared(context.filesDir).state.value.config,
-            InboxPreferences.read(context), System.currentTimeMillis()) }
+    private fun notification(context: Context, item: Item): LumoNotificationItem? {
+        val live = LumoNotificationListener.inboxFeed(context).firstOrNull {
+            it.key == item.id && it.title == item.title && it.text == item.text && HomeNoticeEvidence.item(it).at == item.at
+        } ?: return null
+        val config = UiConfigStore.shared(context.filesDir).state.value.config
+        val rules = InboxPreferences.read(context)
+        if (!HomeNoticeEvidence.eligible(live, config.notificationRules, rules, AttentionLog.read(context))) return null
+        return NotificationTap.selected(live, NotificationTap.revision(live), config, rules, System.currentTimeMillis())
+    }
 
     /** Local identity/expiry/permission recheck on every physical tap, including cached HTML frames. */
     fun skill(context: Context, id: String, reference: String): Boolean {
@@ -39,18 +47,23 @@ internal object CardActions {
         val token = reference.substringBefore(':')
         val hit = hits[token] ?: return true
         val now = System.currentTimeMillis()
-        if (hit.skill.until?.let { now >= it } == true || hit.item.end?.let { now >= it } == true || now - (hit.item.start ?: hit.item.at) > hit.skill.show.maxAge * 1000) return true
+        if (hit.skill.until?.let { now >= it } == true || hit.item.source != "focus" && hit.item.end?.let { now >= it } == true || now - (SkillEngine.anchor(hit.item, hit.skill.window) ?: return true) > hit.skill.show.maxAge * 1000) return true
+        if (hit.item.source == "focus" && (hit.item.scope != FocusRuntime.active.value ||
+                !SkillEngine.isEligible(hit.item, hit.skill, now, java.time.ZoneId.systemDefault()))) return true
         val config = UiConfigStore.shared(context.filesDir).state.value.config
+        if (!config.homeSignalPolicy.visible(hit.item, now) ||
+            !SkillEngine.isEligible(hit.item, hit.skill, now, java.time.ZoneId.systemDefault())) return true
         val configured = UiConfigStore.all(context, config).firstOrNull { it.id == hit.skill.id } ?: return true
         if (!configured.enabled || !configured.show.actions.containsAll(hit.skill.show.actions) ||
             configured.copy(show = configured.show.copy(actions = hit.skill.show.actions)) != hit.skill) return true
+        val authoredRecord = hit.item.source == "web" && "authored_record" in hit.item.facts
         when (id) {
-            "skill.shown" -> AttentionLog.shown(context, hit)
+            "skill.shown" -> Unit // Passive viewport exposure is not a learning signal.
             // A grouped row stands for every post in it: Not now applies to each one.
             "skill.dismiss" -> { AttentionLog.record(context, hit.items.map { SkillHit(hit.skill, listOf(it)).attentionKey }.distinct(), "dismissed"); LumoBus.publish("view.updated", "source" to "attention") }
             // Ask about this: Ask opens with the row's subject in its field; nothing is sent until the user does.
             "skill.ask" -> {
-                if (hit.item.source in setOf("notification", "web") && notification(context, hit.item) == null) return true
+                if (!authoredRecord && hit.item.source in setOf("notification", "web") && notification(context, hit.item) == null) return true
                 LumoBus.publish("ask")
                 LumoBus.publish("ask.follow", "text" to hit.skill.show.title.ifBlank { hit.item.title }.take(120))
             }
@@ -58,7 +71,7 @@ internal object CardActions {
                 val index = reference.substringAfter(':', "").toIntOrNull() ?: return true
                 val action = hit.skill.show.actions.getOrNull(index) ?: return true
                 val item = hit.item
-                val notice = if (item.source in setOf("notification", "web")) notification(context, item) ?: return true else null
+                val notice = if (!authoredRecord && item.source in setOf("notification", "web")) notification(context, item) ?: return true else null
                 fun ask(text: String): Boolean { LumoBus.publish("ask", "text" to text.replace("{title}", item.title).replace("{place}", item.place)); return true }
                 fun launch(): Boolean = LauncherCueActions.resolve(context, action)?.let {
                     context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
@@ -66,20 +79,25 @@ internal object CardActions {
                 val succeeded = runCatching {
                     when (action.tool) {
                         "open" -> when {
+                            authoredRecord -> action.target.isBlank() && action.uri.isBlank() && AuthoredConnectors.open(context, item) {
+                                AttentionLog.record(context, listOf(hit.attentionKey), "opened")
+                            }
+                            notice != null -> NotificationTap.open(context, notice)
+                            item.source == "mail" -> EmailRecordTap.open(context, EmailRecordTap.target(item))
                             action.target.isNotBlank() -> launch()
-                            notice != null -> LumoNotificationListener.openProvider(context, notice)
                             item.source == "calendar" -> item.id.split(':').getOrNull(1)?.toLongOrNull()?.let { event ->
                                 CalendarSources.allowsEvent(context, event, TestData.shown(context)) && CardActions.open(context,
                                     ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event).toString())
                             } ?: false
-                            item.source == "mail" -> EmailSync.openMailApp(context)
+                            item.source == "focus" -> openFocusedRecord(context, item)
                             item.source == "note" -> ask("Find this note: ${item.title}")
                             else -> false
                         }
                         "reply" -> if (notice != null && InboxReply.eligible(notice)) {
                             val text = action.text
                             (text.isBlank() || InboxReply.shareable(text)) && NotificationTap.open(context, notice.key, NotificationTap.revision(notice), edit = true, draft = text)
-                        } else item.source == "mail" && EmailSync.openMailApp(context)
+                        } else false
+                        "directions" -> MomentActions.openDirections(context, skillDestination(action, item, config))
                         "ride" -> skillDestination(action, item, config).let { to ->
                             if (to.isBlank() && action.to == "home") { HomeEditor.open(HomeEdit.HomePlace(config.homePlace)); true }
                             else to.isNotBlank() && ask("Cab to $to")
@@ -95,12 +113,27 @@ internal object CardActions {
                         else -> false
                     }
                 }.getOrDefault(false)
-                if (succeeded) AttentionLog.record(context, listOf(hit.attentionKey), if (action.tool == "open") "opened" else "acted")
+                if (succeeded && !(authoredRecord && action.tool == "open")) AttentionLog.record(context, listOf(hit.attentionKey), if (action.tool in setOf("open", "reply")) "opened" else "acted")
             }
         }
         return true
     }
 
+
+    private fun openFocusedRecord(context: Context, item: Item): Boolean {
+        val id = item.scope ?: return false
+        val rowId = FocusSkillEvidence.rowId(item) ?: return false
+        if (FocusRuntime.active.value != id) return false
+        CoroutineScope(Dispatchers.IO).launch {
+            val row = FocusSearch.items(context, id).firstOrNull { it.id == rowId && !it.done } ?: return@launch
+            if (FocusRuntime.active.value != id || !FocusRuntime.unlocked(context)) return@launch
+            val uri = row.target.replaceFirst(Regex("^lumo-page:"), "lumo://page/")
+            if (!open(context, uri)) context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("genui_search", row.title.take(240)))
+        }
+        return true
+    }
 
     val ids = setOf("notification.open", "calendar.review", "cue.open", "routine.ask", "ask.follow", "ask.undo", "app.launch", "ride.book", "ride.signin")
 

@@ -9,7 +9,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class AskProtocolTest {
-    @Test fun promptKeepsTheUserInAskAndNamesMissingEvidence() = assertTrue(AskTools.SYSTEM.contains("already in Ask") && !AskTools.SYSTEM.contains("in unlocked Ask") && AskTools.SYSTEM.contains("connect Mail or Calendar in Sources"))
+    @Test fun promptKeepsTheUserInAgentAndNamesMissingEvidence() = assertTrue(AskTools.SYSTEM.contains("already in Agent") && !AskTools.SYSTEM.contains("in unlocked Agent") && AskTools.SYSTEM.contains("connect Mail or Calendar in Sources"))
 
     @Test
     fun parsesTextAndCard() {

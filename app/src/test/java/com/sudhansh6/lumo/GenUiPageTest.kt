@@ -7,7 +7,7 @@ import org.junit.Test
 class GenUiPageTest {
     @Test fun `cached frame restores its exact actions and cannot cross a source scope`() {
         val cue = MomentAction.AppCue("[Test] Directions", "test.maps", null, MomentPrefill("[Test] Studio"), "[Test] Meeting")
-        val page = GenUiPage.HomePage("<main>[Test] Home</main>", 123L, mapOf("c0" to cue), "[Test] scope")
+        val page = GenUiPage.HomePage("<main>[Test] Home</main>", Long.MAX_VALUE, mapOf("c0" to cue), "[Test] scope")
         val restored = Json.decodeFromString(GenUiPage.HomePage.serializer(),
             Json.encodeToString(GenUiPage.HomePage.serializer(), page))
         assertEquals(page, restored.forScope("[Test] scope"))

@@ -168,8 +168,7 @@ internal class ShellPagerState(density: Density, private val scope: CoroutineSco
 }
 
 /**
- * Home with Search and Ask rising in place over it. No horizontal gesture: vertical gestures stay with
- * the page (Home turns them into [homePulls]) and Back returns to Home.
+ * Home with a Search drawer and a full-screen Agent. Vertical gestures stay with their own surface.
  */
 @Composable
 internal fun ShellPager(
@@ -204,10 +203,10 @@ internal fun ShellPager(
             .clipToBounds()
             .onSizeChanged { state.setWidth(it.width.toFloat()) }
     ) {
-        // Home stays under both: Search and Ask rise over it as bottom sheets (the demo's .ld-sheet), Home dimmed.
+        // Search rises as a drawer; Agent uses the full window for its transcript.
         PageLayer(state, 0, active = settled == ShellPage.HOME, layer = homeLayer, content = home)
-        if (sides) PageLayer(state, -1, active = settled == ShellPage.ASK) { ModeSheet(state, -1, ask) }
-        if (sides) PageLayer(state, 1, active = settled == ShellPage.SEARCH) { ModeSheet(state, 1, search) }
+        if (sides) PageLayer(state, -1, active = settled == ShellPage.ASK) { AgentSurface(state, ask) }
+        if (sides) PageLayer(state, 1, active = settled == ShellPage.SEARCH) { SearchDrawer(state, search) }
     }
 }
 
@@ -249,9 +248,17 @@ internal fun pageReveal(index: Int, offset: Float, width: Float): Float {
     }
 }
 
-/** Search or Ask as the demo's bottom sheet: a scrim over Home, then a rounded sheet that rises from the bottom with a grip. */
+/** Full-height Agent page, without the drawer grip, top spacer, or drag-to-dismiss scroll interception. */
 @Composable
-private fun ModeSheet(state: ShellPagerState, index: Int, content: @Composable () -> Unit) {
+private fun AgentSurface(state: ShellPagerState, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        translationY = (1f - pageReveal(-1, state.offset, state.width)) * size.height
+    }.background(LumoPalette.Canvas)) { content() }
+}
+
+/** Search remains a rounded bottom drawer. */
+@Composable
+private fun SearchDrawer(state: ShellPagerState, content: @Composable () -> Unit) {
     // Pull down to close: drags the content leaves unused (it is at its top, or doesn't scroll) move the sheet;
     // release past a quarter of the sheet or with a downward fling returns Home, otherwise it springs back.
     var pull by remember { mutableFloatStateOf(0f) }
@@ -283,11 +290,11 @@ private fun ModeSheet(state: ShellPagerState, index: Int, content: @Composable (
     }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(LumoPalette.Scrim, alpha = pageReveal(index, state.offset, state.width))
+            drawRect(LumoPalette.Scrim, alpha = pageReveal(1, state.offset, state.width))
         })
         Column(
             Modifier.fillMaxSize().padding(top = LocalStatusInset.current)
-                .graphicsLayer { height = size.height; translationY = (1f - pageReveal(index, state.offset, state.width)) * size.height + pull }
+                .graphicsLayer { height = size.height; translationY = (1f - pageReveal(1, state.offset, state.width)) * size.height + pull }
                 .nestedScroll(connection)
                 .draggable(androidx.compose.foundation.gestures.rememberDraggableState { pull = (pull + it).coerceAtLeast(0f) },
                     androidx.compose.foundation.gestures.Orientation.Vertical, onDragStopped = { release(it) })

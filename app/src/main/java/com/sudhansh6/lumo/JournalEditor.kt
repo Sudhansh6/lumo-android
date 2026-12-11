@@ -518,8 +518,8 @@ internal fun openNoteLink(context: android.content.Context, url: String) {
  * five visible (the rest scroll), filtered by what follows the slash.
  */
 @Composable
-internal fun SlashMenu(query: String, onPick: (SlashCommand) -> Unit) {
-    val commands = SlashCommand.filtered(query)
+internal fun SlashMenu(query: String, allowed: (SlashCommand) -> Boolean = { true }, onPick: (SlashCommand) -> Unit) {
+    val commands = SlashCommand.filtered(query).filter(allowed)
     if (commands.isEmpty()) return
     Column(
         Modifier.fillMaxWidth().background(LumoPalette.Elevated)
@@ -548,7 +548,7 @@ internal fun KeyboardToolbar(
     onBullet: () -> Unit,
     onIndent: () -> Unit,
     onOutdent: () -> Unit,
-    onMic: () -> Unit,
+    onMic: (() -> Unit)?,
     onHide: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().background(LumoPalette.Elevated)) {
@@ -560,7 +560,7 @@ internal fun KeyboardToolbar(
                 ToolbarIcon(NoteIcons.bullets, "Bulleted list", onBullet)
                 ToolbarIcon(NoteIcons.indent, "Indent", onIndent)
                 ToolbarIcon(NoteIcons.outdent, "Outdent", onOutdent)
-                ToolbarIcon(LumoIcons.mic, "Voice note", onMic)
+                onMic?.let { ToolbarIcon(LumoIcons.mic, "Voice note", it) }
             }
             Box(Modifier.width(LumoSpace.hairline).height(LumoSpace.iconTile).background(LumoPalette.Separator))
             ToolbarIcon(NoteIcons.keyboardHide, "Hide keyboard", onHide)

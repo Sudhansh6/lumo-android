@@ -147,7 +147,7 @@ class HomeAssemblyTest {
         val one = HomeRenderer.sections(now, LocalHome(collectionId = "test-one"))
         val two = HomeRenderer.sections(now, LocalHome(collectionId = "test-two"))
         // A scoped Home (a Focus) leads with its scope header.
-        assertEquals(listOf("tabs", "in-focus", "needs", "now", "arriving", "todo", "apps", "setup", "coming", "updates", "focus", "pages", "shortcuts", "reading", "routines", "capture"), one.map { it.id })
+        assertEquals(listOf("tabs", "in-focus", "needs", "now", "arriving", "todo", "apps", "setup", "coming", "updates", "focus", "pages", "pinned", "shortcuts", "reading", "routines", "capture"), one.map { it.id })
         assertTrue(one.zip(two).all { (a, b) -> a.id == b.id && a.fingerprint != b.fingerprint })
         val body = one.drop(1)
         assertEquals(setOf("setup", "shortcuts", "reading", "routines", "capture"), body.filter { it.more }.map { it.id }.toSet())

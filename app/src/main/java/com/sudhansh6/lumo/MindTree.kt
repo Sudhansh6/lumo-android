@@ -1,5 +1,9 @@
 package com.sudhansh6.lumo
 
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** One row of Lumo's mind → Skills. [kind] picks the editor; [suggested] gets the lilac dot and sorts first. */
@@ -30,6 +34,45 @@ internal object MindTree {
         bytes < 1024 -> "$bytes B"
         bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
         else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
+
+    const val EPISODES_DESCRIPTION = "A local log of requested memory changes and successful skill runs. It saves the event and time, not what was remembered or what a skill did."
+    const val SKILL_FILES_DESCRIPTION = "The Skills list includes built-in and Agent-authored skills. This folder only holds files for learned routines saved on this phone."
+
+    fun fileMeta(file: MindFile, all: List<MindFile>): String {
+        if (!file.isDirectory) return size(file.sizeBytes)
+        val children = all.filter { it.relativePath.substringBeforeLast('/', "") == file.relativePath }
+        return when (file.relativePath) {
+            "skills" -> {
+                val count = children.count { it.isDirectory }
+                if (count == 0) "No learned files" else if (count == 1) "1 local folder" else "$count local folders"
+            }
+            "episodes" -> {
+                val count = children.count { !it.isDirectory && it.relativePath.endsWith(".md") }
+                if (count == 0) "No activity yet" else if (count == 1) "1 day" else "$count days"
+            }
+            else -> if (children.size == 1) "1 item" else "${children.size} items"
+        }
+    }
+
+    fun episodeBody(text: String, zone: ZoneId = ZoneId.systemDefault()): String {
+        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone)
+        val entries = text.lineSequence().mapNotNull { line ->
+            if (!line.startsWith("- ")) return@mapNotNull null
+            val fields = line.removePrefix("- ").split(" | ")
+            if (fields.size != 5 || fields[1] != "action" || fields[4] != "completed") return@mapNotNull null
+            val time = runCatching { Instant.parse(fields[0]) }.getOrNull() ?: return@mapNotNull null
+            val action = when (fields[2]) {
+                "memory_added" -> "Memory added"
+                "memory_updated" -> "Memory updated"
+                "memory_forgotten" -> "Memory forgotten"
+                "skill_run" -> "Skill completed"
+                else -> return@mapNotNull null
+            }
+            val source = MindSource.entries.firstOrNull { it.name == fields[3] }?.let(::sourceLabel)
+            "- ${formatter.format(time)} · $action" + (source?.let { " · $it" } ?: "")
+        }.joinToString("\n")
+        return if (entries.isBlank()) "No recorded activity on this day." else "$EPISODES_DESCRIPTION\n\n$entries"
     }
 
     /** Markdown body without a leading `---` front-matter block. */
@@ -80,7 +123,7 @@ internal object MindTree {
         MindSource.NOTIFICATION -> "Notifications"
         MindSource.CALENDAR -> "Calendar"
         MindSource.NOTE -> "Notes"
-        MindSource.ASK -> "Ask"
+        MindSource.ASK -> "Agent"
         MindSource.IMPORT -> "Imports"
         MindSource.CONTROLS -> "Control Center"
         MindSource.LEARNED -> "Learned cues"

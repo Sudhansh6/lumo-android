@@ -9,7 +9,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,12 +33,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -45,7 +45,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -83,7 +83,7 @@ object NotesRoute {
 
     internal fun consume(request: Request) { pending.compareAndSet(request, null) }
 
-    internal const val WORK = ":glean-work"
+    internal const val WORK = ":saved-notion-page"
     internal class WorkVisit(val destination: WorkDestination, val generation: Long, val candidates: List<String>)
     private val pendingWork = MutableStateFlow<WorkVisit?>(null)
     internal val workVisits: StateFlow<WorkVisit?> = pendingWork
@@ -92,7 +92,7 @@ object NotesRoute {
         pending.value = Request(WORK, outside = !showing)
     }
     internal fun consumeWork(visit: WorkVisit) { pendingWork.compareAndSet(visit, null) }
-    /** The Work Focus's "Work notes" row: Glean-Work, which Notes shows only when asked for. */
+    /** Show the saved Notion page only when the user asks to open it. */
     internal fun openWorkNotes() { pending.value = Request(WORK, outside = !showing) }
 
     private val pendingDay = MutableStateFlow<LocalDate?>(null)
@@ -129,14 +129,14 @@ private sealed interface Naming {
 private data class PendingDelete(val ids: Set<String>, val label: String)
 
 /**
- * Notes (U28): the Journal, with no tabs, and the page route above it. Other Spaces are listed under Journal → Pages;
- * Glean-Work belongs to the Work Focus and shows here only when asked for ([NotesRoute.WORK]), with its own Back. The journal itself is N's [JournalTab]; the page body uses N's editor.
+ * Notes hosts the shared Journal across Home and each Focus, with the page route above it. Other Spaces are listed under Journal → Pages;
+ * A saved Notion page shows here only when asked for ([NotesRoute.WORK]), with its own Back. The journal itself is N's [JournalTab]; the page body uses N's editor.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val view = LocalView.current
     var spaces by remember { mutableStateOf<List<NoteSpace>>(emptyList()) }
     // The Journal's own Spaces ("Daily Journal"): its page tree, never a tab.
     var journalIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -167,13 +167,12 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
             }
         }
     }
-    // Glean-Work, shown in place of the Journal only when asked for; Back returns (or leaves, when it came from outside).
+    // The saved page, shown in place of the Journal only when asked for; Back returns (or leaves, when it came from outside).
     var work by remember { mutableStateOf<Boolean?>(null) }
-    // R11: the Focus whose notes show in place of the Journal (null = the Journal, Home's notes). Opening Notes
-    // follows the Focus open on Home; a sideways drag moves between the Journal and each Focus.
+    // Opening Notes follows the Home tab. A horizontal pager moves between the same editor in each scope.
     var focusView by remember { mutableStateOf<String?>(null) }
-    // Home's tab order: pinned Focuses, Work first.
-    val focuses = remember(active, revision) { FocusStore.list(context).filter { it.pinned }.sortedBy { it.id != FocusStore.WORK_ID } }
+    // Home's tab order: pinned Focuses in the user’s order.
+    val focuses = remember(active, revision) { FocusStore.list(context).filter { it.pinned } }
     // Over a page (or the journal tree) nothing of the journal keeps focus: no keyboard, caret or "/" menu.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(overlay) { if (overlay != null) focusManager.clearFocus(force = true) }
@@ -187,7 +186,7 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     LaunchedEffect(active) { if (!active && nav.outside) nav = NotesNav() }
     LaunchedEffect(active) { if (active && NotesRoute.requests.value == null) focusView = FocusRuntime.active.value?.takeIf { id -> focuses.any { it.id == id } } }
     // The eager two-way workspace poll belongs to editable Spaces, never to opening the Journal
-    // on the way to Glean-Work. Existing edit pushes, explicit sync and scheduled polls are unchanged.
+    // on the way to the saved page. Existing edit pushes, explicit sync and scheduled polls are unchanged.
     val request by NotesRoute.requests.collectAsState()
     val editableSpaceOpen = active && work == null && overlay is NotesView.Page && overlay.id !in journalIds
     LaunchedEffect(editableSpaceOpen) { if (editableSpaceOpen) NotionScheduler.whileNotesOpen(context) }
@@ -239,7 +238,6 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
         else dispatch(NotesControl.PageLink(current.id), current.outside)
     }
     BackHandler(enabled = active && overlay == null && work != null) { if (work == true) onClose(); work = null }
-    BackHandler(enabled = active && overlay == null && work == null && focusView != null) { onClose() }
 
     fun commitDelete(pending: PendingDelete) {
         // Outlives the screen: a delete the user didn't undo must complete.
@@ -305,20 +303,40 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     CompositionLocalProvider(LocalNewPage provides newPage, LocalNotesControl provides control) {
     Box(Modifier.fillMaxSize()) {
         val stops = listOf<String?>(null) + focuses.map { it.id }
-        val swipe = with(LocalDensity.current) { 96.dp.toPx() }
-        var dragged by remember { mutableFloatStateOf(0f) }
-        Box(Modifier.fillMaxSize().pointerInput(stops, work, overlay) {
-            if (work != null || overlay != null) return@pointerInput
-            detectHorizontalDragGestures(onDragStart = { dragged = 0f }, onDragEnd = {
-                val at = stops.indexOf(focusView).coerceAtLeast(0)
-                val next = when { dragged <= -swipe -> at + 1; dragged >= swipe -> at - 1; else -> at }
-                if (next in stops.indices && next != at) { focusView = stops[next]; view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
-            }) { change, amount -> dragged += amount; change.consume() }
-        }) {
+        val pager = rememberPagerState(initialPage = stops.indexOf(focusView).coerceAtLeast(0)) { stops.size }
+        LaunchedEffect(focusView, stops) {
+            val target = stops.indexOf(focusView).coerceAtLeast(0)
+            if (pager.settledPage != target) pager.scrollToPage(target)
+        }
+        LaunchedEffect(pager, stops) {
+            snapshotFlow { pager.settledPage }.drop(1).collect { settled ->
+                focusManager.clearFocus(force = true)
+                focusView = stops.getOrNull(settled)
+            }
+        }
         when (work) {
-            null -> focuses.firstOrNull { it.id == focusView }?.let { focus ->
-                FocusNotes(focus, revision, onPage = { dispatch(NotesControl.PageLink(it)) }, onWorkNotes = { work = false })
-            } ?: JournalTab(onClose = { dispatch(NotesControl.Back) }, active = active && overlay == null, sheetOpen = active)
+            null -> HorizontalPager(
+                state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
+                userScrollEnabled = active && overlay == null,
+                key = { i -> stops[i]?.let { "focus:$it" } ?: "home" }
+            ) { i ->
+                val focus = focuses.firstOrNull { it.id == stops.getOrNull(i) }
+                val selected = active && overlay == null && pager.settledPage == i
+                var filed by remember { mutableStateOf(false) }
+                BackHandler(enabled = selected && filed) { filed = false }
+                if (filed && focus != null) FocusNotes(
+                    focus, revision, onPage = { dispatch(NotesControl.PageLink(it)) },
+                    onWorkNotes = { work = false }, onJournal = { filed = false }
+                ) else JournalTab(
+                    onClose = { dispatch(NotesControl.Back) }, active = selected, sheetOpen = active,
+                    focus = focus, header = if (focus == null) null else ({
+                        androidx.compose.material3.TextButton(
+                            onClick = { focusManager.clearFocus(force = true); filed = true },
+                            modifier = Modifier.padding(horizontal = LumoSpace.compact)
+                        ) { Text("Filed items") }
+                    })
+                )
+            }
             else -> if (active && overlay == null) Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = LumoSpace.compact, top = LumoSpace.tight), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(LumoSpace.rowHeight).clip(CircleShape).clickable { if (work == true) onClose(); work = null }, contentAlignment = Alignment.Center) {
@@ -326,9 +344,8 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
                     }
                     Text("Work notes", style = LumoType.headline, color = LumoPalette.Label, modifier = Modifier.padding(start = LumoSpace.tight))
                 }
-                Box(Modifier.weight(1f)) { GleanWorkTab() }
+                Box(Modifier.weight(1f)) { SavedNotionTab() }
             }
-        }
         }
 
         val shown = overlay ?: moving

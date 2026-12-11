@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -255,9 +257,40 @@ object OrchestratorRuntime {
             if (started) return
             GeminiClient.attach(app)
             started = true
+            val ledger = LauncherMaintenance(File(app.filesDir, "agents"))
+            val wakes = Channel<Unit>(Channel.CONFLATED)
+            fun request(reason: LauncherWake) {
+                try {
+                    ledger.request(reason)
+                    wakes.trySend(Unit)
+                } catch (error: Exception) {
+                    LumoLog.record(LogEvent.BRAIN_REQUEST_FAILED, failure = error)
+                }
+            }
+            scope.launch {
+                request(LauncherWake.START)
+                for (wake in wakes) {
+                    delay(250) // Startup and source bursts become one reconciliation, not one call per post.
+                    while (true) {
+                        try {
+                            if (!ledger.runNext(UiConfigStore.shared(app.filesDir)) { snapshot, reasons ->
+                                if (reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK })
+                                    AuthoredConnectors.reconcile(app, snapshot.config)
+                                HomeRefresh.reconcile(app, snapshot.config, reasons)
+                            }) break
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            LumoLog.record(LogEvent.BRAIN_REQUEST_FAILED, failure = error)
+                            break // Keep pending; the next wake retries. Never spin on an error.
+                        }
+                    }
+                }
+            }
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 LumoBus.events.collect { rawEvent ->
                     val context = this@OrchestratorRuntime.context ?: return@collect
+                    LauncherWake.from(rawEvent.type)?.let(::request)
                     MindRuntime.recordEvent(context, rawEvent.type, rawEvent.at)
                     val event = when (rawEvent.type) {
                         "note.saved", "note.edited" -> enrichNoteEvent(context, rawEvent)

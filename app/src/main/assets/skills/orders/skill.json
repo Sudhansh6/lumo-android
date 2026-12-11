@@ -60,6 +60,7 @@
     "section": "arriving",
     "priority": 80,
     "max_age": 172800,
+    "same_local_day": true,
     "actions": [
       {
         "tool": "open",

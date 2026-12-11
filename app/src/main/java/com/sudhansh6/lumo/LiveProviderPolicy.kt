@@ -17,7 +17,7 @@ internal object LiveProviderPolicy {
     /** Do not give the OpenAI transport Gemini's key, other settings, or require a text model. */
     fun config(kind: AiProviderKind, settings: AiSettings): LumoConfig? = when (kind) {
         AiProviderKind.OPENROUTER -> null
-        AiProviderKind.GEMINI -> if (settings.baseUrl.isBlank() || settings.apiKey.isBlank() || settings.model.isBlank()) null
+        AiProviderKind.GEMINI -> if (settings.baseUrl.isBlank() || settings.apiKey.isBlank()) null
             else LumoConfig(settings.baseUrl, settings.apiKey.trim(), settings.model, settings.transcribeModel, settings)
         AiProviderKind.OPENAI -> settings.openAiKey.trim().takeIf { it.isNotEmpty() }?.let { key ->
             LumoConfig(ProviderPresets.baseUrl("OpenAI"), "", "", settings = AiSettings(openAiKey = key))

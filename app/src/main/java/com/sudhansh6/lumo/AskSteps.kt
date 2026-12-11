@@ -13,13 +13,16 @@ data class AskStep(val label: String, val detail: List<String> = emptyList())
 internal object AskSteps {
     const val MAX_TOOL_ROUNDS = 3
 
+    /** Unlike ordinary search hits, these must remain the terminal native reply with their action intact. */
+    fun hasActionableSurface(result: AskTurn?): Boolean = result?.let { it.ui.isNotBlank() || it.cue != null } == true
+
     /** One visible line per tool call: the tool, its main argument, and how much it found. */
     fun label(request: JsonObject, result: AskTurn?): String {
         val id = (request["id"] as? JsonPrimitive)?.content.orEmpty()
         val args = request["args"] as? JsonObject
         // Every value the call was made with ("SFO · LAS · 2026-12-20"), not only the first.
         val main = args?.values?.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf(String::isNotBlank) }?.joinToString(" · ")?.takeIf(String::isNotBlank)
-        val found = result?.card?.rows?.size?.let { "$it result${if (it == 1) "" else "s"}" } ?: if (!result?.ui.isNullOrBlank()) "shown" else if (result?.text.isNullOrBlank()) "nothing found" else "done"
+        val found = result?.card?.rows?.size?.let { "$it result${if (it == 1) "" else "s"}" } ?: if (hasActionableSurface(result)) "shown" else if (result?.text.isNullOrBlank()) "nothing found" else "done"
         return listOfNotNull(id.replace('_', ' ').replaceFirstChar { it.uppercase() }, main?.let { "“${it.take(40)}”" }, found).joinToString(" · ")
     }
 

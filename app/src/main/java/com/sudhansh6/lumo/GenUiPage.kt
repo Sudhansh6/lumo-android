@@ -24,16 +24,18 @@ internal object GenUiPage {
 
     @Serializable
     data class HomePage(val html: String, val next: Long?, val cues: Map<String, MomentAction.AppCue>,
-                        val scope: String, @kotlinx.serialization.Transient val skills: List<SkillHit> = emptyList()) {
-        fun forScope(current: String): HomePage? = takeIf { scope == current }
+                        val scope: String, @kotlinx.serialization.Transient val skills: List<SkillHit> = emptyList(),
+                        @kotlinx.serialization.Transient val diskHtml: String? = null) {
+        fun beforeBoundary(now: Long = System.currentTimeMillis()): HomePage? = takeIf { next == null || now < next }
+        fun forScope(current: String): HomePage? = takeIf { scope == current }?.beforeBoundary()
     }
 
     fun activate(page: HomePage) { HomeCueTokens.replace(page.cues); CardActions.activateSkills(page.skills); activeHome = page }
-    suspend fun previous(): HomePage? = restored.await()
+    suspend fun previous(): HomePage? = restored.await()?.beforeBoundary()
 
     // The display cache must not cross a build, grant, account selection, source removal or Notes deletion.
     private suspend fun scope(context: Context): String = WebHash.short(listOf(
-        BuildConfig.VERSION_CODE, UiConfigStore.shared(context.filesDir).load().revision, TestData.shown(context),
+        "home-freshness-v4-neighbor-swipe", BuildConfig.VERSION_CODE, UiConfigStore.shared(context.filesDir).load().revision, TestData.shown(context),
         ActionPolicy.decide(ActionPolicy.READ_CONTEXT), ContextStore.canReadCalendar(context),
         CalendarSources.selected(context).sorted().joinToString(","),
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
@@ -57,7 +59,7 @@ internal object GenUiPage {
         } finally { restored.complete(lastHome) }
         for (page in commits) {
             try {
-                val bytes = SettingsStore.encryptContextRecord(Json.encodeToString(HomePage.serializer(), page)).encodeToByteArray()
+                val bytes = SettingsStore.encryptContextRecord(Json.encodeToString(HomePage.serializer(), page.copy(html = page.diskHtml ?: page.html))).encodeToByteArray()
                 val stream = file.startWrite()
                 try { stream.write(bytes); file.finishWrite(stream) }
                 catch (failure: Exception) { file.failWrite(stream); throw failure }
@@ -80,31 +82,49 @@ internal object GenUiPage {
         val config = UiConfigStore.shared(context.filesDir).load().config
         // A saved vertical feed no longer replaces Home. Home uses sections and local extras.
         // The one Focus entry point: Home scoped to the active Focus, or all of Home.
-        val local = HomeFloor.build(context, now, onEvidence, config.notificationRules, cachedRides, collectionId = FocusRuntime.active.value)
+        val project = HomeFloor.snapshot(context, now, onEvidence, config.notificationRules, cachedRides)
+        val local = project(FocusRuntime.active.value)
         val extras = homeExtras(context, config, now)
         val apps = AppCues.phone(context)
         val shortcuts = config.pinnedShortcuts.mapNotNull { pin ->
             val label = pin.actionId?.let(HomeLayout::label)
                 ?: pin.packageName?.takeIf(apps::installed)?.let(apps::label)
                 ?: pin.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }
-            label?.takeIf(String::isNotBlank)?.let { HomeShortcutLink(pin.id, it) }
+            label?.takeIf(String::isNotBlank)?.let { HomeShortcutLink(pin.id, pin.label ?: it, primary = pin.label != null) }
         }
-        val reading = if (!TestData.shown(context) && config.homeSections.any { it.id == UiHomeSectionId.READING && it.visible }) {
+        val at = now.toInstant().toEpochMilli()
+        val readingItems = if (!TestData.shown(context) && config.homeSections.any { it.id == UiHomeSectionId.READING && it.visible }) {
             val sources = WebSources.all(context).filter { source ->
                 !WebSites.forUrl(context, source.url).let { it.messages || it.quotes } && source.state == WebSourceState.SYNCED
             }.associateBy { it.id }
             sources.keys.asSequence().flatMap { ContextStore.webItems(context, it).asSequence() }
                 .filter { item -> sources[item.source]?.let { WebUrls.sameSite(it.url, item.url) } == true }
-                .sortedByDescending { it.ts }.distinctBy { it.url }.take(3)
-                .map { TimelineRow("", it.from.ifBlank { WebUrls.origin(it.url).orEmpty() }, uri = it.url) }.toList()
+                .filter { item -> config.homeSignalPolicy.readingCutoff(item)?.let { at < it } ?: true }
+                .sortedByDescending { it.ts }.distinctBy { it.url }.take(3).toList()
         } else emptyList()
+        val reading = readingItems.map { TimelineRow("", it.from.ifBlank { WebUrls.origin(it.url).orEmpty() }, uri = it.url) }
+        var next = (readingItems.mapNotNull(config.homeSignalPolicy::readingCutoff) + listOfNotNull(local.nextRideChange)).minOrNull()
         val cues = HashMap<String, MomentAction.AppCue>()
-        val html = HomeRenderer.render(now, local, config.homeSections, shortcuts, reading, cueRef = { cue ->
+        val sections = HomeRenderer.sections(now, local, config.homeSections, shortcuts, reading, cueRef = { cue ->
             val token = "c${cues.size}"
             cues[token] = cue
             CueRef(token, AppCues.iconDataUri(context, cue.packageName))
         }, extras = extras, appIcon = { AppCues.iconDataUri(context, it) })
-        return HomePage(wrap(context, html), local.nextRideChange, cues, scope, local.skills)
+        val html = HomeRenderer.assemble(sections)
+        val tabs = (listOf(null) + local.focuses.filter { it.pinned }.map { it.id } + listOfNotNull(local.collectionId)).distinct()
+        val tab = tabs.indexOf(local.collectionId)
+        val neighbors = buildString {
+            for (index in listOf(tab - 1, tab + 1).filter { it in tabs.indices }) {
+                val id = tabs[index]
+                val near = project(id)
+                next = (listOfNotNull(next, near.nextRideChange)).minOrNull()
+                append(HomeRenderer.neighbor(id, HomeRenderer.sections(now, near, config.homeSections, shortcuts, reading,
+                    extras = extras, cueRef = { CueRef("", AppCues.iconDataUri(context, it.packageName)) },
+                    appIcon = { AppCues.iconDataUri(context, it) })))
+            }
+        }
+        val disk = wrap(context, html)
+        return HomePage(if (neighbors.isEmpty()) disk else wrap(context, html + neighbors), next, cues, scope, local.skills, disk)
     }
 
     fun card(context: Context, card: AskCard): String = wrap(context, HomeRenderer.card(card))

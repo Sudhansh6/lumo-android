@@ -162,7 +162,7 @@ internal fun Modifier.shadePullZone(state: ShadeHostState, zoneHeight: Float): M
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (down.position.y > zoneHeight || state.progress > 0f) return@awaitEachGesture
+            if (zoneHeight <= 0f || down.position.y > zoneHeight || state.progress > 0f) return@awaitEachGesture
             val surface = shadeFor(down.position.x / size.width)
             val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
             var claimed = false

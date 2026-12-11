@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 
 /** The slash menu and toolbar belong to the focused run in the journal or a page. */
 @Composable
-internal fun EditorDock(actions: EditorActions?, slashQuery: String?, onSlashClosed: () -> Unit, pageParent: String? = null) {
+internal fun EditorDock(actions: EditorActions?, slashQuery: String?, onSlashClosed: () -> Unit, pageParent: String? = null, personalDestinations: Boolean = true) {
     if (actions == null) return
     val context = LocalContext.current
     val newPage = LocalNewPage.current
@@ -55,7 +55,7 @@ internal fun EditorDock(actions: EditorActions?, slashQuery: String?, onSlashClo
     val focusManager = LocalFocusManager.current
     Column(Modifier.fillMaxWidth()) {
         slashQuery?.let { query ->
-            SlashMenu(query) { command ->
+            SlashMenu(query, allowed = { personalDestinations || it !in setOf(SlashCommand.VOICE, SlashCommand.VIDEO, SlashCommand.PAGE) }) { command ->
                 actions.applySlash(command)
                 onSlashClosed()
                 when (command) {
@@ -72,7 +72,7 @@ internal fun EditorDock(actions: EditorActions?, slashQuery: String?, onSlashClo
             onBullet = { actions.setLinePrefix("- ") },
             onIndent = { actions.indent(1) },
             onOutdent = { actions.indent(-1) },
-            onMic = { context.startActivity(Intent(context, VoiceNoteActivity::class.java)) },
+            onMic = if (personalDestinations) ({ context.startActivity(Intent(context, VoiceNoteActivity::class.java)) }) else null,
             onHide = { keyboard?.hide(); focusManager.clearFocus() }
         )
     }

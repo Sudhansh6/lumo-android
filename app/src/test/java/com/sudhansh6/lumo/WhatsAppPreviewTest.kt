@@ -14,7 +14,7 @@ class WhatsAppPreviewTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val url = "https://web.whatsapp.com/"
-    private val now = 50_000L
+    private val now = 86_450_000L
     private val source = WebSource(WebSourceIds.forUrl(url), url, lastSyncAt = now, state = WebSourceState.SYNCED)
     private val profile = WebSiteProfile("web.whatsapp.com", name = "WhatsApp", kind = "messages", watchRenderedList = true,
         extract = WebExtractHints(mode = "list", listLabel = "Chat list"))
@@ -27,7 +27,7 @@ class WhatsAppPreviewTest {
         assertTrue(stored.contains("\"whatsAppDirection\":\"incoming\"") && stored.contains("\"whatsAppListScope\":\"active\""))
         assertEquals(PreviewDirection.INCOMING, json.decodeFromString(WebContextItem.serializer(), stored).previewDirection)
     }
-    private val incoming = item.copy(previewDirection = PreviewDirection.INCOMING, listScope = ChatListScope.ACTIVE)
+    private val incoming = item.copy(previewDirection = PreviewDirection.INCOMING, listScope = ChatListScope.ACTIVE, sourceMessageAt = item.ts)
     private fun feed(items: List<WebContextItem>) = WebMessages.feed(items, profile, now, emptyMap(), "lumo")
 
     @Test fun readerPayloadSurvivesVisibleValidationAndStorageProjectionOnlyForExactWhatsAppList() {
@@ -41,7 +41,7 @@ class WhatsAppPreviewTest {
         assertEquals(WebPageResult.parse(payload)?.rows, watch.rows) // The periodic parser sees the same shape.
         val hits = WebLists.items(source.id, watch.rows, url, now, ZoneOffset.UTC, true)
         assertEquals(listOf("incoming", "unknown", "unknown", "outgoing", "unknown"), hits.map { it.previewDirection.name.lowercase() })
-        val result = feed(hits.map { it.copy(ts = now) }).single()
+        val result = feed(hits.map { it.copy(ts = now, sourceMessageAt = now) }).single()
         assertEquals("You: spelled correctly?", result.text) // The body can quote "You:"; Rae is still the author.
         assertEquals("Rae", result.sender)
         assertEquals("[Test] Hike", result.conversation)
@@ -168,6 +168,30 @@ class WhatsAppPreviewTest {
                 assertTrue(projected(ListScroll.confirmVisible(history.values, listOf(first), 100)).isEmpty())
             }
         }
+    }
+
+    @Test fun pollingAndUnreadChangesCannotInventAFreshMessageTime() {
+        val unknown = incoming.copy(ts = 0, sourceMessageAt = null)
+        val first = WebDiff.apply(emptyList(), listOf(unknown), now).items.single()
+        assertEquals(now, first.ts) // Search may use observation time.
+        assertTrue(feed(listOf(first)).isEmpty())
+        val subsequent = WebDiff.apply(listOf(first), listOf(unknown.copy(unread = 100)), now + 100).items.single()
+        assertNull(subsequent.sourceMessageAt)
+        assertTrue(feed(listOf(subsequent)).isEmpty())
+
+        val prior = incoming.copy(sourceMessageAt = 1L)
+        val reread = WebDiff.apply(listOf(prior), listOf(unknown.copy(unread = 8)), now).items.single()
+        assertEquals(1L, reread.sourceMessageAt)
+        assertTrue(feed(listOf(reread)).isEmpty())
+
+        val read = WebDiff.apply(listOf(incoming), listOf(unknown.copy(unread = 0)), now).items.single()
+        assertTrue(feed(listOf(read)).isEmpty())
+        val replied = WebDiff.apply(listOf(incoming), listOf(unknown.copy(preview = "Sent my reply",
+            previewDirection = PreviewDirection.OUTGOING)), now).items.single()
+        assertTrue(feed(listOf(replied)).isEmpty())
+        assertEquals("Sent my reply", WebSourceIndex.hit(replied).body)
+        val withNewTime = incoming.copy(preview = "New direct question?", sourceMessageAt = now)
+        assertEquals(now, feed(WebDiff.apply(listOf(replied), listOf(withNewTime), now).items).single().postTime)
     }
 
     @Test fun directionOnlyDowngradePersistsWithoutReagingOrLeavingStaleNotificationAccess() {

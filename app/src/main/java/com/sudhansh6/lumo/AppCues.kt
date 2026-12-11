@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.util.Base64
 import java.io.ByteArrayOutputStream
-import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -56,10 +55,12 @@ object AppCues {
                 cues += cue("Join in ${name(pkg, apps)}", pkg, link, reason)
             }
         }
-        val place = event.location.takeUnless { it.isBlank() || meetingLink.containsMatchIn(it) || it.startsWith("http", ignoreCase = true) }?.trim()
-        if (place != null && event.endMillis > nowMs && apps.installed(MAPS)) {
+        val place = event.location.takeUnless(meetingLink::containsMatchIn)?.let(MomentActions::normalizedDestination)
+        val directions = place?.let(MomentActions::directionsUrl)
+        val mapsHandler = directions?.let { if (apps.installed(MAPS)) MAPS else apps.handler(it) }
+        if (place != null && directions != null && mapsHandler != null && event.endMillis > nowMs) {
             val reason = leaveByMillis?.takeIf { it > nowMs }?.let { "Leave by about ${time.format(Instant.ofEpochMilli(it).atZone(zone))}" } ?: "To ${place.take(40)}"
-            cues += cue("Directions in Maps", MAPS, geo(place), reason, place)
+            cues += cue("Directions in Maps", mapsHandler, directions, reason, place)
         }
         return cues.take(MAX_PER_ROW)
     }
@@ -69,7 +70,7 @@ object AppCues {
         if (!item.canOpen || item.businessKind == null || NotificationSignals.of(item) == NotificationSignal.SECURITY ||
             NotificationContent.isOtpOrSecurityCode(item.title, item.text) || !apps.installed(item.packageName)) return null
         val own = item.app.ifBlank { apps.label(item.packageName).orEmpty() }.ifBlank { "the app" }
-        return cue("Open in $own", item.packageName, NOTIFICATION + item.key, "Original notification")
+        return cue("Open in $own", item.packageName, NOTIFICATION + NotificationTap.cardId(item.key, NotificationTap.revision(item)), "Original notification")
     }
 
     /** Cues for a note: its Notion or Drive links. */
@@ -88,7 +89,6 @@ object AppCues {
         else -> apps.label(pkg) ?: "the app"
     }
 
-    internal fun geo(place: String) = "geo:0,0?q=" + URLEncoder.encode(place.take(200), "UTF-8").replace("+", "%20")
 
     /** PackageManager-backed [Apps]; labels and link handlers are cached per process. */
     fun phone(context: Context): Apps = object : Apps {

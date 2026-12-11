@@ -26,9 +26,25 @@ class AiRoutingTest {
         assertEquals(AiRouter.authoring(configured)?.model, AiRouter.ask(configured, AskMode.REASONING)?.model)
         val custom = configured.copy(openRouterAskModel = "[Test] ask", openRouterAutomaticModel = "[Test] automatic", openRouterModel = "[Test] reasoning")
         assertEquals("[Test] ask", AiRouter.ask(custom)?.model)
-        assertEquals("[Test] automatic", AiRouter.homeRoutes(custom).single().model)
+        assertEquals("[Test] ask", AiRouter.homeRoutes(custom).single().model)
         assertEquals("[Test] reasoning", AiRouter.ask(custom, AskMode.REASONING)?.model)
         assertNull(AiRouter.decisions(configured.copy(openRouterDecisionsModel = "")))
+    }
+
+    @Test fun threeTextRolesShareOnlyTheSmallModelAndCapBackgroundEffort() {
+        val original = AiSettings(openRouterKey = "[Test] key", openRouterAutomaticModel = "[Test] old background",
+            openRouterModel = "[Test] reasoning", openRouterThinking = ThinkingLevel.HIGH, openRouterDecisionsModel = "")
+        val selected = ModelRoles.small.withModel(original, "[Test] small").copy(openRouterAskThinking = ThinkingLevel.HIGH)
+        assertEquals(listOf("Small", "Reasoning", "Classifier"), ModelRoles.all.map { it.title })
+        assertEquals("[Test] small", AiRouter.ask(selected)?.model)
+        assertEquals(ThinkingLevel.HIGH, AiRouter.ask(selected)?.thinking)
+        assertEquals("[Test] small", AiRouter.automaticRoute(selected)?.model)
+        assertEquals(ThinkingLevel.LOW, AiRouter.automaticRoute(selected)?.thinking)
+        assertEquals("[Test] reasoning", AiRouter.authoring(selected)?.model)
+        assertEquals(ThinkingLevel.HIGH, AiRouter.authoring(selected)?.thinking)
+        assertNull(AiRouter.decisions(selected))
+        assertNull(AiRouter.automaticRoute(selected.copy(openRouterAskModel = "openai/gpt-5-pro")))
+        assertNull(AiRouter.automaticRoute(selected.copy(openRouterKey = "")))
     }
 
     @Test fun configuredRouteKeepsItsModelAndReportsFailureWithoutRetry() = runBlocking {

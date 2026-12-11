@@ -91,7 +91,7 @@ internal class GeminiLiveClient(
             val all = ids + found
             if (next != null && pages < 19 && next != page) discoverModel(next, all, pages + 1)
             else {
-                val model = LiveWire.selectModel(all)
+                val model = LiveWire.selectModel(all, config.settings.geminiLiveModel)
                 if (model == null) wire.fail(LiveFailure.MODEL)
                 else {
                     selectedModel = model

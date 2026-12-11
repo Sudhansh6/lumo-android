@@ -38,6 +38,10 @@ data class WebSource(
     val error: String = "",
     /** When the page reader last crashed on this source (0 = not since the last good sync). */
     val crashedAt: Long = 0L,
+    val readerRevision: String = "",
+    val repairedReader: Boolean = false,
+    /** Latest successful read showed a public page with an account sign-in option. */
+    val signInAvailable: Boolean = false,
 )
 
 internal object WebHash {
@@ -161,10 +165,13 @@ internal object WebDiff {
             val prev = before[item.thread]
             val sameContent = prev != null && prev.from == item.from && prev.preview == item.preview && prev.url == item.url &&
                 prev.unread == item.unread && (item.ts == 0L || prev.ts == item.ts)
-            val same = sameContent && prev.previewDirection == item.previewDirection && prev.previewSender == item.previewSender &&
+            val sameMessage = prev != null && prev.from == item.from && prev.preview == item.preview && prev.url == item.url
+            val sourceMessageAt = item.sourceMessageAt ?: prev?.sourceMessageAt?.takeIf { sameMessage }
+            val same = sameContent && prev.sourceMessageAt == sourceMessageAt && prev.previewDirection == item.previewDirection && prev.previewSender == item.previewSender &&
                 prev.listScope == item.listScope
             // Direction and membership corrections must persist without making an old preview recent.
-            val final = item.copy(ts = if (sameContent) prev.ts else if (item.ts > 0) item.ts else now)
+            val final = item.copy(ts = if (sameContent) prev.ts else if (item.ts > 0) item.ts else now,
+                sourceMessageAt = sourceMessageAt)
             if (prev == null) added += final else if (!same) changed += final
             final
         }
@@ -218,6 +225,8 @@ internal data class WebPageResult(
     val more: Boolean = false,
     val listLabel: String = "",
     val listScope: ChatListScope = ChatListScope.UNKNOWN,
+    val alternateRows: List<WebRow> = emptyList(),
+    val signInAvailable: Boolean = false,
 ) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -231,7 +240,7 @@ internal data class WebPageResult(
             val claimed = ChatListScope.fromReader(root.s("whatsAppListScope"))
             val scope = claimed.takeIf { WebMessages.listUrl(url) && (it != ChatListScope.ACTIVE || chatList) }
                 ?: ChatListScope.UNKNOWN
-            val rows = (root["rows"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(200).map { row ->
+            fun rows(key: String) = (root[key] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { it as? JsonObject }.take(200).map { row ->
                 fun marker(key: String) = (row[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                 val sender = marker("whatsAppSender")
                 val direction = if (chatList && ("whatsAppSender" !in row || sender != null && sender.length <= 180)) {
@@ -241,7 +250,10 @@ internal data class WebPageResult(
                     direction, sender.orEmpty().takeIf { direction == PreviewDirection.INCOMING }.orEmpty(),
                     if (scope == ChatListScope.ACTIVE) ChatListScope.fromReader(marker("whatsAppListScope")) else scope)
             }
-            return WebPageResult(root.b("ready"), root.b("loggedOut"), root.s("title").take(300), url, root.s("html"), root.s("textLength").toIntOrNull() ?: 0, rows, root.s("text").take(60_000), root.b("more"), label, scope)
+            val loggedOut = root.b("loggedOut")
+            val signInAvailable = (root["signInAvailable"] as? JsonPrimitive)?.takeUnless { it.isString }
+                ?.booleanOrNull == true && !loggedOut
+            return WebPageResult(root.b("ready"), loggedOut, root.s("title").take(300), url, root.s("html"), root.s("textLength").toIntOrNull() ?: 0, rows("rows"), root.s("text").take(60_000), root.b("more"), label, scope, rows("alternateRows"), signInAvailable)
         }
     }
 }
@@ -251,7 +263,7 @@ internal object WebLegacy {
     fun convert(old: List<WebContextItem>, sourceId: String, sourceUrl: String): List<WebContextItem> =
         old.filter { it.from.isNotBlank() && it.preview.isNotBlank() }.distinctBy { it.from.lowercase() }.map {
             it.copy(source = sourceId, thread = "c:" + WebHash.short(it.from.lowercase()), url = sourceUrl,
-                previewDirection = PreviewDirection.UNKNOWN, previewSender = "", listScope = ChatListScope.UNKNOWN)
+                previewDirection = PreviewDirection.UNKNOWN, previewSender = "", listScope = ChatListScope.UNKNOWN, sourceMessageAt = null)
         }
 }
 

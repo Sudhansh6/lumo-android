@@ -105,5 +105,7 @@ class LiveWireTest {
         assertEquals("page2", next)
         assertEquals("models/gemini-3.8-live", LiveWire.selectModel(ids))
         assertEquals("models/gemini-native-audio", LiveWire.selectModel(ids.drop(1)))
+        assertEquals("models/gemini-native-audio", LiveWire.selectModel(ids, "models/gemini-native-audio"))
+        assertNull(LiveWire.selectModel(ids, "models/not-in-catalog"))
     }
 }

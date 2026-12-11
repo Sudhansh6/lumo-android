@@ -168,6 +168,6 @@ class FocusLocalEvidenceTest {
     }
     @Test fun broadFocusNamesNeverDiscoverByName() {
         listOf("Work", "Home", "Health", "Home & family", "Kids", "Side projects").forEach { assertTrue(it, FocusCollection.broadTitle(it)) }
-        listOf("Grand Canyon trip", "Lumo", "Ava's birthday", "Portland", "Glean work").forEach { assertFalse(it, FocusCollection.broadTitle(it)) }
+        listOf("Grand Canyon trip", "Lumo", "Ava's birthday", "Portland", "Studio work").forEach { assertFalse(it, FocusCollection.broadTitle(it)) }
     }
 }

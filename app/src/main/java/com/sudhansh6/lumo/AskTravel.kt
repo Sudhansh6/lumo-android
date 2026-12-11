@@ -7,16 +7,32 @@ import java.util.Locale
 internal data class AskTrip(val destination: String, val origin: String? = null, val compareFares: Boolean = true)
 
 internal object AskTravel {
-    private const val VERB = "(?:go|get|head|travel|drive)"
+    private const val PLACE_REPLY = "Enter an address or coordinates, or type Cancel."
     data class Question(val trip: AskTrip, val pickup: Boolean, val text: String)
+
+    sealed interface Clarification {
+        data class Continue(val trip: AskTrip) : Clarification
+        data object Cancel : Clarification
+    }
+
+    /** Accept only a bare reply to the active place prompt, not links, example text, or another question. */
+    fun clarify(pending: Question, text: String): Clarification? {
+        val raw = text.trim()
+        if (raw.equals("cancel", ignoreCase = true)) return Clarification.Cancel
+        if (raw.length > 120 || raw.startsWith(TestData.TEST_PREFIX) ||
+            raw.any { it.isISOControl() } || '?' in raw) return null
+        val place = AskLocal.cleanPlace(raw) ?: return null
+        if (place.none(Char::isLetterOrDigit)) return null
+        return Clarification.Continue(if (pending.pickup) pending.trip.copy(origin = place) else pending.trip.copy(destination = place))
+    }
 
     sealed interface Match { data class One(val place: RidePlace) : Match; data object Many : Match; data object Missing : Match }
     sealed interface Plan { data class Clarify(val question: Question) : Plan
         data class Route(val trip: AskTrip, val pickup: LatLng?, val drop: RidePlace?) : Plan {
             // Maps remains usable by name, but a follow-up can correct the unverified pin alone.
             val correction get() = when {
-                drop == null -> Question(trip, false, "I couldn’t verify the destination. Which name or address should I use?")
-                pickup == null -> Question(trip, true, "I couldn’t verify the pickup. Which name or address should I use?")
+                drop == null -> Question(trip, false, "I couldn’t verify the destination. $PLACE_REPLY")
+                pickup == null -> Question(trip, true, "I couldn’t verify the pickup. $PLACE_REPLY")
                 else -> null
             }
             val pickupLabel get() = trip.origin ?: "Recent phone location"
@@ -33,13 +49,13 @@ internal object AskTravel {
         fun ask(pickup: Boolean, text: String) = Plan.Clarify(Question(trip, pickup, text))
         if (trip.destination.isBlank()) return ask(false, "Where are you going?")
         val origin = trip.origin
-        val pickup = if (origin == null) fix() ?: return ask(true, "Where are you starting from for the trip to ${trip.destination}?") else when (val m = resolve(origin, null)) {
-            Match.Many -> return ask(true, "Which $origin is your pickup? Add the area or city.")
+        val pickup = if (origin == null) fix() ?: return ask(true, "Where are you starting from for the trip to ${trip.destination}? $PLACE_REPLY") else when (val m = resolve(origin, null)) {
+            Match.Many -> return ask(true, "Which $origin is your pickup? Add the area or city, or type Cancel.")
             Match.Missing -> null
             is Match.One -> m.place.at
         }
         val drop = when (val m = resolve(trip.destination, pickup)) {
-            Match.Many -> return ask(false, "Which ${trip.destination} do you mean? Add the area or city.")
+            Match.Many -> return ask(false, "Which ${trip.destination} do you mean? Add the area or city, or type Cancel.")
             Match.Missing -> null // Use the user's words in Maps, never a guessed pin or distance.
             is Match.One -> m.place
         }

@@ -97,6 +97,10 @@
             android:excludeFromRecents="true" android:noHistory="true" android:showWhenLocked="false"
             android:windowSoftInputMode="adjustResize" android:label="Notification preview" />
 
+        <activity android:name=".FocusedEmailActivity" android:exported="false"
+            android:excludeFromRecents="true" android:noHistory="true" android:showWhenLocked="false"
+            android:label="Email" />
+
         <activity android:name=".LauncherPayScanActivity" android:exported="false" android:label="Scan to pay" />
 
         <activity

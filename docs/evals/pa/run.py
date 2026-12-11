@@ -58,7 +58,7 @@ def run(src, cache, out, casefile):
         if (src/PKG/'AskWorkImport.kt').exists():
             a=get('AskWorkImport'); start=a.index('    override suspend fun importPage(): WorkReply {')
             stage('AskWorkImport',a[:start]+'    override suspend fun importPage(): WorkReply = Replay.blocked("work import")\n}')
-            stage('WorkState',get('GleanWorkPage').split('internal object GleanWorkPage {')[0])
+            stage('WorkState',get('SavedNotionPage').split('internal object SavedNotionPage {')[0])
         for n in ['AskTasks','AskTopic','AskModes','AskWhatsApp','AskEvidenceQuery','AskEvidenceSearch','AskEvidenceStore']:
             stage(n,get(n))
         a=get('AskLocal'); start=a.index('                val uri = Uri.parse('); end=a.index('                val intent = Intent',start)

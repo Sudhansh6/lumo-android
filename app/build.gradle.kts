@@ -7,6 +7,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// A separate, opt-in UI test build for x86_64 Android emulators. Release keeps the S9 ABI.
+val emulatorBuild = providers.gradleProperty("lumoEmulator").orNull == "true"
+
 android {
     namespace = "com.sudhansh6.lumo"
     compileSdk = 34
@@ -28,7 +31,7 @@ android {
         versionCode = 100_000 + buildMinutes
         versionName = "1.0.$buildMinutes"
         // The bundled on-device speech library targets the S9's 64-bit ABI only.
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += if (emulatorBuild) "x86_64" else "arm64-v8a" }
     }
 
     compileOptions {
@@ -44,6 +47,7 @@ android {
         resources {
             excludes += setOf("META-INF/LICENSE.md", "META-INF/NOTICE.md")
         }
+        if (emulatorBuild) jniLibs.excludes += "**/liblumo_speech.so"
     }
 
     buildTypes {
@@ -97,6 +101,7 @@ val bundleDocs = tasks.register<BundleDocs>("bundleDocs") {
 }
 
 androidComponents {
+    beforeVariants(selector().withBuildType("release")) { if (emulatorBuild) it.enable = false }
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(bundleDocs, BundleDocs::outputDir) }
 }
 

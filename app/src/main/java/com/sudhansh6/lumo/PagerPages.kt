@@ -13,7 +13,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -35,7 +38,8 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -94,15 +98,14 @@ internal fun HomePage(
 }
 
 /**
- * The right page is K's [AskScreen]: one continuous text + voice thread, and the only Ask surface.
- * AskScreen draws its own empty state (the breathing orb + example prompts above the docked field);
- * the shell adds only a fixed Activity button level with the title. AskScreen pads for the system status height, so
- * the host adds only the difference to sit below Lumo's taller orb strip.
+ * Agent gets the whole window. Keep only the platform top inset; its own PageBar and DockedInput
+ * own the chrome, including Android Back and the keyboard.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun AskPage(session: AskSession, onTalk: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(LumoPalette.Canvas)) {
-        AskScreen(session, onTalk = onTalk, onHistory = { session.historyOpen = true })
+internal fun AskPage(session: AskSession, onTalk: () -> Unit, onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+        AskScreen(session, onTalk = onTalk, onHistory = { session.historyOpen = true }, onClose = onClose)
         // The saved chats open over the thread; their PageBar's Back (composed later) closes them first.
         if (session.historyOpen) Box(Modifier.fillMaxSize().background(LumoPalette.Canvas)) { AskHistory(session) { session.historyOpen = false } }
     }

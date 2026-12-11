@@ -18,7 +18,13 @@ object AttentionLog {
         val hits = SkillEngine.evaluate(listOf(ContextBuilder.notification(item)), UiConfigStore.currentSkills(), now,
             decisions = MemoryStore.skillState(context).decisions)
         if (event == "shown") hits.forEach { shown(context, it, now) }
-        else record(context, hits.map { it.attentionKey }, event, now)
+        else {
+            val keys = hits.map { it.attentionKey }
+            // Only a reply submitted to the posting app is evidence. Preview/open/copy is not.
+            val receipts = if (event == "replied" && !item.isWebPreview) listOf(HomeNoticeEvidence.replyKey(item)) else emptyList()
+            record(context, keys + receipts, event, now)
+            if (receipts.isNotEmpty()) LumoBus.publish("view.updated", "source" to "attention")
+        }
     }
 
     @Synchronized fun appOpened(context: Context, app: String, now: Long = System.currentTimeMillis()) {

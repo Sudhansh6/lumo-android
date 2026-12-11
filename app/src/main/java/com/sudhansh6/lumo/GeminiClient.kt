@@ -183,7 +183,14 @@ object GeminiClient {
      * Gemini's own model list: GET v1beta/models (x-goog-api-key, not the OpenAI-compat /models, which 404s),
      * every page, only models that support generateContent. A failure says what Google said (its error message only).
      */
-    fun discoverGeminiModels(apiKey: String, pageGet: (String?) -> Pair<Int, String> = { token -> geminiModelsPage(apiKey, token) }): List<String> {
+    fun discoverGeminiModels(apiKey: String, pageGet: (String?) -> Pair<Int, String> = { token -> geminiModelsPage(apiKey, token) }): List<String> =
+        discoverGeminiModelList(apiKey, pageGet, ::parseGeminiModels)
+
+    fun discoverGeminiLiveModels(apiKey: String, pageGet: (String?) -> Pair<Int, String> = { token -> geminiModelsPage(apiKey, token) }): List<String> =
+        discoverGeminiModelList(apiKey, pageGet) { LiveWire.modelPage(it) }
+
+    private fun discoverGeminiModelList(apiKey: String, pageGet: (String?) -> Pair<Int, String>,
+        parse: (String) -> Pair<List<String>, String?>): List<String> {
         val ids = mutableListOf<String>()
         var token: String? = null
         repeat(20) {
@@ -192,7 +199,7 @@ object GeminiClient {
                 val why = geminiErrorText(ApiErrorBody.redact(ApiErrorBody.withoutSecrets(body, listOf(apiKey))))?.let { ": $it" }.orEmpty()
                 error(if (code == 401 || code == 403) "Key rejected (HTTP $code)$why" else "Model list failed (HTTP $code)$why")
             }
-            val (page, next) = parseGeminiModels(body)
+            val (page, next) = parse(body)
             ids += page
             token = next ?: return ids.distinct()
         }

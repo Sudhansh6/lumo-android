@@ -77,8 +77,10 @@ class HomeVisualAuditTest {
         }
         val html = HomeRenderer.render(ZonedDateTime.now(), local, extras = HomeExtras(appsNow = cues))
         assertEquals(1, html.split("data-action=\"focus.add\"").size - 1)
-        // Pinned focuses are tabs; the tabs' + is the one way to add a focus.
-        assertTrue(html.substringAfter("role=\"tablist\"").substringBefore("</nav>").contains("aria-label=\"Add a focus\""))
+        // Adding is a sibling of the scrollable tab list, so it doesn't disappear when tabs overflow.
+        val tabsRow = html.substringAfter("class=\"section tabs-row\"").substringBefore("</div>")
+        assertFalse(tabsRow.substringBefore("</nav>").contains("data-action=\"focus.add\""))
+        assertTrue(tabsRow.substringAfter("</nav>").contains("aria-label=\"Add a focus\""))
         System.getenv("LUMO_HOME_HTML_FIXTURE")?.let { target ->
             val assets = listOf(File("src/main/assets/genui"), File("app/src/main/assets/genui")).first(File::isDirectory)
             val styles = listOf("components.css", "lumo-tokens.css", "glyphs.css", "lumo-glyphs.css").joinToString("\n") { File(assets, it).readText() }

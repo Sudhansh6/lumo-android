@@ -20,27 +20,6 @@ internal data class SearchFeedbackEvent(
     val atMillis: Long
 )
 
-/** Tracks the current user-search results so replacing a query records un-opened hits as ignored. */
-internal class SearchFeedbackTracker {
-    private var query: String? = null
-    private val displayed = LinkedHashMap<String, SearchHit>()
-    private val opened = LinkedHashSet<String>()
-
-    @Synchronized fun update(nextQuery: String, hits: List<SearchHit>): List<SearchHit> {
-        val ignored = if (query != null && query != nextQuery) displayed.values.filterNot { it.id in opened } else emptyList()
-        if (query != nextQuery) {
-            displayed.clear()
-            opened.clear()
-        }
-        query = nextQuery
-        displayed.clear()
-        hits.forEach { displayed[it.id] = it }
-        return ignored
-    }
-
-    @Synchronized fun opened(hit: SearchHit) { opened += hit.id }
-}
-
 /** Ranking uses local per-result feedback and per-kind weights only. No query or result text is persisted. */
 internal object SearchRanking {
     private const val OPEN_HALF_LIFE_MS = 21.0 * 24 * 60 * 60 * 1_000
@@ -62,7 +41,7 @@ internal object SearchRanking {
             when (event.action) {
                 SearchFeedbackAction.OPENED -> ranking.openBoost * decay
                 SearchFeedbackAction.USED_BY_AGENT -> ranking.agentBoost * decay
-                SearchFeedbackAction.IGNORED -> -ranking.ignorePenalty * decay
+                SearchFeedbackAction.IGNORED -> 0.0 // Legacy query replacement was not a deliberate dismissal.
             }
         }
         return weighted + feedback
@@ -79,23 +58,22 @@ internal object SearchRanking {
 
     /** Fit from a bounded 90-day window. A small prior keeps sparse feedback near the neutral weight. */
     fun fitWeights(events: List<SearchFeedbackEvent>, current: Map<String, Double>, sources: Set<String>, nowMillis: Long): Map<String, Double> {
-        val recent = events.filter { nowMillis - it.atMillis in 0..FIT_WINDOW_MS }
+        val recent = events.filter { it.action != SearchFeedbackAction.IGNORED && nowMillis - it.atMillis in 0..FIT_WINDOW_MS }
         return sources.associateWith { source ->
             val sourceEvents = recent.filter { it.source == source }
             if (sourceEvents.isEmpty()) (current[source] ?: 1.0).coerceIn(0.5, 1.5)
             else {
                 var positive = 0.0
-                var negative = 0.0
                 sourceEvents.forEach { event ->
                     val age = (nowMillis - event.atMillis).coerceAtLeast(0).toDouble()
                     val decay = 0.5.pow(age / OPEN_HALF_LIFE_MS)
                     when (event.action) {
                         SearchFeedbackAction.OPENED -> positive += decay
                         SearchFeedbackAction.USED_BY_AGENT -> positive += 0.5 * decay
-                        SearchFeedbackAction.IGNORED -> negative += decay
+                        SearchFeedbackAction.IGNORED -> Unit // Legacy passive exposure stays neutral.
                     }
                 }
-                val delta = 0.5 * (positive - negative) / (10.0 + positive + negative)
+                val delta = 0.5 * positive / (10.0 + positive)
                 (1.0 + delta).coerceIn(0.5, 1.5)
             }
         }
@@ -117,9 +95,7 @@ internal object SearchFeedbackStore {
         hits.take(8).forEach { record(context, it, SearchFeedbackAction.USED_BY_AGENT) }
     }
 
-    fun recordIgnored(context: Context, hits: List<SearchHit>) {
-        hits.distinctBy { it.id }.take(60).forEach { record(context, it, SearchFeedbackAction.IGNORED) }
-    }
+
 
     private fun record(context: Context, hit: SearchHit, action: SearchFeedbackAction) {
         if (hit.id.isBlank() || hit.source.isBlank()) return

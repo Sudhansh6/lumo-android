@@ -7,41 +7,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.channels.ReceiveChannel
 
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 import java.time.ZonedDateTime
 
 /** Only event and time triggers. Cheap decisions run per changed Item; reasoning runs slowly or on escalation. */
 internal object HomeRefresh {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val mutex = Mutex()
-    @Volatile private var started = false
-    private val sources = setOf("notification.posted", "notification.removed", "calendar.changed", "note.saved", "note.edited",
-        "notes.synced", "note.deleted", "notes.imported", "transcript.ready", "battery.outing.changed", "recipes.changed",
-        "context.web", "context.email", WEB_SOURCES_EVENT, "device.arrived", "time.tick", "clock.changed")
-
-    fun affectsFloor(topic: String) = topic != "time.tick" && (topic in sources || topic in setOf("view.updated", "ride.changed", "mind.changed", "app.opened"))
-    fun ensureStarted(context: Context) {
-        synchronized(this) { if (started) return; started = true }
-        val app = context.applicationContext
-        scope.launch {
-            LumoBus.events.collect { event ->
-                if (event.type in setOf("app.opened", "screen.changed")) {
-                    event.payload["package"]?.let { AttentionLog.appOpened(app, it) }
-                } else if (event.type in sources) scope.launch {
-                    try { mutex.withLock { consider(app, event.type) } }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (error: Exception) { LumoLog.record(LogEvent.BRAIN_REQUEST_FAILED, failure = error) }
-                }
-            }
-        }
-    }
+    fun affectsFloor(topic: String) = (topic != "time.tick" && LauncherWake.from(topic) != null) ||
+        topic in setOf("view.updated", "ride.changed", "mind.changed", "app.opened")
 
     /** Read immediately, then once per queued burst. A new event never cancels an active provider read. */
     suspend fun collectInvalidations(events: ReceiveChannel<Unit>, read: suspend () -> Unit) {
@@ -87,70 +59,115 @@ internal object HomeRefresh {
     /** Item revisions the privacy guard kept on the phone: the same text gets the same verdict, so it isn't re-sent each event. */
     private val keptLocal = object : LinkedHashMap<String, Unit>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > 500 }
     private val stableDenials = setOf(PrivacyReason.SECRET, PrivacyReason.TOO_LONG)
+    private val messageBudget = HomeMessageDecisionBudget()
 
-    private suspend fun decideItems(context: Context, now: ZonedDateTime) {
+    private suspend fun decideItems(context: Context, now: ZonedDateTime, config: UiConfig): Boolean {
         val consent = SettingsStore.cloudConsent(context)
-        if (!consent.enabled || TestData.shown(context)) return
-        val provider = AiRouter.decisions(SettingsStore.read(context))?.takeIf { it.kind in consent.providers } ?: return
-        val config = UiConfigStore.shared(context.filesDir).load().config
+        if (!consent.enabled || TestData.shown(context)) return false
+        val provider = AiRouter.decisions(SettingsStore.read(context))?.takeIf { it.kind in consent.providers } ?: return false
         val skills = if (CloudSource.HOME_STEERING in consent.sources) UiConfigStore.all(context, config) else UiConfigStore.builtins(context)
         val events = ContextStore.calendar(context, now.toInstant().minusSeconds(86400), now.toInstant().plusSeconds(14 * 86400), testData = false)
-        val items = ContextBuilder.items(context, events, LumoNotificationListener.inboxFeed(context), now, test = false)
+        val attention = AttentionLog.read(context)
+        val rules = InboxPreferences.read(context)
+        val notices = LumoNotificationListener.inboxFeed(context).filter {
+            HomeNoticeEvidence.eligible(it, config.notificationRules, rules, attention)
+        }
+        val items = ContextBuilder.items(context, events, notices, now, test = false)
         val previous = MemoryStore.skillState(context).decisions
         val decisions = previous.toMutableMap()
         val guard = SemanticPrivacyGuard.forRequest(context)
         // Counts only (no content): why items stayed on the phone in this pass.
         val denied = mutableMapOf<PrivacyReason, Int>()
         var asked = 0
+        var escalated = false
         fun screen(assessment: PrivacyAssessment, key: String): GuardedText? = assessment.cloudAllow().also {
             if (it != null) return@also
             denied[assessment.reason] = (denied[assessment.reason] ?: 0) + 1
             if (assessment.reason in stableDenials) keptLocal[key] = Unit
         }
-        for (item in items) {
+        val at = now.toInstant().toEpochMilli()
+        // Message decisions are bounded, newest first; other established skills keep their existing policy.
+        for (item in items.sortedByDescending { it.at }) {
+            val message = "home_message" in item.facts
+            if ("authored_record" in item.facts) continue // Local rules/index can read the record; no automatic egress.
+            if (!config.homeSignalPolicy.visible(item, at)) continue
             if (item.facts.any { it in setOf("system", "summary", "muted", "quiet") }) continue
-            if (skills.none { skill -> skill.ask.isNotEmpty() && skill.match.any { SkillEngine.matches(item, it, now.toInstant().toEpochMilli()) } }) continue
+            if (skills.none { skill -> skill.ask.isNotEmpty() && SkillEngine.isEligible(item, skill, at, now.zone) }) continue
             val source = when (item.source) { "mail" -> CloudSource.MAIL; "calendar" -> CloudSource.CALENDAR
                 "note" -> CloudSource.NOTES; "notification" -> CloudSource.NOTIFICATIONS; "web" -> CloudSource.WEB_MESSAGES; else -> CloudSource.COARSE_PLACE }
             if (source !in consent.sources) continue
-            decisions[item.id] = SkillEngine.decide(item, skills, now.toInstant().toEpochMilli(), previous[item.id], now.zone) { questions ->
+            val decision = SkillEngine.decide(item, skills, at, previous[item.id], now.zone) { questions ->
                 val key = item.id + "@" + SkillEngine.revision(item)
-                if (key in keptLocal) return@decide null
+                if (key in keptLocal || message && !messageBudget.available(at)) return@decide null
                 asked++
                 val state = screen(guard.inspect(SkillEngine.json.encodeToString(Item.serializer(), item.copy(id = "item")), sources = setOf(source)), key)
                 if (state == null) null else {
                     val aliases = questions.keys.mapIndexed { index, key -> "q$index" to key }.toMap()
                     val wire = JsonObject(aliases.mapValues { (_, key) -> SkillEngine.json.encodeToJsonElement(Question.serializer(), questions.getValue(key)) })
                     val screened = screen(guard.inspect(wire.toString(), sources = setOf(source)), key)
-                    if (screened == null) null else provider.decide(state, Json.parseToJsonElement(screened.value).jsonObject, setOf(source) + if (CloudSource.HOME_STEERING in consent.sources) setOf(CloudSource.HOME_STEERING) else emptySet())
-                        ?.let(Decision::parse)?.mapNotNull { (alias, answer) -> aliases[alias]?.let { it to answer } }?.toMap()
+                    if (screened == null || message && !messageBudget.take(at)) null else {
+                        val reply = provider.decide(state, Json.parseToJsonElement(screened.value).jsonObject,
+                            setOf(source) + if (CloudSource.HOME_STEERING in consent.sources) setOf(CloudSource.HOME_STEERING) else emptySet())
+                        if (message && reply == null) messageBudget.backOff(at)
+                        reply?.let(Decision::parse)?.mapNotNull { (alias, answer) ->
+                            aliases[alias]?.let { it to answer }
+                        }?.toMap()
+                    }
                 }
             }
+            // A deferred message should not evict a valid cached item or create a persisted empty entry.
+            if (message && decision.answers.isEmpty()) continue
+            decisions[item.id] = decision
+            escalated = escalated || decision.escalations.isNotEmpty()
         }
         if (asked > 0) LumoLog.record(LogEvent.HOME_PRIVACY_REVIEW, count = asked, allowed = asked - denied.values.sum(), privacyReasons = denied)
         if (previous != decisions) {
             MemoryStore.updateSkillState(context) { it.copy(decisions = decisions.entries.toList().takeLast(500).associate { it.toPair() }) }
             LumoBus.publish("view.updated", "source" to "decisions")
         }
+        return escalated
     }
 
-    private suspend fun consider(context: Context, event: String) {
+    suspend fun reconcile(context: Context, config: UiConfig, reasons: Set<LauncherWake>) {
         val now = ZonedDateTime.now()
-        AttentionLog.expire(context)
-        decideItems(context, now)
+        val escalated = decideItems(context, now, config)
         val consent = SettingsStore.cloudConsent(context)
         if (!consent.enabled || TestData.shown(context) || MindFiles.learningPaused(context.filesDir)) return
         val memory = MemoryStore.skillState(context)
         val elapsed = System.currentTimeMillis() - memory.agentAt
-        val escalated = memory.decisions.values.any { it.escalations.isNotEmpty() }
         val morning = now.hour == 7 && elapsed >= 4 * 3600000
         val slow = elapsed >= 6 * 3600000 && ContextBuilder.needsRefresh(context)
-        val scheduled = UiConfigStore.currentSkills().any { skill -> skill.enabled && skill.run?.let { run ->
+        val scheduled = UiConfigStore.all(context, config).any { skill -> skill.enabled && skill.run?.let { run ->
             RoutineTime.parse(run.schedule)!!.windows(now).any { System.currentTimeMillis() in it && memory.agentAt < it.first }
         } == true }
-        if (elapsed < 15 * 60000 || !(escalated || event == "device.arrived" || morning || slow || scheduled)) return
+        if (elapsed < 15 * 60000 || !(escalated || LauncherWake.ARRIVAL in reasons || morning || slow || scheduled)) return
         // The attempt is the run: one that finds nothing approvable must not restart on every later source event.
         MemoryStore.updateSkillState(context) { it.copy(agentAt = System.currentTimeMillis()) }
         BrainRunner.run(context, priority = GeminiPriority.SIGNIFICANT, origin = UsageOrigin.HOME)
+    }
+}
+
+
+/** Process-local network budget, not a ranking rule. A provider failure stops the rest of a burst. */
+internal class HomeMessageDecisionBudget {
+    private val calls = ArrayDeque<Long>()
+    private var retryAt = 0L
+
+    @Synchronized fun available(now: Long): Boolean {
+        while (calls.firstOrNull()?.let { now - it >= WINDOW } == true) calls.removeFirst()
+        return now >= retryAt && calls.size < LIMIT
+    }
+
+    @Synchronized fun take(now: Long): Boolean {
+        if (!available(now)) return false
+        calls.addLast(now)
+        return true
+    }
+
+    @Synchronized fun backOff(now: Long) { retryAt = maxOf(retryAt, now + WINDOW) }
+
+    private companion object {
+        const val LIMIT = 6
+        const val WINDOW = 15 * 60_000L
     }
 }

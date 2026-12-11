@@ -35,6 +35,32 @@ class MindTreeTest {
     }
 
     @Test
+    fun mindFoldersReportActualContentsNotTheSizeOfAnotherProjection() {
+        val skills = dir("skills")
+        val episodes = dir("episodes")
+        assertEquals("No learned files", MindTree.fileMeta(skills, listOf(skills)))
+        assertEquals("1 local folder", MindTree.fileMeta(skills, listOf(skills, dir("skills/routine"), file("skills/routine/SKILL.md", 20))))
+        assertEquals("No activity yet", MindTree.fileMeta(episodes, listOf(episodes)))
+        assertEquals("1 day", MindTree.fileMeta(episodes, listOf(episodes, file("episodes/2026-12-11.md", 70))))
+        assertEquals("2 items", MindTree.fileMeta(dir("docs"), tree))
+    }
+
+    @Test
+    fun episodeViewerOnlyPresentsKnownContentFreeReceipts() {
+        val zone = java.time.ZoneId.of("UTC")
+        val receipt = MindTree.episodeBody("""
+            # Episodes
+            - 2026-12-11T06:15:07Z | action | memory_added | ASK | completed
+            - 2026-12-11T06:27:10Z | action | skill_run | NONE | completed
+            - 2026-12-11T06:29:07Z | action | [Test] private content | NONE | completed
+        """.trimIndent(), zone)
+        org.junit.Assert.assertTrue(receipt.contains("Memory added · Agent"))
+        org.junit.Assert.assertTrue(receipt.contains("Skill completed"))
+        org.junit.Assert.assertFalse(receipt.contains("private content"))
+        assertEquals("No recorded activity on this day.", MindTree.episodeBody("# Episodes", zone))
+    }
+
+    @Test
     fun bodyDropsFrontMatterOnly() {
         assertEquals("Sister.\n", MindTree.body("---\ntitle: Asha\nstatus: suggested\n---\nSister.\n"))
         assertEquals("# Plain\n", MindTree.body("# Plain\n"))

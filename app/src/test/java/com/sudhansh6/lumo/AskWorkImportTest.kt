@@ -14,7 +14,7 @@ class AskWorkImportTest {
     @Test fun nativeImportReadsOnlyAuthorizedPageAndReportsVerifiedDiskCopyOrHandoff() = runBlocking {
         val file = File(tmp.newFolder(), "fixture.snapshot")
         val id = "a".repeat(32); val other = "b".repeat(32); val canary = "[Test] Synthetic page text 74913"
-        val page = """{"object":"page","id":"$id","properties":{"name":{"type":"title","title":[{"plain_text":"Glean day-to-day"}]}}}"""
+        val page = """{"object":"page","id":"$id","properties":{"name":{"type":"title","title":[{"plain_text":"Studio schedule"}]}}}"""
         var linked = false; var blocked: WorkState? = null; var reads = 0; var denied = false; var duplicate = false; var corrupt = false
         var bodies = 0
         val wire = NotionTransport { method, path, _ ->
@@ -30,9 +30,9 @@ class AskWorkImportTest {
         val reader = AskWorkReader {
             importExactWorkPage(7L, blocked, { linked }) {
                 reads++
-                when (val state = GleanWorkPull(NotionClient(wire, NotionRateLimiter(0), maxAttempts = 1)).load(null)) {
-                    is WorkState.Saved -> GleanWorkPage.commit(state.page, { file.writeText(it.id + "\n" + it.body) }, {
-                        val saved = file.readLines(); WorkPage(saved.first(), if (corrupt) "stale" else saved.drop(1).joinToString("\n"))
+                when (val state = SavedNotionPull(NotionClient(wire, NotionRateLimiter(0), maxAttempts = 1)).load(null, requestedTitle = "Studio schedule")) {
+                    is WorkState.Saved -> SavedNotionPage.commit(state.page, { file.writeText(it.id + "\n" + it.title + "\n" + it.body) }, {
+                        val saved = file.readLines(); WorkPage(saved.first(), if (corrupt) "stale" else saved.drop(2).joinToString("\n"), saved[1])
                     })
                     else -> state
                 }
@@ -48,9 +48,9 @@ class AskWorkImportTest {
         assertEquals(0, bodies); assertFalse(file.exists())
         duplicate = false; corrupt = true; assertEquals(WorkReply.failed, reader.importPage()); corrupt = false
         val success = reader.importPage()
-        assertEquals("Saved a read-only copy of Glean day-to-day in Glean-Work.", success.text)
+        assertEquals("Saved a read-only copy on this device.", success.text)
         assertEquals(listOf(WorkDestination.TAB), success.destinations)
-        assertEquals(listOf(id, canary), file.readLines())
+        assertEquals(listOf(id, "Studio schedule", canary), file.readLines())
         assertFalse(success.text.contains(canary) || success.text.contains(id))
     }
 }

@@ -3,7 +3,7 @@ package com.sudhansh6.lumo
 import android.content.Context
 
 internal enum class CloudSource(val label: String, val bit: Int) {
-    CALENDAR("Calendar", 1), NOTIFICATIONS("Notifications", 2), NOTES("Notes and journal", 4), ASK("Ask and voice transcripts", 8),
+    CALENDAR("Calendar", 1), NOTIFICATIONS("Notifications", 2), NOTES("Notes and journal", 4), ASK("Agent chats and voice transcripts", 8),
     CONTACTS("Contacts", 16), SMS("Text messages", 32), CALL_LOG("Call history", 64),
     APP_SESSIONS("App usage", 128), COARSE_PLACE("Approximate location", 256), HOME_STEERING("Home instructions", 512),
     FOCUS("Focus titles and approved relevance checks", 1024),

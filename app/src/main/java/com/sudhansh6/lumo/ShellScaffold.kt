@@ -257,8 +257,13 @@ fun ShellScaffold(
     val clockAnchor = remember { ClockAnchor() }
     CompositionLocalProvider(LocalStatusInset provides statusInset, LocalClockAnchor provides clockAnchor) {
     // The root draws the glow once; Home is transparent above it (see HomePage).
-    // The top pull opens the shade from Home only; on Search/Ask a downward pull belongs to the page (back to Home).
-    val shadeZone = if (pager.page == ShellPage.HOME && nav.route == null) pullZone else 0f
+    // Notes is its own sheet over the Home pager. Never let the parent's Initial-pass shade
+    // recognizer steal the Notes handle's down gesture just because that pager is still on Home.
+    val notesInFront by remember(notes) { derivedStateOf { notes.isVisible } }
+    val shadeZone = if (pager.page == ShellPage.HOME && nav.route == null && !notesInFront) pullZone else 0f
+    // Agent is an opaque full-page conversation, not another drawer under the launcher clock.
+    val showLauncherChrome = nav.visible.isNotEmpty() ||
+        nav.page != ShellPage.ASK && pager.page != ShellPage.ASK
     Box(Modifier.fillMaxSize().glowBackground().shadePullZone(shade, shadeZone)) {
         ShellPager(
             pager,
@@ -326,7 +331,8 @@ fun ShellScaffold(
             ask = {
                 AskPage(
                     session = ask,
-                    onTalk = { context.startActivity(Intent(context, LiveActivity::class.java)) }
+                    onTalk = { context.startActivity(Intent(context, LiveActivity::class.java)) },
+                    onClose = { navigate(ShellIntent.Back) }
                 )
             }
         )
@@ -367,16 +373,19 @@ fun ShellScaffold(
         // Always under the shade (Q19): over Control it used to rise above the backdrop for the orb's Light
         // glow, but a pull from the top edge makes Android 10 show its transient status bar over that same
         // band, so two clocks stacked. The shade's top band stays blank instead.
-        Box(Modifier.onSizeChanged { statusInset = with(density) { it.height.toDp() } }) {
+        if (showLauncherChrome) Box(Modifier.onSizeChanged { statusInset = with(density) { it.height.toDp() } }) {
             StatusStrip(
                 dot = dot,
                 onDot = { navigate(ShellIntent.Open(if (dot == LumoDot.WORKING) ShellEntry.Activity else ShellEntry.Page(ShellPage.ASK))) },
                 onControls = { navigate(ShellIntent.Open(ShellEntry.Shade(ShadeSurface.CONTROLS))) },
-                onNotifications = { navigate(ShellIntent.Open(ShellEntry.Shade(ShadeSurface.NOTIFICATIONS))) }
+                onNotifications = { navigate(ShellIntent.Open(ShellEntry.Shade(ShadeSurface.NOTIFICATIONS))) },
+                onSettings = if (nav.page == ShellPage.HOME && nav.visible.isEmpty()) {
+                    { navigate(ShellIntent.Open(ShellEntry.Settings)) }
+                } else null
             )
         }
         // Search and Ask are sheets: the strip dims behind them as it does behind Notes (draw-only, taps pass through).
-        Box(Modifier.fillMaxWidth().height(statusInset).drawBehind {
+        if (showLauncherChrome) Box(Modifier.fillMaxWidth().height(statusInset).drawBehind {
             val mode = if (pager.width <= 0f) 0f else kotlin.math.abs(pager.offset / pager.width).coerceIn(0f, 1f)
             if (mode > 0f) drawRect(LumoPalette.Scrim, alpha = mode)
         })
@@ -394,7 +403,7 @@ fun ShellScaffold(
         // The one header (Home's, Notification Center's and Lumo Control's), above the shade backdrop, exactly over
         // the strip's ClockSlot. Opening a shade never moves it; in NC it scrolls away with the list. Only the Notes
         // sheet dims it.
-        ShellClock(
+        if (showLauncherChrome) ShellClock(
             clockAnchor,
             progress = { if (shade.surface == ShadeSurface.NOTIFICATIONS) shade.progress else 0f },
             scroll = { if (shade.surface == ShadeSurface.NOTIFICATIONS) notifications.clockScroll else 0f },

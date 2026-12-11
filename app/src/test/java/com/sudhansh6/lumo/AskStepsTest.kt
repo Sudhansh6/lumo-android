@@ -31,6 +31,16 @@ class AskStepsTest {
         assertEquals("Flights · “SFO · LAS · 2026-12-20” · shown", AskSteps.label(request, AskTurn(0, AskRole.LUMO, "", ui = "root = Stack([])")))
     }
 
+    @Test fun aNativeCueStaysTerminalButSearchEvidenceDoesNot() {
+        val cue = MomentAction.Intent("Directions", MomentIntentKind.DIRECTIONS, MomentPrefill("Test destination"))
+        val directions = AskTurn(0, AskRole.LUMO, "Directions", cue = cue)
+        val results = AskTurn(0, AskRole.LUMO, "Found one", card = AskCard("Result", listOf(ReadingItem("Test"))))
+        assertTrue(AskSteps.hasActionableSurface(directions))
+        assertTrue(AskSteps.hasActionableSurface(directions.copy(cue = null, ui = "root = Stack([])")))
+        assertEquals(false, AskSteps.hasActionableSurface(results))
+        assertEquals(false, AskSteps.hasActionableSurface(null))
+    }
+
     @Test fun aStepWithNothingFoundHasNothingToOpen() {
         val step = AskSteps.step(request, null)
         assertEquals("Search · “grand canyon” · nothing found", step.label)

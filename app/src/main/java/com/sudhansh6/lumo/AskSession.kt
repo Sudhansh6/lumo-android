@@ -28,7 +28,7 @@ import java.util.Locale
 import java.util.UUID
 
 /** Something another surface hands to Ask: a question, or an item to talk about (title + uri, never a body). */
-/** A question the person started elsewhere (Search's "Ask Lumo about …", a card's Ask): always their own request. */
+/** A question the person started elsewhere (Search's "Ask Agent about …", a card's Ask): always their own request. */
 data class AskSeed(val question: String = "", val title: String = "", val uri: String = "")
 
 enum class AskRole { USER, LUMO }
@@ -305,7 +305,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     fun open(seed: AskSeed) {
         if (seed.question.isNotBlank()) {
             if (busy || saving) return
-            // A hand-off (Search's "Ask Lumo about") asks within Home's open Focus, if any, so the chat lands there.
+            // A hand-off (Search's "Ask Agent about") asks within Home's open Focus, if any, so the chat lands there.
             FocusRuntime.active.value?.let { openFocus(it) } ?: detachFocus()
             submit(seed.question, explicitlyTyped = true)
         }
@@ -319,9 +319,20 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val text = question.trim()
         if (text.isEmpty() || busy || saving) return
         saveError = null
+        // A directly typed answer to the last place question resumes only that local route. A handoff
+        // or restored chat cannot answer it, and the entered coordinates stay out of stored/model history.
+        val clarification = if (fromField && explicitlyTyped && !privateDraft && phoneStep == null)
+            travelQuestion?.takeIf { it.first == turns.lastOrNull()?.id }?.second?.let { AskTravel.clarify(it, text) }
+        else null
         // A new message supersedes any preview still waiting for Apply (one primary action on screen).
-        val action = if (phoneStep != null || privateDraft) AskLocalActionRegistry.Phone(AskPhoneIntent.Unclear) else null
-        val privatePhone = privateDraft || phoneStep != null
+        val action = when {
+            phoneStep != null || privateDraft -> AskLocalActionRegistry.Phone(AskPhoneIntent.Unclear)
+            clarification is AskTravel.Clarification.Continue -> AskLocalActionRegistry.PlanTrip(clarification.trip)
+            clarification == AskTravel.Clarification.Cancel -> AskLocalActionRegistry.TripBoundary("Kept the trip unchanged. Nothing was booked.")
+            fromField && explicitlyTyped -> AskWorkImport.action(text, focusScope != null)
+            else -> null
+        }
+        val privatePhone = privateDraft || phoneStep != null || clarification != null
         travelQuestion = null
         supersedeNote()
         if (focusAction?.second !is AskFocus.Step.Undo) focusAction = null
@@ -329,7 +340,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             turn.edit?.takeIf { it.state == AskEditState.PROPOSED }?.let { turn.copy(edit = it.copy(state = AskEditState.DISMISSED)) } ?: turn
         } + AskTurn(nextId++, AskRole.USER, when (action) {
             is AskLocalActionRegistry.Phone -> if (action.intent == AskPhoneIntent.Open) "Open Phone" else "Call request"
-            AskLocalActionRegistry.GuardedWork -> "Glean-Work import request"
+            AskLocalActionRegistry.GuardedWork -> "Notion page import request"
             else -> text
         }, directlySubmitted = explicitlyTyped || fromField && action is AskLocalActionRegistry.Notes,
             localOnly = true, noteAction = action is AskLocalActionRegistry.Notes, phonePrivate = privatePhone)
@@ -431,7 +442,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     /** Cloud AI is set once in Settings: when it is on, any question the person sends may use it; reads never ask again. */
     private suspend fun localAnswer(text: String, interfaceTurn: Boolean, focus: Focus?, direct: Boolean): AskTurn? {
         if (cloudAllowed()) return null
-        return AskTurn(0, AskRole.LUMO, "Cloud AI is off. Turn it on once in Settings → AI to answer questions like this.", needsCloud = true, localOnly = true)
+        return AskTurn(0, AskRole.LUMO, "Cloud AI is off. Turn it on in Settings → Privacy to answer questions like this.", needsCloud = true, localOnly = true)
     }
 
     /** Launchable apps (label + package) for "add Spotify to Lumo Control"; read only when a turn names no tile kind. */
@@ -457,19 +468,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         is TypedCard.Done -> card.title
     }
 
-    private suspend fun commit(edit: AskEdit): AskEdit = withContext(Dispatchers.IO) {
-        // rules.md: never change the interface while the device is locked.
-        if (app.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return@withContext edit.copy(state = AskEditState.PROPOSED)
-        val tools = InterfaceTools(interfaceStore)
-        val read = tools.execute(InterfaceTools.GET, JsonObject(emptyMap()))
-        if (read.payload["revision"]?.jsonPrimitive?.longOrNull != edit.revision) return@withContext edit.copy(state = AskEditState.STALE)
-        val result = tools.execute(InterfaceTools.CHANGE, buildJsonObject {
-            put("patch", edit.patch)
-            put("summary", edit.summary)
-        })
-        val change = result.change ?: return@withContext edit.copy(state = AskEditState.FAILED)
-        edit.copy(state = AskEditState.APPLIED, appliedRevision = change.revision)
-    }
+    private suspend fun commit(edit: AskEdit): AskEdit =
+        AskInterface.commit(edit, interfaceStore, locked = { app.getSystemService(KeyguardManager::class.java).isKeyguardLocked })
 
     internal fun chooseFocus(turnId: Long, id: String) {
         val step = focusAction(turnId) as? AskFocus.Step.Choose ?: return
@@ -586,7 +586,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 return@launch
             }
             if (action == AskLocalActionRegistry.ImportWork || action == AskLocalActionRegistry.GuardedWork) {
-                val reply = if (action == AskLocalActionRegistry.GuardedWork) WorkReply.unsupported
+                val reply = if (action == AskLocalActionRegistry.GuardedWork || turnFocus != null) WorkReply.unsupported
                     else if (!directFieldAction || question.text.startsWith(TestData.TEST_PREFIX)) WorkReply.direct
                     else try { workReader.importPage() }
                     catch (cancelled: CancellationException) { throw cancelled }
@@ -599,7 +599,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             }
             if (action is AskLocalActionRegistry.Level) {
                 val reply = when {
-                    !directFieldAction || question.text.startsWith(TestData.TEST_PREFIX) -> LevelReply("Type the control request in Ask on your unlocked phone.")
+                    !directFieldAction || question.text.startsWith(TestData.TEST_PREFIX) -> LevelReply("Type the control request in Agent on your unlocked phone.")
                     action.intent is LevelIntent.Command -> levels.prepare(action.intent.request)
                     else -> LevelReply(PhoneLevel.HELP)
                 }
@@ -608,7 +608,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             }
             if (action is AskLocalActionRegistry.Notes) {
                 val result = if (!question.directlySubmitted || question.text.startsWith(TestData.TEST_PREFIX))
-                    NoteWritePlan.Message("Type the Notes request in Ask on your unlocked phone.")
+                    NoteWritePlan.Message("Type the Notes request in Agent on your unlocked phone.")
                 else try { noteClient.prepare(action.request) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { NoteWritePlan.Message("Couldn’t check the local note. Try again.") }
@@ -621,14 +621,14 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             if (action is AskLocalActionRegistry.FocusEdit) {
                 val step = if (history.last().directlySubmitted) focusOnDevice { store ->
                     AskFocus.apply(AskFocus.plan(action.command, FocusStore.list(app)), store)
-                } else AskFocus.Step.Message("Type the Focus request in Ask to make that change.")
+                } else AskFocus.Step.Message("Type the Focus request in Agent to make that change.")
                 showFocusStep(pending.id, step)
                 return@launch
             }
             // A direct memory request stays local, even when it is unsupported, paused, or rejected.
             if (action == AskLocalActionRegistry.Memory) {
                 val receipt = if (question.directlySubmitted) requestMemory(app, question.text)
-                    else "Type the memory request in Ask on your unlocked phone."
+                    else "Type the memory request in Agent on your unlocked phone."
                 replace(pending.id) { it.copy(state = AskTurnState.DONE, localOnly = true, text = receipt) }
                 return@launch
             }
@@ -638,7 +638,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             }
             if (action is AskLocalActionRegistry.PlanTrip) {
                 if (!question.directlySubmitted || !travel.available() || question.text.startsWith(TestData.TEST_PREFIX)) {
-                    replace(pending.id) { it.copy(text = "Type the trip in Ask on your unlocked phone outside Test data mode.", state = AskTurnState.DONE, localOnly = true) }
+                    replace(pending.id) { it.copy(text = "Type the trip in Agent on your unlocked phone outside Test data mode.", state = AskTurnState.DONE, localOnly = true) }
                 } else try {
                     when (val plan = travel.plan(action.trip)) {
                         is AskTravel.Plan.Clarify -> {
@@ -697,7 +697,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 }
                 try { CloudEgress.gate.requireSources(setOf(CloudSource.ASK)) } catch (blocked: CloudRequestBlocked) {
                     val message = if (blocked.status == "consent_off") "Cloud AI is off. This message stayed on this phone."
-                    else "Cloud AI is off for Ask. This message stayed on this phone."
+                    else "Cloud AI is off for Agent. This message stayed on this phone."
                     return@withContext AskProtocol.Reply(message, null) to null
                 }
                 val guard = SemanticPrivacyGuard.forRequest(app)
@@ -720,8 +720,11 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 provider = AiRouter.ask(SettingsStore.read(app), routeMode) ?: return@withContext null
                 launcherBase = interfaceStore.load()
                 previews = if (mode == AskMode.REASONING) emptyList() else listOf(IntentAgent)
-                val canPreviewLauncher = turnFocus == null && !app.phoneLocked()
-                if (canPreviewLauncher) previews += listOf(LauncherProjectAuthor, ControlEdits(::launcherApps))
+                val canPreviewLauncher = !app.phoneLocked()
+                if (canPreviewLauncher) {
+                    previews += if (turnFocus == null) listOf(LauncherProjectAuthor, ControlEdits(::launcherApps), HomeSignalPreview.scoped(history.last().text) { HomeSignalPreview.sources(app) }, AuthoredConnectorPreview.forPhone(app), SourcePresentationPreview.forPhone(app, history.last().text))
+                    else listOf(LauncherProjectAuthor.scoped(turnFocus.id))
+                }
                 val tools = listOf(AskTools.showUi) + previews.map { it.tool }
                 val instructions = (listOf(AskTools.SYSTEM) + previews.map { it.instructions }).joinToString("\n")
                 stream = AiRequest("", instructions, listOf(AiMessage.User(prompt)) + followUp, tools, ThinkingLevel.LOW,
@@ -749,12 +752,49 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             }
             val base = launcherBase
             if (proposal?.called == true && base != null) {
+                suspend fun samePreviewContext(): Boolean = withContext(Dispatchers.IO) {
+                    !app.phoneLocked() && interfaceStore.load().revision == base.revision &&
+                        turnFocus?.id == FocusRuntime.active.value
+                }
+                val checked = withContext(Dispatchers.IO) { proposal.validate(base.config) }
+                val issue = checked?.issue
+                val selected = if (issue != null) {
+                    LumoLog.record(LogEvent.ASK_PREVIEW_REJECTED, state = issue)
+                    val repaired = AskPreviewRecovery.retry(streaming, request, proposal, issue,
+                        approve = { guidance -> SemanticPrivacyGuard.forRequest(app)
+                            .inspect(guidance, sources = setOf(CloudSource.ASK)).cloudAllow() },
+                        stillCurrent = ::samePreviewContext,
+                        started = {
+                            LumoLog.record(LogEvent.ASK_PREVIEW_REPAIR, state = issue)
+                            replace(pending.id) { it.copy(steps = it.steps + AskStep("Repairing the preview"), state = AskTurnState.STREAMING) }
+                        })
+                    withContext(Dispatchers.IO) { repaired?.validate(base.config) }?.also { retry ->
+                        retry.issue?.let { LumoLog.record(LogEvent.ASK_PREVIEW_REJECTED, state = it) }
+                    } ?: checked
+                } else checked
                 val (shown, edit) = withContext(Dispatchers.IO) {
-                    val proposed = proposal.reply(base.config) ?: LauncherProjectAuthor.unsupported()
-                    val output = if (app.phoneLocked() || proposed.request == null && interfaceStore.state.value.revision != base.revision)
+                    val proposed = selected?.reply ?: LauncherProjectAuthor.unsupported()
+                    val output = if (app.phoneLocked() || proposed.request == null && !samePreviewContext())
                         AskProtocol.Reply("The launcher or phone state changed. Ask again. Nothing changed.", null)
                     else proposed
-                    AskInterface.preview(output, base)
+                    val (described, edit) = AskInterface.preview(output, base) {
+                        HomeSignalPreview.sources(app).associate { it.key to it.label } +
+                            SourcePresentationPreview.sources(app).associate { it.key to it.label }
+                    }
+                    val focus = turnFocus?.takeIf { it.id == FocusRuntime.active.value && FocusRuntime.unlocked(app) }
+                    val model = focus?.let { FocusRuntime.models.value[it.id]?.takeIf { actual -> actual.focus == it } }
+                    val next = if (model != null && edit != null) runCatching {
+                        UiConfigValidator.normalize(InterfacePatch.apply(base.config, edit.patch))
+                    }.getOrNull() else null
+                    val card = described.card
+                    if (card == null || next == null || model == null || base.config.skills == next.skills) described to edit
+                    else {
+                        val builtins = UiConfigStore.builtins(app)
+                        val replay = RuleReplay.focus(UiConfigStore.merge(builtins, base.config.skills),
+                            UiConfigStore.merge(builtins, next.skills), model, LumoTime.now(),
+                            MemoryStore.skillState(app).decisions, AppCues.phone(app)::installed)
+                        described.copy(card = card.copy(rows = (card.rows.take(5) + replay).take(8))) to edit
+                    }
                 }
                 replace(question.id) { it.copy(localOnly = true) }
                 shown.request?.let { request ->
@@ -770,9 +810,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                         val step = AskSteps.step(request, result)
                         val replay = proposal.replay
                         // Agent loop: the read goes back to the model, which answers from it (at most MAX_TOOL_ROUNDS reads).
-                        // A read that brings its own live card (flights) is the answer: the model never saw its rows, so it
-                        // could only contradict them. Other reads go back to the model.
-                        if (replay != null && result?.ui.isNullOrBlank() && followUp.size / 2 < AskSteps.MAX_TOOL_ROUNDS) {
+                        // A phone-generated interactive surface is the answer. Replaying just its text
+                        // would discard the tappable cue. Ordinary evidence reads still go back to the model.
+                        if (replay != null && !AskSteps.hasActionableSurface(result) && followUp.size / 2 < AskSteps.MAX_TOOL_ROUNDS) {
                             val output = withContext(Dispatchers.IO) { AskSteps.output(app, proposal.callId, result) }
                             replace(pending.id) { it.copy(steps = it.steps + step, text = "", card = null, state = AskTurnState.STREAMING) }
                             answerCloud(history, pending, turnFocus, mode, directFieldAction, phoneBlock, followUp +
@@ -1015,6 +1055,22 @@ object AskInterface {
     fun gate(edit: AskEdit, policy: (String) -> ActionDisposition = ActionPolicy::decide): AskEdit =
         if (policy(InterfaceTools.ACTION_KIND) == ActionDisposition.AUTO) edit else edit.copy(state = AskEditState.UNAVAILABLE)
 
+    internal suspend fun commit(edit: AskEdit, store: UiConfigStore, locked: () -> Boolean,
+                                policy: (String) -> ActionDisposition = ActionPolicy::decide): AskEdit = withContext(Dispatchers.IO) {
+        if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)
+        val tools = InterfaceTools(store, policy)
+        val read = tools.execute(InterfaceTools.GET, JsonObject(emptyMap()))
+        if (read.payload["revision"]?.jsonPrimitive?.longOrNull != edit.revision) return@withContext edit.copy(state = AskEditState.STALE)
+        if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)
+        val result = tools.execute(InterfaceTools.CHANGE, buildJsonObject {
+            put("patch", edit.patch)
+            put("summary", edit.summary)
+        })
+        val change = result.change ?: return@withContext edit.copy(state =
+            if (store.load().revision != edit.revision) AskEditState.STALE else AskEditState.FAILED)
+        edit.copy(state = AskEditState.APPLIED, appliedRevision = change.revision)
+    }
+
     /** Undo is an interface write too: recheck the lock, current action policy and exact applied revision. */
     internal suspend fun undo(edit: AskEdit, store: UiConfigStore, locked: () -> Boolean,
                               policy: (String) -> ActionDisposition = ActionPolicy::decide): AskEdit = withContext(Dispatchers.IO) {
@@ -1026,7 +1082,7 @@ object AskInterface {
     }
 
     /** Dry-runs the model's patch on the current config; the card lists what would actually change. */
-    fun preview(reply: AskProtocol.Reply, snapshot: UiConfigSnapshot): Pair<AskProtocol.Reply, AskEdit?> {
+    fun preview(reply: AskProtocol.Reply, snapshot: UiConfigSnapshot, homeSourceNames: () -> Map<String?, String> = { emptyMap() }): Pair<AskProtocol.Reply, AskEdit?> {
         val change = reply.change ?: return reply.copy(card = null) to null
         val patch = change["patch"] as? JsonArray
         val summary = AskProtocol.clean((change["summary"] as? JsonPrimitive)?.contentOrNull.orEmpty(), 120)
@@ -1043,12 +1099,12 @@ object AskInterface {
                         ?: "That's already how Lumo Control looks, so nothing changed.",
                     null
                 ) to null
-            else -> reply.copy(card = describe(snapshot.config, next), change = null) to AskEdit(patch, summary, snapshot.revision)
+            else -> reply.copy(card = describe(snapshot.config, next, homeSourceNames), change = null) to AskEdit(patch, summary, snapshot.revision)
         }
     }
 
     /** Plain-language rows for every effective difference, in settings order. */
-    fun describe(old: UiConfig, new: UiConfig): AskCard {
+    fun describe(old: UiConfig, new: UiConfig, homeSourceNames: () -> Map<String?, String> = { emptyMap() }): AskCard {
         val rows = mutableListOf<Pair<String, ReadingItem>>()
         fun row(area: String, title: String, detail: String) { rows += area to ReadingItem(title, detail) }
 
@@ -1071,6 +1127,51 @@ object AskInterface {
         if (old.launcherQueries != new.launcherQueries && !LauncherProject.homeChanged(old, new)) {
             row(HOME, "Feed queries", "Updated saved data selections")
         }
+        (old.authoredConnectors.keys + new.authoredConnectors.keys).forEach { source ->
+            val previous = old.authoredConnectors[source]
+            val next = new.authoredConnectors[source]
+            if (previous != next) row("Sources", "Website reader", when {
+                next == null -> "Restore the site's standard reader"
+                next.fallback != null -> "Read exact record links and verify a backup mapping if the first one fails"
+                else -> "Read exact record links from the approved page"
+            })
+        }
+        if (old.sourcePresentation != new.sourcePresentation) {
+            val labels = homeSourceNames()
+            (old.sourcePresentation.keys + new.sourcePresentation.keys).sorted().forEach { key ->
+                val before = old.sourcePresentation[key] ?: SourcePresentation()
+                val after = new.sourcePresentation[key] ?: SourcePresentation()
+                if (before != after) {
+                    val label = labels[key]?.let { AskProtocol.clean(it, 100) } ?: "Connected source"
+                    val changes = buildList {
+                        if (after.prioritize != before.prioritize) add(after.prioritize.takeIf { it.isNotEmpty() }
+                            ?.joinToString(prefix = "Prefer: ") { it.label } ?: "Use the usual button order")
+                        (after.hide - before.hide).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(prefix = "Hide when optional: ") { it.label }) }
+                        (before.hide - after.hide).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(prefix = "Show when available: ") { it.label }) }
+                    }
+                    row("Sources", label, changes.joinToString(" · "))
+                }
+            }
+        }
+        val beforePolicy = old.homeSignalPolicy
+        val afterPolicy = new.homeSignalPolicy
+        HomeSignalPolicy.SOURCES.forEach { source ->
+            if (beforePolicy.effectiveHours(source) != afterPolicy.effectiveHours(source)) {
+                val name = when (source) { "notification" -> "Notifications"; "mail" -> "Email"; else -> "Web messages" }
+                row(HOME, name, afterPolicy.effectiveHours(source)?.let { "Home suggestions expire after $it hours" } ?: "No extra Home age limit")
+            }
+        }
+        if (beforePolicy.instanceTtlHours != afterPolicy.instanceTtlHours) {
+            val labels = homeSourceNames()
+            (beforePolicy.instanceTtlHours.keys + afterPolicy.instanceTtlHours.keys).sorted().forEach { key ->
+                val before = beforePolicy.instanceTtlHours[key]
+                val after = afterPolicy.instanceTtlHours[key]
+                if (before != after) row(HOME, labels[key]?.let { AskProtocol.clean(it, 100) } ?: "Specific source",
+                    when (after) { null -> "Use the default for this source type"; 0 -> "No extra Home age limit"; else -> "Home suggestions expire after $after hours" })
+            }
+        }
+        if (beforePolicy.openWeight != afterPolicy.openWeight) row(HOME, "Opening a card", "Learning weight: ${afterPolicy.openWeight}")
+        if (beforePolicy.actionWeight != afterPolicy.actionWeight) row(HOME, "Acting or replying", "Learning weight: ${afterPolicy.actionWeight}")
         val oldSections = old.homeSections.associateBy { it.id }
         val keptSections = kept(old.homeSections.map { it.id }, new.homeSections.map { it.id })
         new.homeSections.forEachIndexed { index, section ->
@@ -1087,9 +1188,12 @@ object AskInterface {
             if ((old.notificationRules[app] ?: UiNotificationMode.NORMAL) != mode) row(NOTIFICATIONS, app, "${words(mode.name)} in Lumo")
         }
         if (old.statusRow != new.statusRow) row(STATUS, "Status row", new.statusRow.joinToString(", ") { words(it.name) })
-        val oldPins = old.pinnedShortcuts.map { it.id }.toSet()
         val newPins = new.pinnedShortcuts.map { it.id }.toSet()
-        new.pinnedShortcuts.filter { it.id !in oldPins }.forEach { row(HOME, it.url ?: it.packageName ?: it.id, "Pinned to Home") }
+        new.pinnedShortcuts.forEach { pin ->
+            val previous = old.pinnedShortcuts.firstOrNull { it.id == pin.id }
+            if (pin != previous) row(HOME, pin.label ?: pin.url ?: pin.packageName ?: pin.id,
+                if (previous == null) "Pinned to Home" else "Updated Home shortcut")
+        }
         old.pinnedShortcuts.filter { it.id !in newPins }.forEach { row(HOME, it.url ?: it.packageName ?: it.id, "Unpinned from Home") }
 
         // R10: a skill change says what it does, not just "Updated skills".

@@ -9,7 +9,7 @@ class FocusedNotificationTest {
     private val now = 90_000L
     private val source = WebSource(WebSourceIds.forUrl(url), url, lastSyncAt = now, state = WebSourceState.SYNCED)
     private val row = WebContextItem(source.id, WebLists.thread("Team"), "Team", "Ari: Thanks!", now, 1, url,
-        PreviewDirection.INCOMING, "Ari", ChatListScope.ACTIVE)
+        PreviewDirection.INCOMING, "Ari", ChatListScope.ACTIVE, sourceMessageAt = now)
     private fun live(row: WebContextItem = this.row, hidden: Map<String, WebMessages.Hide> = emptyMap()) =
         WebMessages.feed(listOf(row), WebSiteProfile(host = "web.whatsapp.com", kind = "messages"), now, hidden, "lumo").singleOrNull()
     private val item = live()!!

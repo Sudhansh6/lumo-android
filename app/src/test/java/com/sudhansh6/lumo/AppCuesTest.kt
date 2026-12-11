@@ -35,7 +35,7 @@ class AppCuesTest {
         val event = CalendarContext(2, "Dinner", at(20), at(21), "Toit, 100 Feet Road, Indiranagar")
         val cue = AppCues.forEvent(event, now, zone, Apps(AppCues.MAPS), time, leaveByMillis = at(19, 15)).single()
         assertEquals("Directions in Maps", cue.label)
-        assertEquals("geo:0,0?q=Toit%2C%20100%20Feet%20Road%2C%20Indiranagar", cue.deepLink)
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=Toit%2C%20100%20Feet%20Road%2C%20Indiranagar", cue.deepLink)
         assertEquals("Leave by about 19:15", cue.reason)
         assertTrue(AppCues.forEvent(event, now, zone, Apps(), time).isEmpty())
     }
@@ -50,7 +50,8 @@ class AppCuesTest {
         assertEquals(null, AppCues.forNotification(low, apps))
         val cue = requireNotNull(AppCues.forNotification(high, apps))
         assertEquals("test.airline", cue.packageName)
-        assertEquals("notification:post-1", cue.deepLink)
+        assertEquals("post-1" to NotificationTap.revision(high),
+            NotificationTap.cardTarget(cue.deepLink!!.removePrefix(AppCues.NOTIFICATION)))
         assertEquals("", cue.prefill.destination)
         assertEquals(null, AppCues.forNotification(high, Apps(AppCues.MAPS)))
         assertEquals(null, AppCues.forNotification(high.copy(canOpen = false), apps))

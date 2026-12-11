@@ -43,21 +43,25 @@ object BrainResponseParser {
         The Now: line names the phone’s automatically detected time zone and UTC offset. Use that zone for all times; never infer it from language, names or earlier messages.
         Per-item classification belongs to skill questions and Decisions, not this reasoning run.
         memories: [{"id":"short-stable-id","title":"Preference","text":"supported durable fact","category":"prefs"}].
-        Learn aggressively from repeated cue patterns, but never invent a preference from a single ambiguous observation.
+        Learn from repeated intentional actions, replies and explicit feedback, or from a clearly stated preference.
+        Do not infer importance from unread counts or infer disinterest from impressions, scrolling, or absence of opens.
+        An opened conversation is not a confirmed read or reply. Honor positive source evidence of read/replied state.
+        Keep latest actionable messages in scope; use or refine an existing editable skill for a named person's or conversation's preferences rather than hardcoding an app or group.
         skills: [{"op":"upsert","id":"my-skill","skill":{...}}] or {"op":"remove","id":"my-skill"}.
         collections: ["Trip to a place"]. context: a short factual context string, not a command.
         A skill is {id,label,match:[clauses],show:{section,priority,max_age,actions},group,into?,until?,when?,run?,enabled,ask?}.
         ask is an object of typed questions: {name:{type:noul|choice|score,instructions,criteria?}}. choice criteria maps values to descriptions; score criteria is an ordered array.
         when.answers maps question names to {gte?,lte?,eq?,confidence:0.8}; only confident answers pass. Use questions, not keyword/USE hacks, for semantic conditions.
         Triggers have only two kinds: event (an item or context changed) and time (at/every/before).
-        Clauses OR; each clause ANDs source (notification|mail|calendar|web|note|device), app (exact Android package),
+        Clauses OR; each clause ANDs source (notification|mail|calendar|web|note|device|focus), app (exact Android package),
         from/title/text (regex), facts (all required), not (clauses), within (seconds either side of at).
-        Structural facts include person,message,missed_call,reminder,ongoing,code,contact,muted,timer,system,arrival,arrived:<country>.
-        when: {routine:"weekdays 07:00-09:00"} or {before:10800,after:0} relative to item.at; durations are seconds.
-        show.section: now|needs|coming|updates|none, priority 0–100, max_age seconds. Optional title overrides row title.
-        actions: [{tool,label?,target?,to?,text?}], tool ONLY open,reply,call,ride,status,scan,copy,ask,focus.
+        Structural facts include person,message,home_message,group_message,missed_call,reminder,ongoing,code,contact,muted,timer,system,arrival,arrived:<country>.
+        Focus rows are available only on the active Focus. Opt into them with source "focus" and match kind.flight|kind.stay|kind.car|kind.reservation|kind.plan|kind.page|kind.note|kind.file|kind.message|kind.todo|kind.photo as facts, not a title regex. The kind comes from sources, not from the prompt.
+        when: {routine:"weekdays 07:00-09:00"} or {anchor:"start",before:10800,after:0}; durations are seconds. An optional anchor selects at, start, or end. Missing anchors never match. A focus row's end is an evidence time, not a cancellation signal. Use open with no target to open the current matching record.
+        show.section: now|needs|arriving|todo|coming|updates|none, priority 0–100, max_age seconds. Set same_local_day to true if the row says “today” based on the original message. Optional title overrides the row title; detail can show plain text or the current record's {title}, {text}, or {place}. Leave unknown evidence unknown.
+        actions: [{tool,label?,target?,to?,text?}], tool ONLY open,reply,call,ride,directions,status,scan,copy,ask,focus.
         open uses the item's own intent, or target exact installed package with optional uri (https, spotify or vnd.youtube). Only installed app actions appear. reply uses notification RemoteInput, never send directly.
-        ride.to uses a place, {place} (destination), {origin} (structured departure airport), or home. Never send a departure ride to the destination. ask.text is a prefilled question. focus.target is a collection title.
+        directions.to prefills the coordinates or address in Maps on tap; it does not start navigation. ride.to and directions.to use a place, {place} (destination), {origin} (structured departure airport), or home. Never send a departure ride to the destination. ask.text is a prefilled question. focus.target is a collection title.
         group: item|sender|skill. into is the collection title. until is epoch millis. run:{prompt,schedule} needs Preview and Apply.
         Config never becomes code; no scripts, arbitrary intents, automatic sends, payment or booking. Unknown facts stay unknown.
         Propose a skill for new behavior, including trips, plans in chat, morning/commute routines, and grouped Gmail regex matches.
@@ -225,8 +229,11 @@ object BrainRunner {
         val zoneNow = now.atZone(java.time.ZoneId.systemDefault())
         val config = UiConfigStore.shared(context.filesDir).load().config
         val events = if (CloudSource.CALENDAR in selected) ContextStore.calendar(context, now.minusSeconds(86400), now.plusSeconds(14 * 86400), testData = false) else emptyList()
+        val attention = AttentionLog.read(context)
+        val rules = InboxPreferences.read(context)
         val notices = LumoNotificationListener.inboxFeed(context).filter { !it.debugTest &&
-            (if (it.isWebPreview) CloudSource.WEB_MESSAGES else CloudSource.NOTIFICATIONS) in selected }
+            (if (it.isWebPreview) CloudSource.WEB_MESSAGES else CloudSource.NOTIFICATIONS) in selected &&
+            HomeNoticeEvidence.eligible(it, config.notificationRules, rules, attention) }
         val items = ContextBuilder.items(context, events, notices, zoneNow, test = false)
         val data = StringBuilder()
         val included = mutableSetOf<CloudSource>()
@@ -267,9 +274,21 @@ object BrainRunner {
             val safe = guard.inspect(SkillEngine.json.encodeToString(Item.serializer(), item.copy(id = alias)), sources = setOf(source)).cloudAllow() ?: continue
             if (data.length + safe.value.length + 1 > SemanticPrivacyGuard.MAX_CHARS - 2000) continue
             data.append(safe.value).append('\n'); included += source
+            if ("home_message" in item.facts && CloudSource.HOME_STEERING in selected) {
+                // Link only intentional history to its already-authorized, redacted evidence alias.
+                val touches = skills.asSequence().filter { skill -> skill.match.any { SkillEngine.matches(item, it, zoneNow.toInstant().toEpochMilli()) } }
+                    .mapNotNull { attention[SkillHit(it, listOf(item)).attentionKey] }.toList()
+                if (touches.any { it.opens > 0 || it.acts > 0 || it.dismisses > 0 || it.replies > 0 }) {
+                    data.append("Intentional feedback for ").append(alias)
+                        .append(": opens=").append(touches.maxOf { it.opens }.toInt())
+                        .append(" actions=").append(touches.maxOf { it.acts }.toInt())
+                        .append(" dismisses=").append(touches.maxOf { it.dismisses }.toInt())
+                        .append(" replies=").append(touches.maxOf { it.replies }.toInt()).append('\n')
+                }
+            }
         }
         if (included.isEmpty()) return null
-        append("ATTENTION", AttentionLog.read(context).entries.sortedByDescending { it.value.at }.take(30)
+        append("ATTENTION", attention.entries.filterNot { HomeNoticeEvidence.isReceiptKey(it.key) }.sortedByDescending { it.value.at }.take(30)
             .joinToString("\n") { (key, stats) -> "key=" + key + " shown=" + stats.shows + " opened=" + stats.opens + " acted=" + stats.acts +
                 " replied=" + stats.replies + " dismissed=" + stats.dismisses + " ignored=" + stats.ignored +
                 " app-opened-after=" + stats.appOpens.entries.joinToString { WebHash.short(it.key) + "=" + it.value } })

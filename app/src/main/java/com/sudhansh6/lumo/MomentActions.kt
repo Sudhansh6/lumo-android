@@ -25,6 +25,9 @@ object MomentActions {
         val momentId = id.substringBeforeLast('#')
         val index = id.substringAfterLast('#').toIntOrNull() ?: return false
         val action = MomentStore.active(context).firstOrNull { it.id == momentId }?.suggestedActions?.getOrNull(index) ?: return false
+        if (context.phoneLocked()) return false
+        if (action is MomentAction.Intent && action.kind == MomentIntentKind.DIRECTIONS) return openDirections(context, action.prefill.destination)
+        if (action is MomentAction.AppCue) return open(context, action)
         val intent = intentFor(context, action) ?: return false
         return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { LumoLog.record(LogEvent.APP_LAUNCH_FAILED, failure = it) }.isSuccess
@@ -33,31 +36,70 @@ object MomentActions {
     /** Opens one catalog cue (AppCues) on the user's tap: its notification, its link or geo query in that app, else the app. */
     fun open(context: Context, cue: MomentAction.AppCue): Boolean {
         val link = cue.deepLink.orEmpty()
-        if (link.startsWith(AppCues.NOTIFICATION)) return NotificationTap.open(context, link.removePrefix(AppCues.NOTIFICATION))
+        if (context.phoneLocked()) return false
+        if (link.startsWith(AppCues.NOTIFICATION)) {
+            val (key, revision) = NotificationTap.cardTarget(link.removePrefix(AppCues.NOTIFICATION)) ?: return false
+            if (revision == null) return false // A cached cue without a revision cannot identify what was tapped.
+            return NotificationTap.open(context, key, revision)
+        }
+        if (link == directionsUrl(cue.prefill.destination)) return openDirections(context, cue.prefill.destination)
         val intent = cueIntent(context, cue) ?: return false
-        // FLOWS.md: an app without a documented prefill opens with the destination on the clipboard.
+        fun launch(target: Intent): Boolean = !context.phoneLocked() && runCatching {
+            context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { LumoLog.record(LogEvent.APP_LAUNCH_FAILED, failure = it) }.isSuccess
         val destination = cue.prefill.destination
-        if (cue.deepLink == null && addressLink(cue) == null && destination.isNotBlank()) {
+        val fallback = destination.isNotBlank() && Rides.forPackage(cue.packageName) != null
+        fun copyDestination() {
             Handler(Looper.getMainLooper()).post {
-                runCatching {
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Destination", destination))
-                    Toast.makeText(context, "Destination copied", Toast.LENGTH_SHORT).show()
+                if (!context.phoneLocked()) runCatching {
+                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
+                        ClipData.newPlainText("Destination", destination).apply {
+                            description.extras = android.os.PersistableBundle().apply {
+                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                            }
+                        }
+                    )
+                    Toast.makeText(context, "Couldn’t prefill. Destination copied.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { LumoLog.record(LogEvent.APP_LAUNCH_FAILED, failure = it) }.isSuccess
+        if (launch(intent)) {
+            if (fallback && intent.action != Intent.ACTION_VIEW) copyDestination()
+            return true
+        }
+        if (!fallback || intent.action != Intent.ACTION_VIEW) return false
+        val app = context.packageManager.getLaunchIntentForPackage(cue.packageName) ?: return false
+        return launch(app).also { if (it) copyDestination() }
     }
 
     fun intentFor(context: Context, action: MomentAction): Intent? = when (action) {
         is MomentAction.Intent -> when (action.kind) {
-            MomentIntentKind.DIRECTIONS -> Intent(Intent.ACTION_VIEW, Uri.parse(directionsUrl(action.prefill.destination)))
+            MomentIntentKind.DIRECTIONS -> normalizedDestination(action.prefill.destination)?.let {
+                Intent(Intent.ACTION_VIEW, Uri.parse(directionsUrl(it)))
+            }
         }
         is MomentAction.AppCue -> cueIntent(context, action)
         is MomentAction.Inline -> null
     }
 
+    private val locationUrl = Regex("^[A-Za-z][A-Za-z0-9+.-]*://.*")
+    internal fun normalizedDestination(destination: String): String? = destination.trim().takeIf { place ->
+        place.isNotEmpty() && place.length <= 200 && !locationUrl.matches(place) &&
+            place.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+    }
+
     internal fun directionsUrl(destination: String) = "https://www.google.com/maps/dir/?api=1&destination=" + encode(destination)
+
+    /** Prefer Maps when installed, then its documented web route with the same destination. */
+    internal fun openDirections(context: Context, destination: String): Boolean {
+        if (context.phoneLocked()) return false
+        val place = normalizedDestination(destination) ?: return false
+        val link = Uri.parse(directionsUrl(place))
+        fun attempt(target: String?): Boolean = !context.phoneLocked() && runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, link).setPackage(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        return attempt(AppCues.MAPS) || attempt(null)
+    }
 
     /** A ride app's own link with the drop-off words filled in (rides.json); the user still confirms there. */
     private fun addressLink(cue: MomentAction.AppCue) =

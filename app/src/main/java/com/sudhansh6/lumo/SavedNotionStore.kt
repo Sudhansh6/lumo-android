@@ -14,9 +14,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Private to this Android profile. Outside filesDir/notes, indexes, backups, bus payloads and workers. */
-internal object GleanWorkStore {
+internal object SavedNotionStore {
     private val changes = MutableStateFlow(0L)
     val generation = changes.asStateFlow()
+    // Preserve the exact on-disk key from older builds; it is not a title or default.
     private fun file(c: Context) = AtomicFile(File(c.noBackupFilesDir, "glean-work.snapshot"))
     internal fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
@@ -41,13 +42,13 @@ internal object GleanWorkStore {
         val obj = requireNotNull(NotionClient.parse(record))
         if (obj.str("owner") != owner) { f.delete(); return null }
         val id = requireNotNull(obj.str("id"))
-        require(if (owner == DOCUMENT) id.startsWith("file:") else GleanWorkPage.id(id) == id)
-        return WorkPage(id, requireNotNull(obj.str("body")))
+        require(if (owner == DOCUMENT) id.startsWith("file:") else SavedNotionPage.id(id) == id)
+        return WorkPage(id, requireNotNull(obj.str("body")), obj.str("title"))
     }
 
     private fun save(c: Context, owner: String, page: WorkPage) {
         val encrypted = SettingsStore.encryptContextRecord(buildJsonObject {
-            put("owner", owner); put("id", page.id); put("body", page.body)
+            put("owner", owner); put("id", page.id); put("body", page.body); page.title?.let { put("title", it) }
         }.toString())
         val f = file(c)
         val stream = f.startWrite()
@@ -84,7 +85,7 @@ internal object GleanWorkStore {
                 blocked(c)?.let { return it }
                 if (!active() || generation != changes.value || owner != currentOwner(c)) return WorkState.AccessLost
                 when (result) {
-                    is WorkState.Saved -> if (!result.offline) return GleanWorkPage.commit(result.page, { save(c, owner, it) }, { read(c, owner) })
+                    is WorkState.Saved -> if (!result.offline) return SavedNotionPage.commit(result.page, { save(c, owner, it) }, { read(c, owner) })
                     WorkState.Mismatch, WorkState.AccessLost, WorkState.Disconnected, WorkState.NotFound -> if (owner != DOCUMENT) file(c).delete()
                     else -> Unit // a transient failure never replaces a successful snapshot
                 }
@@ -93,7 +94,7 @@ internal object GleanWorkStore {
         } catch (_: Exception) { WorkState.Failed }
     }
 
-    @Synchronized fun pull(c: Context, generation: Long, selected: String? = null, active: () -> Boolean = { true }): WorkState = operation(c, generation, active) { owner, previous ->
+    @Synchronized fun pull(c: Context, generation: Long, selected: String? = null, requestedTitle: String? = null, active: () -> Boolean = { true }): WorkState = operation(c, generation, active) { owner, previous ->
         if (owner == DOCUMENT) return@operation WorkState.Disconnected
         val transport = synchronized(NotionStore) {
             if (changes.value != generation || owner != currentOwner(c)) return@operation WorkState.AccessLost
@@ -104,7 +105,7 @@ internal object GleanWorkStore {
             check(active() && blocked(c) == null && synchronized(NotionStore) { changes.value == generation && currentOwner(c) == owner })
             transport.send(method, path, body)
         }, maxAttempts = 1)
-        GleanWorkPull(reader).load(previous, selected)
+        SavedNotionPull(reader).load(previous, selected, requestedTitle)
     }
 
     @Synchronized fun importDocument(c: Context, generation: Long, uri: Uri): WorkState = operation(c, generation) { owner, previous ->
@@ -115,7 +116,7 @@ internal object GleanWorkStore {
         val name = c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: return@operation WorkState.Mismatch
-        GleanWorkPage.importFile(name, digest(uri.toString().toByteArray()), previous?.id) {
+        SavedNotionPage.importFile(name, digest(uri.toString().toByteArray()), previous?.id, previous?.title) {
             requireNotNull(c.contentResolver.openInputStream(uri))
         }
     }

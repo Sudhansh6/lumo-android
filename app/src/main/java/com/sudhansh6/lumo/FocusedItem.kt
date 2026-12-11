@@ -78,7 +78,10 @@ internal fun FocusedNotificationScreen(state: FocusedNotificationActivity) {
     FocusedItem("Notification preview", preview, state.notice) {
         if (reply == null) FocusedItemActions(
             if (item != null && InboxReply.eligible(item)) FocusedItemAction("Reply", state::startReply) else null,
-            source?.let { FocusedItemAction("Open $it", state::openProvider) },
+            source?.let {
+                if (state.appFallback) FocusedItemAction("Open app: $it", state::openProviderApp)
+                else FocusedItemAction(if (item?.isWebPreview == true) "Open $it" else "Open original notification", state::openProvider)
+            },
             if (item != null && !item.ongoing && !NotificationTap.providerOnly(item)) FocusedItemAction("Dismiss notification", state::dismissItem) else null,
             state::finish, !state.confirmingReply)
         else ReplyEditor(reply, state)

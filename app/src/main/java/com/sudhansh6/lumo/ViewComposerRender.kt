@@ -13,7 +13,7 @@ import java.time.ZonedDateTime
  */
 /** How the page refers to a catalog cue: an opaque [token] the bridge resolves, and the app's real icon (data URI or ""). */
 data class CueRef(val token: String, val icon: String = "")
-data class HomeShortcutLink(val id: String, val title: String)
+data class HomeShortcutLink(val id: String, val title: String, val primary: Boolean = false)
 
 /** Immutable scoped inputs, already fingerprinted. HomeLoad owns fragment reuse and DOM updates. */
 data class HomeSection(val id: String, val fingerprint: String, val more: Boolean = false, val render: () -> String)
@@ -53,15 +53,14 @@ internal object HomeRenderer {
             add(HomeSection(id, fingerprint, more) { if (enabled) buildString(render) else "" })
         }
         fun rows(section: String) = local.skills.filter { it.skill.show.section == section }
-        // Home and each pinned Focus are tabs, like the demo: a Focus is this same Home scoped to it, and Home is one tap
-        // away. The open Focus's ⋯ holds every Focus control.
+        // Always show Home and the add button, even before anyone has created a Focus.
         val tabbed = local.focuses.filter { it.pinned }
-        if (tabbed.isNotEmpty() || local.collectionId != null) part("tabs", inputs = listOf(tabbed, local.collectionId, local.collectionTitle)) {
+        part("tabs", inputs = listOf(tabbed, local.collectionId, local.collectionTitle)) {
             append(focusTabs(tabbed, local.collectionId, local.collectionTitle))
         }
         // The Focus's own gathered items: skills only add to a scope, they never decide what belongs in it.
-        if (local.collectionId == FocusStore.WORK_ID) part("work-notes") {
-            section("Work notes", listOf("<button class=\"row\" data-action=\"notes.work\">${glyph("note")}${text("Glean work notes", "Pages and meetings from Glean")}</button>"))
+        if (local.collectionId == FocusStore.LEGACY_WORK_ID) part("work-notes") {
+            section("Work notes", listOf("<button class=\"row\" data-action=\"notes.work\">${glyph("note")}${text("Saved Notion page", "Read-only copy on this device")}</button>"))
         }
         if (local.collectionId != null) part("in-focus", inputs = listOf(local.focusItems, local.focusStatus)) { append(focusItems(local.focusItems, local.focusStatus, now.zone)) }
         fun rowInputs(rows: List<SkillHit>) = rows.map { hit ->
@@ -103,8 +102,15 @@ internal object HomeRenderer {
             else if (local.focuses.isEmpty()) append("<div class=\"section section-heading\">$ADD_FOCUS</div>")
         }
         part("pages", enabled = UiHomeSectionId.RECENT_NOTES in visible, inputs = local.pages) { if (local.pages.isNotEmpty()) append(pageChips(local.pages)) }
-        part("shortcuts", more = true, enabled = UiHomeSectionId.PINNED_SHORTCUTS in visible, inputs = shortcuts) {
-            section("Shortcuts", shortcuts.map { "<button class=\"row\" data-action=\"home.shortcut\" data-id=\"${attr(it.id)}\">${glyph("link")}${text(it.title, "")}</button>" })
+        fun shortcutRows(pins: List<HomeShortcutLink>) = pins.map {
+            "<button class=\"row\" data-action=\"home.shortcut\" data-id=\"${attr(it.id)}\">${glyph("link")}${text(it.title, "")}</button>"
+        }
+        val showShortcuts = local.collectionId == null && UiHomeSectionId.PINNED_SHORTCUTS in visible
+        part("pinned", enabled = showShortcuts, inputs = shortcuts.filter { it.primary }) {
+            section("Pinned", shortcutRows(shortcuts.filter { it.primary }))
+        }
+        part("shortcuts", more = true, enabled = showShortcuts, inputs = shortcuts.filterNot { it.primary }) {
+            section("Shortcuts", shortcutRows(shortcuts.filterNot { it.primary }))
         }
         part("reading", more = true, enabled = UiHomeSectionId.READING in visible, inputs = reading) {
             section("Reading", reading.filter { HomeSpecRules.isSafeUri(it.uri) }.map { "<button class=\"row\"${target(it.uri, "")}>${glyph("link")}${text(it.title, "")}</button>" })
@@ -118,14 +124,25 @@ internal object HomeRenderer {
     /** Stateless assembly loop. The caller may resolve unchanged fingerprints to an old fragment. */
     fun assemble(sections: List<HomeSection>, fragment: (HomeSection) -> String = { it.render() }): String = buildString {
         append("<section class=\"page\" data-page-id=\"home\">")
+        sections.firstOrNull { it.id == "tabs" }?.let { append(fragment(it)) }
+        append("<div class=\"focus-swipe-track\">")
+        append(body(sections, fragment))
+        append("</div></section>")
+    }
+
+    /** Same renderer for a live tab and its inert, pre-rendered swipe neighbor. */
+    private fun body(sections: List<HomeSection>, fragment: (HomeSection) -> String = { it.render() }): String = buildString {
         val more = StringBuilder()
         for (section in sections) {
+            if (section.id == "tabs") continue
             val html = fragment(section)
             if (section.more) more.append(html) else append(html)
         }
         if (more.isNotEmpty()) append("<details class=\"how\"><summary>More${glyph("chevron")}</summary><div class=\"how-body\">$more</div></details>")
-        append("</section>")
     }
+
+    fun neighbor(id: String?, sections: List<HomeSection>): String =
+        "<template data-focus-neighbor=\"${attr(id.orEmpty())}\">${body(sections)}</template>"
 
     /**
      * One Home row (P11, P17): app icon · who/what · a one-line gist · the one action that does the thing. Everything
@@ -151,9 +168,11 @@ internal object HomeRenderer {
             else -> item.title.trim().let { if (BARE_ADDRESS.matches(it)) displaySender(it) else it }.ifBlank { app ?: hit.skill.label }
         }
         val order = if (hit.skill.id in setOf("orders", "returns")) TypedCardRules.orderGist("${item.title}\n${item.text}") else null
+        val authored = SkillEngine.displayDetail(item, hit.skill)
         val gist = when {
             code -> "Open its source to view it"
             skillGroup -> senders.joinToString(", ")
+            authored.isNotBlank() -> authored
             order != null -> order
             item.source == "calendar" -> java.time.Instant.ofEpochMilli(item.at).atZone(zone)
                 .format(java.time.format.DateTimeFormatter.ofPattern(if ("all-day" in item.facts) "EEE '· all day'" else "EEE HH:mm")) + item.place.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()
@@ -164,8 +183,9 @@ internal object HomeRenderer {
         val icon = when { item.source == "calendar" -> "event"; "arrival" in item.facts || "trip" in item.facts -> "flight"
             "person" in item.facts -> "person"; item.source == "mail" || "mail" in item.facts -> "mail"; else -> "project" }
         val actions = hit.skill.show.actions.withIndex().filter { (_, action) ->
-            !(action.tool == "ride" && (action.to == "{place}" && item.place.isBlank() || action.to == "{origin}" && item.origin.isBlank())) &&
-                (action.tool != "reply" || !code && ("reply" in item.facts || item.source == "mail"))
+            !(action.tool == "directions" && (action.to.isBlank() || action.to == "home" && !home.homeSet)) &&
+                !(action.tool in setOf("ride", "directions") && (action.to == "{place}" && item.place.isBlank() || action.to == "{origin}" && item.origin.isBlank())) &&
+                (action.tool != "reply" || !code && "reply" in item.facts)
         }
         // A group stands for several posts, so its one action opens the app rather than answering only the first.
         val primary = (if (count > 1) actions.firstOrNull { it.value.tool == "open" } else null)
@@ -202,8 +222,8 @@ internal object HomeRenderer {
     internal fun focusTabs(focuses: List<FocusCard>, active: String?, activeTitle: String?): String = buildString {
         append("<div class=\"section tabs-row\"><nav class=\"tabs\" role=\"tablist\" data-focus-row=\"tabs\">")
         append("<button class=\"tab${if (active == null) " on" else ""}\" role=\"tab\" aria-selected=\"${active == null}\" data-action=\"focus.exit\">Home</button>")
-        // Work leads, after Home, as in the demo.
-        val shown = focuses.sortedBy { it.id != FocusStore.WORK_ID }.toMutableList()
+        // User-created tabs stay in their saved order.
+        val shown = focuses.toMutableList()
         if (active != null && shown.none { it.id == active }) shown += FocusCard(active, activeTitle.orEmpty(), "project", "")
         for (f in shown) {
             val on = f.id == active
@@ -211,7 +231,7 @@ internal object HomeRenderer {
             if (f.dot && !on) append("<i class=\"tab-dot\" aria-label=\"New\"></i>")
             append("</button>")
         }
-        append("<button class=\"tab tab-add\" data-action=\"focus.add\" aria-label=\"Add a focus\">+</button></nav>")
+        append("</nav><button class=\"tab-add\" type=\"button\" data-action=\"focus.add\" aria-label=\"Add a focus\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v14M5 12h14\"/></svg></button>")
         if (active != null) append("<button class=\"focus-options tab-more\" data-action=\"focus.options\" data-id=\"${attr(active)}\" aria-label=\"${attr(activeTitle.orEmpty())} options\" aria-haspopup=\"dialog\">⋯</button>")
         append("</div>")
     }

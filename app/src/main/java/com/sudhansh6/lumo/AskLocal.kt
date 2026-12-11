@@ -49,26 +49,27 @@ internal object AskLocal {
             }
             is MomentAction.Intent -> {
                 val place = cleanPlace(action.prefill.destination) ?: return null
-                val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(place)))
-                val handler = pm.resolveActivity(geo, PackageManager.MATCH_DEFAULT_ONLY)
-                if (handler != null) {
-                    ResolvedCue(geo, "Directions in ${handler.loadLabel(pm)}", runCatching { handler.loadIcon(pm) }.getOrNull())
-                } else {
-                    val web = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
-                        .appendQueryParameter("api", "1").appendQueryParameter("destination", place).build()
-                    ResolvedCue(Intent(Intent.ACTION_VIEW, web), "Directions on the web", null)
-                }
+                val destination = MomentActions.normalizedDestination(place) ?: return null
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(MomentActions.directionsUrl(destination)))
+                val maps = Intent(intent).setPackage(AppCues.MAPS)
+                val handler = pm.resolveActivity(maps, PackageManager.MATCH_DEFAULT_ONLY)
+                if (handler != null) ResolvedCue(maps, "Directions in Maps", runCatching { handler.loadIcon(pm) }.getOrNull())
+                else ResolvedCue(intent, "Directions on the web", null)
             }
             is MomentAction.Inline -> null
         }
     }
 
     /** Called only from the user's tap on the cue. */
-    fun open(context: Context, cue: ResolvedCue): Boolean = runCatching {
-        context.startActivity(Intent(cue.intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.recoverCatching {
-        context.startActivity(Intent(cue.intent).setPackage(null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
+    fun open(context: Context, cue: ResolvedCue): Boolean {
+        if (context.phoneLocked()) return false
+        return runCatching {
+            context.startActivity(Intent(cue.intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.recoverCatching {
+            check(!context.phoneLocked() && cue.intent.data?.scheme == "https")
+            context.startActivity(Intent(cue.intent).setPackage(null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+    }
 
     // Match whole requests: a question, a condition or a sender-specific request is not a global setting.
     private val stopWords = setOf(

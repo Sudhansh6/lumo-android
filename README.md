@@ -5,7 +5,7 @@
 A proactive AI assistant that becomes your Android phone's interface. One bar to search or ask, and a Home that shows
 only what needs you right now.
 
-**Project page and interactive demo: [sudhansh6.github.io/projects/lumo](https://sudhansh6.github.io/projects/lumo/)**
+**Project page and interactive demo: [sudhansh6.github.io/projects/lumo](https://sudhansh6.github.io/projects/lumo/)** · [Changelog](CHANGELOG.md) · [Agent context](docs/design/AGENT_CONTEXT.md)
 
 Phones still work the way they did before AI: a grid of separate apps, and getting one thing done often means opening
 three of them and remembering the rest yourself. Lumo replaces the home screen with an assistant that knows your
@@ -19,7 +19,7 @@ that runs every day on my own phone; many parts are still rough.
   "flights sfo to portland next friday" already knows the route and the day.
 - **A Home that changes with your day.** The next meeting, a message waiting on you, a package arriving, a return to
   drop off, the apps you usually open now. Everything else waits in the Notification Center.
-- **Focuses.** One page for each part of life, like Work or an upcoming trip. A trip page gathers the boarding pass,
+- **Focuses.** A fresh installation starts with just Home. Add a Focus for any part of life, like an upcoming trip. A trip page gathers the boarding pass,
   the hotel, the plans and the messages about it from every app.
 - **Notes that become context.** Double-press the side key and talk to save a voice note, or have a live voice
   conversation. Notes, chats, messages, mail, notifications and events all become context Lumo can search and reason

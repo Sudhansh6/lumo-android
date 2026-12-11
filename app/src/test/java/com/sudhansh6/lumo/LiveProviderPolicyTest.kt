@@ -13,6 +13,12 @@ class LiveProviderPolicyTest {
     private val settings = AiSettings(providerPreset = "Gemini", baseUrl = ProviderPresets.baseUrl("Gemini"),
         apiKey = "fake-google", model = "fake-text", openAiKey = "fake-openai")
 
+    @Test fun geminiLiveDoesNotRequireATextOrTranscriptionModel() {
+        val cfg = checkNotNull(LiveProviderPolicy.config(gemini, settings.copy(model = "", transcribeModel = null,
+            geminiLiveModel = "models/gemini-native-audio")))
+        assertEquals("models/gemini-native-audio", cfg.settings.geminiLiveModel)
+    }
+
     @Test fun legacyInstallKeepsGeminiAndDoesNotMigrateMicrophoneConsent() {
         val previous = CloudConsent.restore(1, true, CloudSource.ASK.bit)
         val grants = setOf("live_microphone") // The entire pre-upgrade microphone grant store.

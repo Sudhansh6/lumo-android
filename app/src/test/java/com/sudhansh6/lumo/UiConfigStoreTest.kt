@@ -167,7 +167,7 @@ class UiConfigStoreTest {
         val patch = preview.getValue("patch").jsonArray
         val applied = checkNotNull(store.update(before.revision) { InterfacePatch.apply(it, patch) })
         assertEquals(skill, applied.config.skills.single().copy(origin = ""))
-        assertTrue(applied.config.skills.single().origin.startsWith("Made in Ask · "))
+        assertTrue(applied.config.skills.single().origin.startsWith("Made by Agent · "))
         store.update { it.copy(skills = it.skills.map { row -> row.copy(enabled = false) }) }
         assertTrue(!store().load().config.skills.single().enabled)
         assertTrue(store.undo()!!.config.skills.single().enabled)

@@ -85,10 +85,10 @@ fun rememberAskSession(): AskSession {
  * empty state, or a drag of the thread, hides the keyboard. The host draws the canvas.
  */
 @Composable
-fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, modifier: Modifier = Modifier) {
+fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val turns = session.turns
     val focus = session.focusScope
-    val title = focus?.title ?: "Ask"
+    val title = focus?.title ?: "Agent"
     val list = rememberLazyListState()
     val lastCardId = turns.lastOrNull { it.card != null }?.id
     val input = rememberDockedInputState()
@@ -131,17 +131,18 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, mo
     }
     val submit = {
         if (draft.text.isNotBlank() && !session.busy && !session.saving) {
+            input.dismiss()
             session.sendDraft(draft)
             draft = AskDraft()
         }
     }
     DismissDockedInputOnDrag(input, list.interactionSource)
     LaunchedEffect(turns.size, turns.lastOrNull()?.state) {
-        if (turns.isNotEmpty()) list.animateScrollToItem(turns.size)
+        if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex)
     }
     Column(modifier.fillMaxSize()) {
-        // Ask's one row under the shell header: the title, the saved chats, and the chat's ⋮ whenever there is one.
-        PageBar(null, title = title) {
+        // Agent's sole header: Back, title, saved chats, and the chat's ⋮ whenever there is one.
+        PageBar({ input.dismiss(); onClose() }, title = title) {
             DockedInputButton(AskIcons.history, "Chats", Color.Transparent, LumoPalette.Label2) { input.dismiss(); onHistory() }
             if (turns.isNotEmpty() || focus != null) ChatMenu(session, onClear = { draft = AskDraft(); session.reset() })
         }
@@ -254,7 +255,7 @@ private fun LumoTurn(turn: AskTurn, showCard: Boolean, session: AskSession) {
     when (turn.state) {
         AskTurnState.PENDING -> BreathingDot(Modifier.padding(horizontal = ReadingInset, vertical = LumoSpace.compact))
         AskTurnState.NO_MODEL -> Text(
-            "Add a model in Settings to ask Lumo.",
+            "Set an OpenRouter key and choose a model in Settings → AI to use Agent.",
             Modifier.padding(horizontal = ReadingInset),
             style = LumoType.body,
             color = LumoPalette.Label2
@@ -375,7 +376,7 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
         session.workReply(turn.id)?.destinations?.forEach { destination ->
             QuietPill(destination.label, {
                 val reply = session.workReply(turn.id)
-                if (reply != null && destination in reply.destinations && GleanWorkStore.blocked(context) == null) {
+                if (reply != null && destination in reply.destinations && SavedNotionStore.blocked(context) == null) {
                     if (destination == WorkDestination.CONNECT || destination == WorkDestination.REPAIR) {
                         context.startActivity(ConnectorsActivity.workIntent(context))
                     } else NotesRoute.openWork(destination, reply.generation, reply.matches)
@@ -435,7 +436,7 @@ private fun EditBar(edit: AskEdit, onApply: () -> Unit, onDismiss: () -> Unit, o
             AskEditState.STALE -> Status("Your layout changed since this preview, so nothing was applied. Ask again.")
             AskEditState.FAILED -> Status("Lumo couldn't save that change. Nothing changed.")
             AskEditState.DISMISSED -> Status("Not applied.")
-            AskEditState.UNAVAILABLE -> Status("Lumo can't change the interface from Ask yet. Nothing changed.")
+            AskEditState.UNAVAILABLE -> Status("Lumo can't change the interface through Agent yet. Nothing changed.")
         }
     }
 }

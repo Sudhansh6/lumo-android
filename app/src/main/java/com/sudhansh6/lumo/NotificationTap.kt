@@ -46,6 +46,9 @@ internal object NotificationTap {
         }
     }
 
+    internal fun exactContentEligible(creatorPackage: String?, sourcePackage: String, startsActivity: Boolean, providerOnly: Boolean) =
+        !providerOnly && startsActivity && creatorPackage == sourcePackage
+
     enum class Destination { PREVIEW, EDIT_REPLY, SOURCE }
     fun destination(item: LumoNotificationItem, mode: NotificationDetailMode, explicitReply: Boolean) = when {
         !item.isWebPreview && providerOnly(item) -> Destination.SOURCE

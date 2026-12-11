@@ -20,7 +20,10 @@ data class UiConfig(
     val notificationDetailMode: NotificationDetailMode = NotificationDetailMode.FOCUSED,
     val homePage: LauncherHomePage = LauncherHomePage(),
     val launcherQueries: Map<String, LauncherFeedQuery> = LauncherProject.defaults,
-    val searchRanking: UiSearchRanking = UiSearchRanking()
+    val searchRanking: UiSearchRanking = UiSearchRanking(),
+    val homeSignalPolicy: HomeSignalPolicy = HomeSignalPolicy(),
+    val authoredConnectors: Map<String, AuthoredConnector> = emptyMap(),
+    val sourcePresentation: Map<String, SourcePresentation> = emptyMap()
 )
 
 /** R13: Search's ranking weights, Lumo-editable through change_interface. Defaults are the tuned values. */
@@ -174,7 +177,8 @@ data class UiPinnedShortcut(
     val id: String,
     @SerialName("package") val packageName: String? = null,
     val url: String? = null,
-    val actionId: UiDestination? = null
+    val actionId: UiDestination? = null,
+    val label: String? = null
 )
 
 internal object UiConfigValidator {
@@ -203,13 +207,18 @@ internal object UiConfigValidator {
             shortcut.packageName?.let { validatePackage(it, "$path/package") }
             shortcut.url?.let { validateUrl(it, "$path/url") }
             shortcut.actionId?.let { validateAction(it, "$path/actionId") }
-            shortcut
+            require(shortcut.label == null || shortcut.label.trim().length in 1..48) { "$path/label must be 1–48 characters." }
+            shortcut.copy(label = shortcut.label?.trim())
         }
         checkUnique(shortcuts.map { it.id }, "/pinnedShortcuts")
         require(config.skills.size <= 100) { "At most 100 saved skills." }
         checkUnique(config.skills.map { it.id }, "/skills")
         config.skills.forEach(SkillEngine::validate)
         require(config.homePlace.length <= 240)
+        require(config.authoredConnectors.size <= 16 && config.authoredConnectors.keys.all(WebSourceIds::isSafe))
+        config.authoredConnectors.values.forEach(AuthoredConnector::validated)
+        require(config.sourcePresentation.size <= SourcePresentation.LIMIT && config.sourcePresentation.keys.all { SourcePresentation.validKey(it) })
+        config.sourcePresentation.values.forEach(SourcePresentation::validated)
         return LauncherProject.validate(config.copy(
             controlCenter = tiles,
             homeSections = config.homeSections.toList(),
@@ -217,6 +226,7 @@ internal object UiConfigValidator {
             statusRow = listOf(UiStatusItem.TIME) + config.statusRow.filter { it != UiStatusItem.TIME }.distinct(),
             pinnedShortcuts = shortcuts,
             skills = config.skills.toList(),
+            homeSignalPolicy = config.homeSignalPolicy.validated(),
             searchRanking = config.searchRanking.let { r ->
                 require(r.halfLifeDays.size <= 24 && r.halfLifeDays.keys.all { Regex("[a-z_]{1,24}").matches(it) }) { "/searchRanking/halfLifeDays: up to 24 lower-case source ids." }
                 r.copy(openBoost = r.openBoost.coerceIn(0.0, 1.0), agentBoost = r.agentBoost.coerceIn(0.0, 1.0),

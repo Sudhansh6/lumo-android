@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -51,11 +53,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -72,6 +76,8 @@ internal class NotesSheetState(density: Density, private val scope: CoroutineSco
 
     val offset: Float get() = anchored.offset.let { if (it.isNaN()) height else it }
     val progress: Float get() = if (height <= 0f) 0f else (1f - offset / height).coerceIn(0f, 1f)
+
+    val isVisible: Boolean get() = progress > 0f || anchored.targetValue == SheetValue.OPEN
 
     fun updateHeight(value: Float) {
         if (value == height) return
@@ -184,7 +190,11 @@ internal fun WritePill(state: NotesSheetState, onTap: () -> Unit, onHold: () -> 
 internal fun NotesSheet(state: NotesSheetState, modifier: Modifier = Modifier) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    val visible by remember(state) { derivedStateOf { state.progress > 0f || state.anchored.targetValue == SheetValue.OPEN } }
+    val visible by remember(state) { derivedStateOf { state.isVisible } }
+    val density = LocalDensity.current
+    val systemTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    // Leave the real Android shade alone. Start the in-app handle below both status rows.
+    val sheetTop = maxOf(LocalStatusInset.current, systemTop + LumoSpace.tight)
     val pullToClose = remember(state) { sheetScrollConnection(state) }
     SnapTick(state.anchored)
     LaunchedEffect(state) {
@@ -198,7 +208,7 @@ internal fun NotesSheet(state: NotesSheetState, modifier: Modifier = Modifier) {
         // The scrim is one rect drawn with alpha in the draw phase: a fading full-screen layer cost an
         // offscreen pass per frame.
         if (visible) Box(Modifier.fillMaxSize().drawBehind { drawRect(LumoPalette.Scrim, alpha = state.progress) })
-        Box(Modifier.fillMaxSize().padding(top = LocalStatusInset.current).onSizeChanged { state.updateHeight(it.height.toFloat()) }) {
+        Box(Modifier.fillMaxSize().padding(top = sheetTop).onSizeChanged { state.updateHeight(it.height.toFloat()) }) {
             run {
                 Column(
                     Modifier
@@ -209,10 +219,16 @@ internal fun NotesSheet(state: NotesSheetState, modifier: Modifier = Modifier) {
                         .nestedScroll(pullToClose)
                 ) {
                     Box(
-                        Modifier.fillMaxWidth().height(24.dp).anchoredDraggable(state.anchored, Orientation.Vertical, interactionSource = state.dragSource),
+                        Modifier.fillMaxWidth().height(LumoSpace.actionHeight)
+                            .anchoredDraggable(state.anchored, Orientation.Vertical, interactionSource = state.dragSource)
+                            .clickable(enabled = visible, role = Role.Button, onClick = state::close),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(GrabberSize).clip(CircleShape).background(LumoPalette.Label3))
+                        Box(
+                            Modifier.align(Alignment.TopCenter).padding(top = LumoSpace.tight)
+                                .size(GrabberSize).clip(CircleShape).background(LumoPalette.Label3)
+                        )
+                        Text("Back to Home", style = LumoType.body, color = LumoPalette.Label)
                     }
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         CompositionLocalProvider(LocalNotesWriteIntent provides state.writeIntent) { NotesScreen(onClose = state::close, active = visible) }

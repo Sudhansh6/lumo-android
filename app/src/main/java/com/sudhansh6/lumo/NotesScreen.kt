@@ -121,7 +121,8 @@ private sealed interface FeedRow {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: Boolean = active) {
+internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: Boolean = active,
+                        focus: Focus? = null, header: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -174,9 +175,20 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
     // The month filter only changes which of the loaded days are shown. An interrupted jump must
     // never leave newly unfiltered headings on screen without their bodies. Paging and jumps share
     // one monotonically growing window so a slower page load cannot replace a newer jump's rows.
+    fun persistText(key: TextRunKey, text: String): Journal = if (focus == null)
+        NoteStore.saveTextRun(context, key.date, key.afterEmbedPath, text)
+    else FocusJournalStore.save(context.filesDir, focus.id, key.date, key.afterEmbedPath, text)
+    fun persistDates(date: LocalDate): Journal = if (focus == null) NoteStore.promoteDates(context, date)
+    else FocusJournalStore.promote(context.filesDir, focus.id, date, LocalDate.now())
+
     suspend fun reload(fresh: Boolean, minimumCount: Int = loadedCount) = loadLock.withLock {
         val count = maxOf(loadedCount, minimumCount)
         val (newIndex, loaded) = withContext(Dispatchers.IO) {
+            if (focus != null) {
+                val source = FocusJournalStore.read(context.filesDir, focus.id, LocalDate.now())
+                val days = JournalDays.index(source)
+                return@withContext days to source.only(JournalDays.days(days, LocalDate.now(), thisMonth = false).take(count).toSet())
+            }
             if (fresh) NoteStore.ensureToday(context, LocalDate.now()).also { runCatching { NoteStore.reindexPlainOnce(context.applicationContext) } }
             val dayIndex = NoteStore.journalDays(context)
             val dates = JournalDays.days(dayIndex, LocalDate.now(), thisMonth = false).take(count).toSet()
@@ -210,7 +222,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
         saveJobs[key]?.cancel()
         saveJobs[key] = scope.launch {
             delay(350)
-            val saved = withContext(Dispatchers.IO) { NoteStore.saveTextRun(context, key.date, key.afterEmbedPath, text) }
+            val saved = withContext(Dispatchers.IO) { persistText(key, text) }
             if (pendingEdits[key] == text) {
                 pendingEdits.remove(key)
                 saveJobs.remove(key)
@@ -225,7 +237,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
         scope.launch {
             saveJobs[key]?.join()
             val before = journal
-            val promoted = withContext(Dispatchers.IO) { NoteStore.promoteDates(context, key.date) }
+            val promoted = withContext(Dispatchers.IO) { persistDates(key.date) }
             if (promoted.only(setOf(key.date)) != before.only(setOf(key.date))) { chunkPlans.clear(); reload(fresh = false) }
         }
     }
@@ -316,7 +328,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
         reload(fresh = true)
         ready = true
         if (!sheetOpen) return@LaunchedEffect
-        landJournalVisit(snapshotFlow { visible to dayRequest }, ::showDay, NotesRoute::consumeDay) {
+        landJournalVisit(snapshotFlow { visible to dayRequest.takeIf { focus == null } }, ::showDay, NotesRoute::consumeDay) {
             withFrameNanos { }
             showToday(animated = false)
         }
@@ -325,7 +337,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
     // NOTE-6: a Write-pill open lands on today with the cursor at its end and the keyboard up.
     val writeIntent = LocalNotesWriteIntent.current
     LaunchedEffect(writeIntent) {
-        if (writeIntent == 0) return@LaunchedEffect
+        if (writeIntent == 0 || !active) return@LaunchedEffect
         snapshotFlow { ready }.first { it }
         showToday(animated = false)
         withFrameNanos { }
@@ -343,7 +355,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
     }
 
     LaunchedEffect(ready) {
-        if (!ready) return@LaunchedEffect
+        if (!ready || focus != null) return@LaunchedEffect
         LumoBus.events.collect { event ->
             when (event.type) {
                 "note.saved" -> { reload(fresh = true); mediaRefresh++ }
@@ -367,8 +379,8 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
             val unsaved = pendingEdits.toMap()
             pendingEdits.clear()
             if (unsaved.isNotEmpty()) CoroutineScope(Dispatchers.IO).launch {
-                unsaved.forEach { (key, text) -> NoteStore.saveTextRun(context.applicationContext, key.date, key.afterEmbedPath, text) }
-                unsaved.keys.map { it.date }.distinct().forEach { NoteStore.promoteDates(context.applicationContext, it) }
+                unsaved.forEach { (key, text) -> persistText(key, text) }
+                unsaved.keys.map { it.date }.distinct().forEach { persistDates(it) }
             }
             pendingDelete?.let { deleteJob?.cancel(); commitDelete(it) }
         }
@@ -387,7 +399,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
                 Modifier.fillMaxWidth().padding(horizontal = NoteType.gutter).padding(top = LumoSpace.small, bottom = LumoSpace.tight),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Journal", style = LumoType.pageTitle, color = LumoPalette.Label, modifier = Modifier.weight(1f))
+                Text(focus?.title ?: "Journal", style = LumoType.pageTitle, color = LumoPalette.Label, modifier = Modifier.weight(1f), maxLines = 1)
                 if (ready) MonthChip(
                     current = YearMonth.from(topDate),
                     months = JournalDays.months(index),
@@ -398,9 +410,10 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
                         }
                     },
                     // Every month does the same thing: the journal scrolls to its latest day (never a month page).
-                    onPick = { month -> control(NotesControl.Month(month.month, month.latest)) }
+                    onPick = { month -> if (focus == null) control(NotesControl.Month(month.month, month.latest)) else scope.launch { showDay(month.latest) } }
                 )
             }
+            header?.invoke()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (ready) JournalFeed(
                     rows = rows,
@@ -471,7 +484,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
                     }
                 }
             }
-            if (imeVisible) EditorDock(activeActions, slashQuery, onSlashClosed = { slashQuery = null })
+            if (imeVisible) EditorDock(activeActions, slashQuery, onSlashClosed = { slashQuery = null }, personalDestinations = focus == null)
         }
         AnimatedVisibility(
             visible = pendingDelete != null,

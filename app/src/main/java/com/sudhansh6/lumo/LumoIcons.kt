@@ -76,7 +76,7 @@ object LumoIcons {
             Named("Do not disturb", dnd), Named("Focus", focus), Named("Sleep", sleep), Named("Out", out), Named("Drive", drive),
             Named("Torch", torch), Named("Rotate", rotate), Named("Timer", timer), Named("Camera", camera),
             Named("Settings", settings), Named("Apps", apps), Named("Brightness", brightness), Named("Volume", volume), Named("Search", search),
-            Named("Ask", ask), Named("Orb", orb), Named("Mic", mic), Named("Note", note), Named("Journal", journal),
+            Named("Agent", ask), Named("Orb", orb), Named("Mic", mic), Named("Note", note), Named("Journal", journal),
             Named("Page", page), Named("Space", space), Named("Calendar", calendar), Named("Ride", ride), Named("Flight", flight),
             Named("Package", packageBox), Named("Food", food), Named("Payment", payment), Named("Link", link),
             Named("File", file), Named("Image", image), Named("Check", check), Named("Chevron", chevron), Named("Close", close), Named("More", more)

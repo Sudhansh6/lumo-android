@@ -108,7 +108,7 @@ class WebSitesTest {
             WebContextItem("w-1", "c:g", "[Test] Climbing club", "Ravi: rope check", at(19, 16), 1, "https://web.whatsapp.com/", previewSender = "Ravi"),
             WebContextItem("w-1", "c:r", "[Test] Read chat", "done", at(19, 15), 0, "https://web.whatsapp.com/"),
             WebContextItem("w-1", "c:o", "[Test] Old", "last week", at(12, 15), 4, "https://web.whatsapp.com/"),
-        ).map { it.copy(previewDirection = PreviewDirection.INCOMING, listScope = ChatListScope.ACTIVE) }
+        ).map { it.copy(previewDirection = PreviewDirection.INCOMING, listScope = ChatListScope.ACTIVE, sourceMessageAt = it.ts) }
         val feed = WebMessages.feed(chats, whatsapp, now, emptyMap(), "com.example.icon")
         assertEquals(listOf("web:w-1:c:a", "web:w-1:c:g"), feed.map { it.key })
         val asha = feed[0]
@@ -127,7 +127,7 @@ class WebSitesTest {
         // Dismissed: hidden until a newer message; snoozed: hidden until the time passes.
         val dismissed = WebMessages.hide(emptyMap(), "web:w-1:c:a", at(19, 17), Long.MAX_VALUE)
         assertEquals(listOf("web:w-1:c:g"), WebMessages.feed(chats, whatsapp, now, dismissed, "x").map { it.key })
-        val newer = chats.map { if (it.thread == "c:a") it.copy(ts = at(19, 18)) else it }
+        val newer = chats.map { if (it.thread == "c:a") it.copy(ts = at(19, 18), sourceMessageAt = at(19, 18)) else it }
         assertEquals(2, WebMessages.feed(newer, whatsapp, now, dismissed, "x").size)
         val snoozed = WebMessages.hide(emptyMap(), "web:w-1:c:a", at(19, 17), now + 60_000)
         assertEquals(1, WebMessages.feed(chats, whatsapp, now, snoozed, "x").size)

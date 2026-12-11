@@ -11,10 +11,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,19 +46,18 @@ internal object AiProviderTabs {
     val openAi = ProviderFields(
         AiProviderKind.OPENAI, { it.openAiKey }, { s, v -> s.copy(openAiKey = v) }, { it.openAiModel }, { s, v -> s.copy(openAiModel = v) },
         { it.openAiThinking }, { s, v -> s.copy(openAiThinking = v) },
-        { key -> AiRouter.openAiTextModels(ModelDiscovery.connect(ProviderPresets.baseUrl("OpenAI"), key)) }
+        { key -> ModelDiscovery.connect(ProviderPresets.baseUrl("OpenAI"), key) }
     )
     val gemini = ProviderFields(
         AiProviderKind.GEMINI, { it.apiKey }, { s, v -> gemini(s).copy(apiKey = v) }, { it.model }, { s, v -> gemini(s).copy(model = v) },
         { it.geminiThinking }, { s, v -> s.copy(geminiThinking = v) },
-        // Gemini's own list (GET v1beta/models), not the OpenAI-compat /models that 404s; saved for the daily refresh.
-        { key -> withContext(Dispatchers.IO) { GeminiClient.discoverGeminiModels(key) }.also { GeminiModels.save(it) } }
+        { key -> withContext(Dispatchers.IO) { GeminiClient.discoverGeminiLiveModels(key) } }
     )
 
     val openRouter = ProviderFields(
         AiProviderKind.OPENROUTER, { it.openRouterKey }, { s, v -> s.copy(openRouterKey = v) },
-        { it.openRouterModel }, { s, v -> s.copy(openRouterModel = v) },
-        { it.openRouterThinking }, { s, v -> s.copy(openRouterThinking = v) },
+        { it.openRouterAskModel }, { s, v -> s.copy(openRouterAskModel = v) },
+        { it.openRouterAskThinking }, { s, v -> s.copy(openRouterAskThinking = v) },
         { _ -> withContext(Dispatchers.IO) { OpenRouterModels.discover() } }
     )
 
@@ -81,55 +78,38 @@ internal fun SettingsAiPage(
     cloudConsent: CloudConsent, onAllow: (AiProviderKind) -> Unit
 ) {
     val context = LocalContext.current
-    val settings = editor.settings
     SettingsSection("Home refresh") {
         BrainRunRow("Run Home now") { HomeRefresh.runNow(context) }
         SettingsFootnote("Home always updates from this phone. A cloud provider can add cards only from the sources you allow.", LumoPalette.Label2)
     }
-    // R4: one row per job, each with its own model and effort. Text always goes through OpenRouter (zero retention).
-    SettingsSection("Models") {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val connection = connections[AiProviderKind.OPENROUTER] ?: ProviderConnection()
+    SettingsSection("Text models") {
         if (cloudConsent.enabled && AiProviderKind.OPENROUTER !in cloudConsent.providers) {
-            SettingActionRow("Allow OpenRouter for text and decisions", "Allow", { onAllow(AiProviderKind.OPENROUTER) })
+            SettingActionRow("Allow OpenRouter for text", "Allow", { onAllow(AiProviderKind.OPENROUTER) })
             SettingDivider()
         }
-        var open by rememberSaveable { mutableStateOf<String?>(null) }
-        val listed = connections[AiProviderKind.OPENROUTER]?.models.orEmpty()
         ModelRoles.all.forEach { role ->
-            ModelRoleRow(role, editor, listed, open == role.title) { open = if (open == role.title) null else role.title }
+            ModelRoleRow(role, editor, connection.models, open == role.title) { open = if (open == role.title) null else role.title }
             SettingDivider()
         }
-        SettingActionRow("Voice notes", "On this phone")
-        SettingDivider()
-        LiveProviderRows(cloudConsent)
-        SettingsFootnote("Text uses only OpenRouter with zero data retention, after codes are dropped and identifiers masked on this phone. Nothing leaves the phone for a job until Cloud AI allows it.", LumoPalette.Label2)
-        SettingsFootnote("Keys are stored encrypted on this phone and never logged. Changes save as you make them.")
+        SettingsFootnote("The same Small model handles everyday requests and background work. Background effort never exceeds Low.", LumoPalette.Label2)
     }
-
-    val tabs = AiProviderTabs.all.map { if (it.kind.supportsLive) "${it.kind.label} Live" else it.kind.label }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    SettingsTabs(tabs, tab, { tab = it })
-    val fields = AiProviderTabs.all[tab.coerceIn(AiProviderTabs.all.indices)]
-    SettingsSection(fields.kind.label) {
-        ProviderTab(fields, editor, connections[fields.kind] ?: ProviderConnection()) { connections[fields.kind] = it }
-        if (fields.kind == AiProviderKind.OPENROUTER) {
-            SettingDivider()
-            SettingsFootnote("Zero data retention: on")
-            SettingActionRow("Credits", "Add OpenRouter credits", {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://openrouter.ai/settings/credits")))
-            })
-            val status by OpenRouterStatus.last.collectAsState()
-            val decisionsStatus by OpenRouterStatus.decisions.collectAsState()
-            LumoComponents.ListRow("Generation status", subtitle = status)
-            SettingDivider()
-            LumoComponents.ListRow("Privacy check status", subtitle = decisionsStatus)
-            SettingsFootnote("Only zero-retention endpoints are eligible. If none supports your model, the request fails; retention is never weakened.")
-        }
+    SettingsSection("OpenRouter connection") {
+        ProviderTab(AiProviderTabs.openRouter, editor, connection) { connections[AiProviderKind.OPENROUTER] = it }
+        SettingDivider()
+        val status by OpenRouterStatus.last.collectAsState()
+        val decisionsStatus by OpenRouterStatus.decisions.collectAsState()
+        LumoComponents.ListRow("Text status", subtitle = status)
+        SettingDivider()
+        LumoComponents.ListRow("Classifier status", subtitle = decisionsStatus)
+        SettingsFootnote("OpenRouter uses only zero data retention endpoints. You control which sources may use cloud AI in Privacy.")
     }
 }
 
 /** Choosing a destination never grants the microphone. That named approval happens only on the Live surface. */
 @Composable
-internal fun LiveProviderRows(consent: CloudConsent) {
+internal fun LiveProviderRows(consent: CloudConsent, details: @Composable (AiProviderKind) -> Unit) {
     val context = LocalContext.current
     var selected by remember { mutableStateOf(SettingsStore.liveProvider(context)) }
     var grant by remember(selected, consent) { mutableStateOf(selected?.let { SettingsStore.liveMicrophoneAllowed(context, it) } == true) }
@@ -146,26 +126,19 @@ internal fun LiveProviderRows(consent: CloudConsent) {
                 grant = SettingsStore.liveMicrophoneAllowed(context, kind)
             })
         }
+        details(kind)
     }
     SettingsFootnote(if (error) "Couldn’t save this change." else "Live uses only the selected provider. Changing it ends an active cloud session. Allow its microphone separately when you start Live.", LumoPalette.Label2)
 }
 
 @Composable
-private fun ProviderTab(fields: ProviderFields, editor: SettingsEditor, connection: ProviderConnection, onConnection: (ProviderConnection) -> Unit) {
+internal fun ProviderTab(fields: ProviderFields, editor: SettingsEditor, connection: ProviderConnection, onConnection: (ProviderConnection) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val settings = editor.settings
     val kind = fields.kind
     val key = fields.key(settings)
-    val model = fields.model(settings)
-    var reveal by remember { mutableStateOf(false) }
-    val choices = ReasoningChoices.forModel(kind, model)
-    // A level the model doesn't take (an older choice, a new model) moves to the nearest one it does.
-    LaunchedEffect(kind, model) {
-        val level = fields.thinking(editor.settings)
-        if (ReasoningChoices.coerce(choices, level) != level) editor.set { fields.withThinking(it, ReasoningChoices.coerce(choices, level)) }
-    }
-
+    var reveal by remember(kind) { mutableStateOf(false) }
     SettingInputRow("API key", key, { v -> editor.type { fields.withKey(it, v) }; if (connection.status != null) onConnection(connection.copy(status = null, failed = false)) }, editor::commit, secret = true, revealed = reveal, onReveal = { reveal = !reveal })
     SettingActionRow("Paste API key", "Paste", {
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -179,7 +152,7 @@ private fun ProviderTab(fields: ProviderFields, editor: SettingsEditor, connecti
         key.isBlank() -> "Add a key"
         connection.connecting -> "Checking\u2026"
         connection.failed -> "Try again"
-        else -> "Check key"
+        else -> if (kind == AiProviderKind.OPENROUTER) "Load model list" else "Check key"
     }
     SettingActionRow("Connection", connectValue, if (key.isBlank() || connection.connecting) null else ({
         editor.commit()
@@ -187,8 +160,9 @@ private fun ProviderTab(fields: ProviderFields, editor: SettingsEditor, connecti
         scope.launch {
             val next = try {
                 val models = fields.discover(key.trim())
-                val count = if (models.size == 1) "1 model found" else "${models.size} models found"
-                ProviderConnection(models, "$count. Generation not tested.")
+                val status = if (kind == AiProviderKind.OPENROUTER) "Catalog loaded. API key and generation were not tested."
+                    else "Connection checked. Voice generation was not tested."
+                ProviderConnection(models, status)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: CloudRequestBlocked) {
@@ -200,7 +174,7 @@ private fun ProviderTab(fields: ProviderFields, editor: SettingsEditor, connecti
         }
     }), valueColor = if (connection.failed) LumoPalette.Danger else null)
     connection.status?.let { SettingsFootnote(it, if (connection.failed) LumoPalette.Danger else LumoPalette.Label2) }
-    SettingsFootnote(if (kind == AiProviderKind.OPENROUTER) "Used for every text job above. Choose each job's model in Models."
+    SettingsFootnote(if (kind == AiProviderKind.OPENROUTER) "All cloud text uses this connection with zero data retention, only for the sources you allow. The key is stored encrypted on this phone."
         else "Used only for realtime Live voice.", LumoPalette.Label2)
 }
 
@@ -212,15 +186,13 @@ internal class ModelRole(
 )
 
 internal object ModelRoles {
-    val all = listOf(
-        ModelRole("Ask", "Everyday questions", { it.openRouterAskModel }, { s, v -> s.copy(openRouterAskModel = v) },
-            { it.openRouterAskThinking }, { s, v -> s.copy(openRouterAskThinking = v) }),
-        ModelRole("Ask harder", "Think harder, and Home or skill edits", { it.openRouterModel }, { s, v -> s.copy(openRouterModel = v) },
-            { it.openRouterThinking }, { s, v -> s.copy(openRouterThinking = v) }),
-        ModelRole("Home and background", "Home cards, Focus refresh and learning", { it.openRouterAutomaticModel }, { s, v -> s.copy(openRouterAutomaticModel = v) },
-            { it.openRouterAutomaticThinking }, { s, v -> s.copy(openRouterAutomaticThinking = v) }),
-        ModelRole("Privacy checks", "Decides what may leave the phone", { it.openRouterDecisionsModel }, { s, v -> s.copy(openRouterDecisionsModel = v) }),
-    )
+    val small = ModelRole("Small", "Everyday requests and background work", { it.openRouterAskModel },
+        { s, v -> s.copy(openRouterAskModel = v) }, { it.openRouterAskThinking }, { s, v -> s.copy(openRouterAskThinking = v) })
+    val reasoning = ModelRole("Reasoning", "Hard questions and complex Agent changes", { it.openRouterModel },
+        { s, v -> s.copy(openRouterModel = v) }, { it.openRouterThinking }, { s, v -> s.copy(openRouterThinking = v) })
+    val classifier = ModelRole("Classifier", "Fast structured decisions behind the scenes", { it.openRouterDecisionsModel },
+        { s, v -> s.copy(openRouterDecisionsModel = v) })
+    val all = listOf(small, reasoning, classifier)
 
     /** "gpt-6.2-sol · Medium": the model's own name, then its effort when it takes one. */
     fun summary(role: ModelRole, settings: AiSettings): String {
@@ -266,7 +238,7 @@ private fun ModelRoleRow(role: ModelRole, editor: SettingsEditor, listed: List<S
 }
 
 @Composable
-internal fun ModelPickerDialog(title: String, models: List<String>, allowNone: Boolean, onDismiss: () -> Unit, onSelect: (String?) -> Unit) {
+internal fun ModelPickerDialog(title: String, models: List<String>, allowNone: Boolean, onDismiss: () -> Unit, noneLabel: String = "Not set", onSelect: (String?) -> Unit) {
     var query by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -274,7 +246,7 @@ internal fun ModelPickerDialog(title: String, models: List<String>, allowNone: B
         text = {
             Column(Modifier.height(LumoSpace.dialogMaxHeight).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
                 if (models.size > 15) OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search models") })
-                if (allowNone) TextButton(onClick = { onSelect(null) }) { Text("Not set") }
+                if (allowNone) TextButton(onClick = { onSelect(null) }) { Text(noneLabel) }
                 models.filter { models.size <= 15 || it.contains(query, ignoreCase = true) }.forEach { model ->
                     TextButton(onClick = { onSelect(model) }, modifier = Modifier.fillMaxWidth()) { Text(model, modifier = Modifier.fillMaxWidth()) }
                 }

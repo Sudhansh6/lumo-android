@@ -12,12 +12,12 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object InterfacePatch {
     private val json = Json { encodeDefaults = true }
     private val sections = setOf("controlCenter", "homeSections", "notificationRules", "gestures", "accent", "statusRow",
-        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking")
+        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking", "homeSignalPolicy", "authoredConnectors", "sourcePresentation")
     private val itemFields = mapOf(
         "controlCenter" to setOf("id", "kind", "size", "package", "url", "actionId", "seconds"),
         "homeSections" to setOf("id", "visible"),
         "skills" to setOf("id", "label", "match", "when", "show", "group", "into", "until", "run", "enabled", "ask"),
-        "pinnedShortcuts" to setOf("id", "package", "url", "actionId")
+        "pinnedShortcuts" to setOf("id", "package", "url", "actionId", "label")
     )
     private val gestureFields = setOf("swipeLeft", "swipeRight", "swipeUp", "sideKeySingle", "sideKeyDouble")
     private val indexToken = Regex("0|[1-9][0-9]{0,4}")
@@ -89,6 +89,7 @@ internal object InterfacePatch {
             "notificationRules" -> tokens.size == 2 && member.isNotBlank() && '/' !in member && '~' !in member
             "gestures" -> tokens.size == 2 && member in gestureFields
             "homePage" -> tokens.size == 2 && member in setOf("layout", "query")
+            "sourcePresentation" -> tokens.size == 2 && SourcePresentation.validKey(member)
             "searchRanking" -> tokens.size == 2 && member in setOf("openBoost", "agentBoost", "ignorePenalty", "meaningShare", "halfLifeDays") ||
                 tokens.size == 3 && member == "halfLifeDays" && Regex("[a-z_]{1,24}").matches(tokens[2])
             else -> false
@@ -148,7 +149,8 @@ internal object InterfacePatch {
     private fun checkBudget(patch: JsonArray) {
         var remaining = 32_768
         fun visit(value: JsonElement, depth: Int) {
-            require(depth <= 7 && --remaining >= 0) { "Patch is too large or deeply nested." }
+            // A valid skill can contain two levels of negative match clauses plus their fields.
+            require(depth <= 11 && --remaining >= 0) { "Patch is too large or deeply nested." }
             when (value) {
                 is JsonObject -> value.forEach { (key, child) -> remaining -= key.length; visit(child, depth + 1) }
                 is JsonArray -> value.forEach { child -> visit(child, depth + 1) }

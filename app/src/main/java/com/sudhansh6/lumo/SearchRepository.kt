@@ -61,7 +61,6 @@ object SearchRepository {
     )
     @Volatile private var appCache: List<SearchHit>? = null
     @Volatile private var appEntries: List<AppMatcher.Entry>? = null
-    private val feedbackTracker = SearchFeedbackTracker()
     private val appVersion = MutableStateFlow(0)
     internal val appChanges = appVersion.asStateFlow()
 
@@ -70,7 +69,7 @@ object SearchRepository {
         query: String,
         kinds: Set<String>? = null,
         limit: Int = 60,
-        trackUserFeedback: Boolean = true,
+        @Suppress("UNUSED_PARAMETER") trackUserFeedback: Boolean = true,
         webSources: Set<String>? = null,
         /** False when the caller already shows [instantApps] (Search's first stage). */
         includeApps: Boolean = true,
@@ -103,7 +102,6 @@ object SearchRepository {
         val bound = limit.coerceAtMost(60)
         val ranked = PhoneSearch.finish(query, phone,
             appHits + SearchFeedbackStore.rank(app, selected, bound), bound)
-        if (trackUserFeedback) trackDisplayedResults(app, query, ranked)
         return ranked
     }
 
@@ -134,11 +132,6 @@ object SearchRepository {
 
     fun hasPermission(context: Context, permission: String): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-
-    private fun trackDisplayedResults(context: Context, query: String, hits: List<SearchHit>) {
-        val ignored = feedbackTracker.update(query, hits)
-        if (ignored.isNotEmpty()) SearchFeedbackStore.recordIgnored(context, ignored)
-    }
 
     fun invalidateApps() = synchronized(this) {
         appCache = null; appEntries = null; AppMeaning.invalidate()
@@ -179,8 +172,10 @@ object SearchRepository {
                         context.startActivity(MainActivity.settingsIntent(context))
                     } else context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                WebSourceIndex.SOURCE -> WebSiteOpen.open(context, hit.path)
-                EmailRules.SOURCE -> EmailSync.openMailApp(context)
+                WebSourceIndex.SOURCE -> return@runCatching AuthoredConnectors.openSearch(context, hit) {
+                    SearchFeedbackStore.recordOpened(context, hit)
+                }
+                EmailRules.SOURCE -> return@runCatching EmailRecordTap.open(context, EmailRecordTap.target(hit))
                 "contacts", "calendar", "sms" -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hit.path)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 "files" -> {
                     val mime = hit.body.substringAfter("mime:", "*/*").substringBefore('\n').ifBlank { "*/*" }
@@ -197,9 +192,8 @@ object SearchRepository {
             }
             true
         }.getOrDefault(false)
-        if (opened) {
+        if (opened && hit.source != WebSourceIndex.SOURCE) {
             SearchFeedbackStore.recordOpened(context, hit)
-            feedbackTracker.opened(hit)
         }
         return opened
     }

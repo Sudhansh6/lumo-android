@@ -347,7 +347,7 @@ internal object TypedCardRules {
         val address = e.body.lineSequence().firstOrNull()?.trim()?.takeIf { e.app == "Calendar" && it.isNotBlank() }?.take(80)
         val place = listOfNotNull(name, address).joinToString(", ")
         val ctas = buildList {
-            add(CardCta("Directions", "geo:0,0?q=" + enc(place), primary = true))
+            MomentActions.normalizedDestination(place)?.let { add(CardCta("Directions", MomentActions.directionsUrl(it), primary = true)) }
             if (zomatoInstalled) add(CardCta("Open in Zomato", action = "app.launch", id = ZOMATO))
             else if (swiggyInstalled) add(CardCta("Open in Swiggy", action = "app.launch", id = SWIGGY))
         }

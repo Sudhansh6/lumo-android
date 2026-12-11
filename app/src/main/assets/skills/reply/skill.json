@@ -15,8 +15,17 @@
           "facts": [
             "code"
           ]
+        },
+        {
+          "facts": [
+            "home_message"
+          ]
         }
       ]
+    },
+    {
+      "facts": ["local_direct_reply"],
+      "not": [{"facts": ["code"]}]
     }
   ],
   "show": {

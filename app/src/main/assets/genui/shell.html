@@ -62,8 +62,8 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
 
   function pad(n){ return (n < 10 ? '0' : '') + n; }
 
-  function tick(){
-    var times = document.querySelectorAll('time[data-at]');
+  function tick(root){
+    var times = (root instanceof Element ? root : document).querySelectorAll('time[data-at]');
     for (var i = 0; i < times.length; i++) {
       var r = relative(times[i].getAttribute('data-at'));
       times[i].textContent = r[0];
@@ -97,24 +97,6 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   }
   window.lumoBack = function(){ show('home'); };
 
-  // R18: on opening Home the Lumo dot glides from the header to the first thing that needs the user, rests on that
-  // row's edge, then fades. Only when something does need them; transform and opacity only; none with reduced motion.
-  window.lumoPoint = function(){
-    var row = document.querySelector('[data-page-id="home"]:not([hidden]) [data-section="needs"] .group > *');
-    if (!row || document.querySelector('.lumo-pointer') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var r = row.getBoundingClientRect();
-    if (r.bottom <= 0 || r.top >= innerHeight) return;
-    var dot = document.createElement('span');
-    dot.className = 'ai-dot ai-dot--presence ai-dot--active lumo-pointer';
-    dot.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(dot);
-    var half = dot.offsetWidth / 2, x = r.left - half, y = r.top + r.height / 2 - half;
-    var from = 'translate(' + (innerWidth * 0.62 - half) + 'px,' + (-2 * half) + 'px) scale(.6)';
-    var at = 'translate(' + x + 'px,' + y + 'px)';
-    dot.animate([{transform: from, opacity: 0}, {transform: at, opacity: 1, offset: .45}, {transform: at, opacity: 1, offset: .85}, {transform: at + ' scale(.6)', opacity: 0}],
-      {duration: 1800, easing: 'cubic-bezier(.2,.7,.2,1)'}).onfinish = function(){ dot.remove(); };
-  };
-
   // Snapshot only layout and opaque pin IDs. An update to a pin isn't navigation.
   function focusViewport(){
     var section = document.querySelector('[data-focus-section]');
@@ -122,7 +104,7 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     var bounds = section && section.getBoundingClientRect();
     return {y: window.scrollY, open: !!(detail && detail.open),
       top: bounds && bounds.bottom > 0 && bounds.top < window.innerHeight ? bounds.top : null,
-      rows: Array.from(document.querySelectorAll('[data-focus-row]')).filter(function(row){ return row.clientWidth > 0; }).map(function(row){
+      rows: Array.from(document.querySelectorAll('[data-focus-row]:not(.focus-swipe-peek [data-focus-row])')).filter(function(row){ return row.clientWidth > 0; }).map(function(row){
         var left = row.getBoundingClientRect().left;
         var anchors = Array.from(row.querySelectorAll('[data-focus]')).map(function(card){
           return {id: card.dataset.focus, offset: card.getBoundingClientRect().left - left};
@@ -134,7 +116,7 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   function restoreFocusViewport(saved, restoreScroll) {
     var detail = document.querySelector('[data-focus-unpinned]');
     if (detail) detail.open = saved.open;
-    var rows = Array.from(document.querySelectorAll('[data-focus-row]'));
+    var rows = Array.from(document.querySelectorAll('[data-focus-row]:not(.focus-swipe-peek [data-focus-row])'));
     (saved.rows || []).forEach(function(previous){
       var row = rows.find(function(el){ return el.dataset.focusRow === previous.key; });
       if (!row) return;
@@ -172,32 +154,254 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   });
   document.addEventListener('contextmenu', function(event){ if (event.target.closest('[data-follow]')) event.preventDefault(); });
 
-  // Swipe left or right on Home to move between its tabs (Home, then each Focus). Rows that scroll sideways keep their swipe.
-  var swipe = null;
-  function scrollsSideways(el){
-    for (; el && el !== document.body; el = el.parentElement) {
-      var x = getComputedStyle(el).overflowX;
-      if ((x === 'auto' || x === 'scroll') && el.scrollWidth > el.clientWidth) return true;
-    }
-    return false;
+  // A horizontal drag and a tap may start on the same plain control. Tabs, editable inputs,
+  // dismissible cards and truly scrollable rows retain their own gesture ownership.
+  var swipe = null, tabJump = null, swipeFrame = 0, focusScroll = new Map(), deferredHome = null, swallowClickUntil = 0;
+  var motion = matchMedia('(prefers-reduced-motion: reduce)');
+  var surface = document.getElementById('surface');
+  var nativeSwipes = !!(window.Lumo && Lumo.nativeFocusSwipes && Lumo.nativeFocusSwipes());
+  function homeTabs(){
+    return Array.from(surface.querySelectorAll('[data-page-id="home"]:not([hidden]) .tabs [role=tab]'));
   }
-  document.addEventListener('touchstart', function(event){
-    var t = event.touches[0];
-    // A sideways swipe that starts on a Home row dismisses that row (R12) instead of switching tabs.
-    swipe = event.touches.length === 1 && !scrollsSideways(event.target) && !event.target.closest('article[data-skill]') ? {x: t.clientX, y: t.clientY, at: Date.now()} : null;
-  }, {passive: true});
-  document.addEventListener('touchend', function(event){
+  function tabKey(tab){ return tab ? tab.dataset.id || '' : null; }
+  function currentTab(){ return homeTabs().find(function(t){ return t.classList.contains('on'); }); }
+  function trackOffset(track, px){
+    track.style.transform = px ? 'translate3d(' + px + 'px,0,0)' : '';
+  }
+  function neighbor(state){
+    return state.tabs[state.selected + (state.dx < 0 ? 1 : -1)];
+  }
+  function removeNeighbor(state) {
+    if (state.peek) state.peek.remove();
+    state.peek = null;
+  }
+  function prepareNeighbor(state) {
+    var key = tabKey(neighbor(state)), sign = state.dx < 0 ? -1 : 1;
+    if (key === state.peekKey) return;
+    removeNeighbor(state); state.peekKey = key;
+    var template = Array.from(surface.querySelectorAll('template[data-focus-neighbor]'))
+      .find(function(frame){ return frame.dataset.focusNeighbor === key; });
+    if (!template) return;
+    var track = state.track, page = track.parentElement;
+    var trackTop = track.getBoundingClientRect().top;
+    var peek = document.createElement('div'), body = document.createElement('div');
+    peek.className = 'focus-swipe-peek';
+    peek.setAttribute('aria-hidden', 'true');
+    peek.setAttribute('inert', '');
+    peek.style.top = (track.offsetTop + Math.max(0, -trackTop)) + 'px';
+    peek.style.height = Math.max(0, innerHeight - Math.max(0, trackTop)) + 'px';
+    body.appendChild(template.content.cloneNode(true));
+    body.style.marginTop = -(focusScroll.get(key) || 0) + 'px';
+    peek.appendChild(body);
+    state.width = page.clientWidth;
+    state.sign = sign;
+    trackOffset(peek, -sign * state.width);
+    page.appendChild(peek);
+    state.peek = peek;
+    tick(peek);
+  }
+  function applySwipeFrame(state){
+    prepareNeighbor(state);
+    var offset = dragOffset(state);
+    trackOffset(state.track, offset);
+    if (state.peek) trackOffset(state.peek, offset - state.sign * state.width);
+  }
+  function boundedWidth(width, fraction, min, max){
+    return Math.max(min, Math.min(max, width * fraction));
+  }
+  function trackTravel(width){
+    return boundedWidth(width, .18, 44, 90);
+  }
+  function dragOffset(state){
+    if (state.peek) return Math.max(-state.width, Math.min(state.width, state.dx));
+    // No adjacent pane: proportionate rubber-banding instead of leaving a blank lane.
+    var magnitude = Math.abs(state.dx);
+    var cap = neighbor(state) ? trackTravel(state.width) : boundedWidth(state.width, .045, 12, 28);
+    return Math.sign(state.dx) * cap * magnitude / (cap + magnitude);
+  }
+  function clearTrack(track){
+    if (!track) return;
+    track.style.removeProperty('transform');
+    track.classList.remove('focus-swipe-live');
+  }
+  function settleTrack(track, from, to, opacity, ms){
+    if (motion.matches || !track.animate) { clearTrack(track); return null; }
+    track.classList.add('focus-swipe-live');
+    trackOffset(track, to);
+    var anim = track.animate([
+      {transform:'translate3d(' + from + 'px,0,0)',opacity:1},
+      {transform:'translate3d(' + to + 'px,0,0)',opacity:opacity}
+    ],{duration:ms,easing:'cubic-bezier(.2,.75,.25,1)',fill:'forwards'});
+    track.focusSettle = anim;
+    return anim;
+  }
+  function finishAnimation(track, anim){
+    if (!anim || track.focusSettle !== anim) return;
+    track.focusSettle = null; anim.cancel(); clearTrack(track);
+  }
+  function flushDeferredHome(){
+    var html = deferredHome; deferredHome = null;
+    if (html !== null) window.lumoPatch(html);
+  }
+  function horizontallyScrollable(el){
+    if (el.scrollWidth <= el.clientWidth + 1) return false;
+    var ox = getComputedStyle(el).overflowX;
+    return ox === 'auto' || ox === 'scroll';
+  }
+  function startSwipe(target, id, x, y, source){
+    if (tabJump || swipe) return;
+    // Android may hit the Home section itself (padding/gutter), rather than a child of the track.
+    var page = target.closest('[data-page-id="home"]:not([hidden])');
+    if (!page || target.closest('.tabs-row, .tabs, article[data-skill], input, textarea, select, [role=slider], [contenteditable]:not([contenteditable=false])')) return;
+    for (var el = target; el && el !== page; el = el.parentElement) {
+      if (horizontallyScrollable(el)) return;
+    }
+    var track = page.querySelector('.focus-swipe-ready');
+    var tabs = homeTabs(), selected = tabs.indexOf(currentTab());
+    if (!track || selected < 0 || tabs.length < 2 || !page.clientWidth) return;
+    finishAnimation(track, track.focusSettle);
+    swipe = {id:id, source:source, x:x, y:y, at:performance.now(), width:page.clientWidth,
+      track:track,tabs:tabs,selected:selected,dx:0,dy:0,axis:null};
+  }
+  function moveSwipe(id, x, y, source){
+    if (!swipe || id !== swipe.id || source !== swipe.source) return;
+    swipe.dx = x - swipe.x; swipe.dy = y - swipe.y;
+    if (!swipe.axis && Math.max(Math.abs(swipe.dx), Math.abs(swipe.dy)) >= 8) {
+      if (Math.abs(swipe.dx) > 1.35 * Math.abs(swipe.dy)) {
+        swipe.axis = 'x';
+        if (!motion.matches) swipe.track.classList.add('focus-swipe-live');
+      } else { swipe = null; return; }
+    }
+    if (swipe.axis !== 'x' || motion.matches) return;
+    // Android already coalesces physical events to one packet per frame.
+    if (source === 'native') { applySwipeFrame(swipe); return; }
+    if (!swipeFrame) swipeFrame = requestAnimationFrame(function(){
+      swipeFrame = 0;
+      if (swipe) applySwipeFrame(swipe);
+    });
+  }
+  function pointerInput(event){
+    // WebView receives injected Android touchscreen input with unspecified tool type, and
+    // supported external pointers are useful above the Home gutters too.
+    return !event.pointerType || event.pointerType === 'touch' || event.pointerType === 'pen' ||
+      (event.pointerType === 'mouse' && event.button === 0 && /Android/i.test(navigator.userAgent));
+  }
+  if (nativeSwipes) {
+    window.lumoNativeSwipe = function(phase, fx, fy){
+      var x = fx * document.documentElement.clientWidth;
+      var y = fy * window.innerHeight;
+      if (phase === 0) {
+        swallowClickUntil = 0;
+        var target = document.elementFromPoint(x, y);
+        if (target) startSwipe(target, 0, x, y, 'native');
+      } else if (phase === 1) {
+        moveSwipe(0, x, y, 'native');
+      } else if (swipe && swipe.source === 'native') {
+        if (phase === 2) {
+          moveSwipe(0, x, y, 'native');
+          endSwipe({clientX:x, clientY:y});
+        } else if (phase === 3) endSwipe(null);
+      }
+    };
+  } else {
+    surface.addEventListener('pointerdown', function(event){
+      if (!pointerInput(event)) return;
+      if (event.isPrimary === false) { if (swipe) endSwipe(null); return; }
+      swallowClickUntil = 0;
+      startSwipe(event.target, event.pointerId, event.clientX, event.clientY, 'pointer');
+    }, {passive:true});
+    surface.addEventListener('pointermove', function(event){
+      moveSwipe(event.pointerId, event.clientX, event.clientY, 'pointer');
+    }, {passive:true});
+    surface.addEventListener('pointerup', function(event){
+      if (swipe && swipe.source === 'pointer' && event.pointerId === swipe.id) endSwipe(event);
+    }, {passive:true});
+    surface.addEventListener('pointercancel', function(event){
+      if (swipe && swipe.source === 'pointer' && event.pointerId === swipe.id) endSwipe(null);
+    }, {passive:true});
+    // Some WebViews deliver a TouchEvent stream without a usable primary PointerEvent.
+    // This fallback shares the same gesture state, so one physical swipe cannot turn two tabs.
+    surface.addEventListener('touchstart', function(event){
+      if (event.touches.length !== 1) { if (swipe) endSwipe(null); return; }
+      if (swipe) return;
+      swallowClickUntil = 0;
+      var t = event.touches[0];
+      startSwipe(event.target, t.identifier, t.clientX, t.clientY, 'touch');
+    }, {passive:true});
+    surface.addEventListener('touchmove', function(event){
+      if (!swipe || swipe.source !== 'touch' || event.touches.length !== 1) return;
+      var t = event.touches[0];
+      moveSwipe(t.identifier, t.clientX, t.clientY, 'touch');
+    }, {passive:true});
+    surface.addEventListener('touchend', function(event){
+      if (!swipe || swipe.source !== 'touch') return;
+      var t = Array.from(event.changedTouches).find(function(t){ return t.identifier === swipe.id; });
+      if (t) endSwipe(t);
+    }, {passive:true});
+    surface.addEventListener('touchcancel', function(){
+      if (swipe && swipe.source === 'touch') endSwipe(null);
+    }, {passive:true});
+  }
+  // A fresh press is a separate interaction, even during the short synthesized-click guard.
+  surface.addEventListener('pointerdown', function(event){
+    if (event.isPrimary !== false && !swipe) swallowClickUntil = 0;
+  }, {capture:true, passive:true});
+  surface.addEventListener('click', function(event){
+    if (event.isTrusted && event.detail > 0 && event.target.closest('.focus-swipe-track') &&
+        (tabJump || (swipe && swipe.axis === 'x') || performance.now() < swallowClickUntil)) {
+      event.preventDefault(); event.stopImmediatePropagation();
+    }
+  }, true);
+  function endSwipe(event){
     var start = swipe; swipe = null;
-    var t = event.changedTouches[0];
-    if (!start || !t || Date.now() - start.at > 700) return;
-    var dx = t.clientX - start.x, dy = t.clientY - start.y;
-    if (Math.abs(dx) < 64 || Math.abs(dx) < 2 * Math.abs(dy)) return;
-    var tabs = Array.prototype.slice.call(document.querySelectorAll('[role=tab]'));
-    var next = tabs[tabs.findIndex(function(tab){ return tab.classList.contains('on'); }) + (dx < 0 ? 1 : -1)];
-    if (!next) return;
-    next.scrollIntoView({inline: 'center', block: 'nearest', behavior: 'smooth'});
+    if (swipeFrame) { cancelAnimationFrame(swipeFrame); swipeFrame = 0; }
+    if (!start || start.axis !== 'x') return;
+    swallowClickUntil = performance.now() + 320;
+    var dx = event ? event.clientX-start.x : start.dx;
+    var dy = event ? event.clientY-start.y : start.dy;
+    var swift = performance.now()-start.at < 300;
+    var next = start.tabs[start.selected + (dx < 0 ? 1 : -1)];
+    var offset = dragOffset(start);
+    var threshold = swift ? boundedWidth(start.width, .10, 28, 68) : boundedWidth(start.width, .17, 44, 108);
+    if (!event || Math.abs(dx) < threshold || Math.abs(dx) < 1.4*Math.abs(dy) || !next || !next.isConnected) {
+      var bounce = settleTrack(start.track, offset, 0, 1, 150);
+      if (start.peek && bounce) {
+        var back = settleTrack(start.peek, offset - start.sign * start.width, -start.sign * start.width, 1, 150);
+        back.onfinish = function(){ removeNeighbor(start); };
+      } else removeNeighbor(start);
+      if (bounce) bounce.onfinish = function(){ finishAnimation(start.track, bounce); };
+      flushDeferredHome();
+      return;
+    }
+    var sign = dx < 0 ? -1 : 1;
+    var peek = start.peek && start.peekKey === tabKey(next) && !motion.matches ? start.peek : null;
+    if (!peek) removeNeighbor(start);
+    var jump = {key:tabKey(next), sign:sign, track:start.track, peek:peek, originY:window.scrollY,
+      exit:settleTrack(start.track, offset, sign * (peek ? start.width : trackTravel(start.width)), peek ? 1 : .72, peek ? 210 : 115)};
+    tabJump = jump;
+    if (peek) {
+      var enter = settleTrack(peek, offset - sign * start.width, 0, 1, 210);
+      enter.onfinish = function(){
+        if (tabJump !== jump) return;
+        jump.settled = true;
+        if (jump.pending != null) window.lumoPatch(jump.pending);
+      };
+    }
+    setTimeout(function(){
+      if (tabJump !== jump) return;
+      tabJump = null;
+      finishAnimation(jump.track, jump.exit);
+      removeNeighbor(start);
+      flushDeferredHome();
+    }, peek ? 1400 : 700);
     next.click();
-  }, {passive: true});
+  }
+  function configureSwipe(){
+    var tabs = homeTabs();
+    var track = surface.querySelector('[data-page-id="home"]:not([hidden]) .focus-swipe-track');
+    if (track) track.classList.toggle('focus-swipe-ready', tabs.length > 1);
+    return track;
+  }
 
   // The overflow button and a stationary hold both ask Android to open the native sheet.
   var pressTimer = null, pressStart = null, longPressed = false;
@@ -344,9 +548,8 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     var all = document.getElementById('surface').getElementsByTagName('*');
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
-      if (el.scrollWidth <= el.clientWidth + 1) continue;
-      var ox = getComputedStyle(el).overflowX;
-      if (ox === 'auto' || ox === 'scroll') rows.push(el);
+      if (el.closest('.focus-swipe-peek')) continue;
+      if (horizontallyScrollable(el)) rows.push(el);
     }
   }
   function reportRows(){
@@ -377,22 +580,53 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   window.addEventListener('resize', layoutChanged);
   window.addEventListener('load', layoutChanged);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutChanged);
-  new MutationObserver(layoutChanged).observe(document.getElementById('surface'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style']});
+  new MutationObserver(function(changes){
+    if (changes.some(function(c){
+      // Dragging toggles only compositing hints and a transform, never row geometry or visibility.
+      var node = c.target.nodeType === 1 ? c.target : c.target.parentElement;
+      if (node && node.closest('.focus-swipe-peek')) return false;
+      if (c.type === 'childList' && Array.from(c.addedNodes).concat(Array.from(c.removedNodes)).every(function(el){
+        return el.nodeType === 1 && el.classList.contains('focus-swipe-peek');
+      })) return false;
+      return !(node && node.classList.contains('focus-swipe-track') && (c.attributeName === 'style' || c.attributeName === 'class'));
+    })) layoutChanged();
+  }).observe(document.getElementById('surface'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style']});
   // A row scrolling only moves its edges: no rescan.
   document.addEventListener('scroll', function(event){ if (rows.indexOf(event.target) >= 0) queueRows(false); }, true);
   // A data update (Home rebuilt after view.updated): the new content replaces the old in place. The page the
   // user has open, the scroll position and each row's horizontal position stay: data never navigates (ShellNav).
   window.lumoPatch = function(html){
+    // A background refresh cannot tear a finger-led drag out from under the user.
+    if (swipe && swipe.axis === 'x') { deferredHome = html; return 1; }
+    swipe = null;
+    var staged = null;
+    if (tabJump) {
+      // A same-tab notification refresh during bridge latency must not cancel the exit glide.
+      // Stage only during the handoff and reuse the parsed nodes for the matching render.
+      staged = document.createElement('template');
+      staged.innerHTML = html;
+      var incoming = staged.content.querySelector('[data-page-id="home"] .tabs [role=tab].on');
+      if (incoming && tabJump.peek && !tabJump.settled && tabKey(incoming) === tabJump.key) {
+        tabJump.pending = html;
+        return 1;
+      }
+      if (incoming && tabKey(incoming) !== tabJump.key && tabKey(incoming) === tabKey(currentTab())) {
+        deferredHome = html;
+        return 1;
+      }
+    }
     var open = null, pages = document.querySelectorAll('.page');
     for (var i = 0; i < pages.length; i++) if (!pages[i].hidden) open = pages[i].getAttribute('data-page-id');
-    var feed = feedViewport(), focus = focusViewport(), x = [];
+    var feed = feedViewport(), focus = focusViewport(), x = [], beforeTab = tabKey(currentTab());
     for (var j = 0; j < rows.length; j++) x.push(rows[j].scrollLeft);
-    document.getElementById('surface').innerHTML = html;
+    if (staged) surface.replaceChildren(staged.content);
+    else surface.innerHTML = html;
     var next = document.querySelectorAll('.page'), found = false;
     for (var k = 0; k < next.length; k++) if (next[k].getAttribute('data-page-id') === open) found = true;
     if (found) { for (var m = 0; m < next.length; m++) next[m].hidden = next[m].getAttribute('data-page-id') !== open; }
     else if (open && open !== 'home') show('home'); // the open page is gone: Home, at its own scroll
     setFeedMode();
+    var track = configureSwipe();
     findRows();
     for (var n = 0; n < rows.length && n < x.length; n++) rows[n].scrollLeft = x[n];
     if (found || !open) {
@@ -402,11 +636,36 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
         restoreFocusViewport(focus, !feed);
       }
     } else restoreFocusViewport(focus, false);
+    var selected = currentTab(), afterTab = tabKey(selected);
+    if (beforeTab !== afterTab && afterTab !== null) {
+      deferredHome = null;
+      if (beforeTab !== null) {
+        focusScroll.set(beforeTab, tabJump ? tabJump.originY : focus.y);
+        if (focusScroll.size > 20) focusScroll.delete(focusScroll.keys().next().value);
+      }
+      window.scrollTo(0, focusScroll.get(afterTab) || 0);
+      var jump = tabJump; tabJump = null;
+      var nav = selected.closest('.tabs');
+      if (nav) {
+        var tabRect = selected.getBoundingClientRect(), navRect = nav.getBoundingClientRect();
+        if (tabRect.left < navRect.left || tabRect.right > navRect.right)
+          nav.scrollLeft += (tabRect.left + tabRect.right - navRect.left - navRect.right) / 2;
+      }
+      if (jump && jump.key === afterTab && track) {
+        finishAnimation(jump.track, jump.exit);
+        // The neighbor has already arrived at x=0. Do not animate that page a second time.
+        if (!jump.peek) {
+          var enter = settleTrack(track, -jump.sign * 26, 0, 1, 175);
+          if (enter) enter.onfinish = function(){ finishAnimation(track, enter); };
+        }
+      }
+    }
     tick();
     queueRows(true);
     return 1;
   };
   setFeedMode();
+  configureSwipe();
   layoutChanged();
   tick();
   setInterval(tick, 30000);

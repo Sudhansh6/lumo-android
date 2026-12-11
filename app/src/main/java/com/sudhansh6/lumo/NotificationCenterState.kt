@@ -299,7 +299,7 @@ internal class NotificationCenterState(context: Context) {
 
     fun openProvider(item: LumoNotificationItem) {
         scope.launch {
-            val opened = withContext(Dispatchers.IO) { LumoNotificationListener.openProvider(appContext, item) }
+            val opened = withContext(Dispatchers.IO) { NotificationTap.open(appContext, item) }
             if (!opened) notice = InboxNotice("The source could not be opened.")
         }
     }
@@ -312,7 +312,7 @@ internal class NotificationCenterState(context: Context) {
         }
     }
 
-    fun startReply(row: NeedsRow) { row.replyTo?.let { attention(listOf(it.key), "acted"); NotificationTap.open(appContext, it, edit = true) } }
+    fun startReply(row: NeedsRow) { row.replyTo?.let { attention(listOf(it.key), "opened"); NotificationTap.open(appContext, it, edit = true) } }
 
     fun openCode(code: CodeItem) {
         active.singleOrNull { it.key == code.key && it.postTime == code.postTime && InboxModel.code(it) == code.code }?.let(::open)

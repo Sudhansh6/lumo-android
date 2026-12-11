@@ -123,16 +123,18 @@ object ContextBuilder {
 
 
     fun items(context: Context, events: List<CalendarContext>, notices: List<LumoNotificationItem>, now: ZonedDateTime,
-              test: Boolean = TestData.shown(context)): List<Item> {
+              test: Boolean = TestData.shown(context),
+              canClassify: (LumoNotificationItem) -> Boolean = { true }): List<Item> {
         val at = now.toInstant().toEpochMilli()
         val config = UiConfigStore.shared(context.filesDir).state.value.config
         val rules = InboxPreferences.read(context)
         val items = buildList {
             notices.filter { !it.secret && it.packageName != context.packageName && it.postTime > MindFiles.forgottenAt(context.filesDir, MindSource.NOTIFICATION) }
                 .filter { (config.notificationRules[it.packageName] ?: UiNotificationMode.NORMAL) != UiNotificationMode.MUTE && it.packageName !in rules.neverApps }
-                .mapTo(this, ::notification)
+                .mapTo(this) { HomeNoticeEvidence.item(it, canClassify(it)) }
             events.mapTo(this, ::calendar)
             if (!test) {
+                addAll(AuthoredConnectors.homeItems(context, config))
                 EmailAccounts.all(context).filter { AskEvidenceScope.mail(it) != null }.forEach { account ->
                     EmailAccounts.messages(context, account.id).asSequence().filter { it.folder.equals("INBOX", true) }
                         .filterNot(FocusEvidence::blockedMail).map { ContextBuilder.mail(account.id, it) }
@@ -234,9 +236,11 @@ object ContextBuilder {
 
     fun snapshot(context: Context, now: Instant = LumoTime.now().toInstant()): ContextSnapshot {
         val files = context.filesDir
-        val notifications = LumoNotificationListener.inboxFeed(context).map {
-            ContextNotification(it.packageName, it.app, it.title, it.text, "", "", it.category.orEmpty(), it.postTime, it.key)
-        }
+        val policy = UiConfigStore.shared(files).state.value.config.homeSignalPolicy
+        val at = now.toEpochMilli()
+        val notifications = LumoNotificationListener.inboxFeed(context)
+            .filter { policy.visible(notification(it), at) }
+            .map { ContextNotification(it.packageName, it.app, it.title, it.text, "", "", it.category.orEmpty(), it.postTime, it.key) }
         val selectedNotifications = selectNotifications(notifications, now)
         val allNotes = ContextStore.notes(context, now)
         val journal = ContextStore.journalNotes(context, now)
@@ -245,7 +249,7 @@ object ContextBuilder {
         val calendar = calendarRows.map { event ->
             "${Instant.ofEpochMilli(event.startMillis)}–${Instant.ofEpochMilli(event.endMillis)} ${event.title}${event.location.takeIf(String::isNotBlank)?.let { " @ $it" }.orEmpty()}"
         }
-        val webItems = ContextStore.webItems(context)
+        val webItems = ContextStore.webItems(context).filterNot { it.thread.startsWith("r:") }.filter { policy.visibleAt(Item("preview", "web", at = it.ts), at, it.source) }
         val recentScreens = OrchestratorStore.events(files, 100).asSequence()
             .filter { it.optString("type") == "screen.changed" && it.optLong("at") in now.minus(7, ChronoUnit.DAYS).toEpochMilli()..now.toEpochMilli() }
             .mapNotNull { row ->
@@ -280,18 +284,24 @@ object ContextBuilder {
                 return CloudHomeReview(selected.toSet(), emptyMap(), null, askReady)
             }
             val data = StringBuilder("Now: ${LumoTime.format(now)}\n")
+            val policy = UiConfigStore.shared(context.filesDir).load().config.homeSignalPolicy
+            val at = now.toEpochMilli()
             val candidates = buildList {
                 if (CloudSource.CALENDAR in selected) ContextStore.upcomingCalendar(context, now).take(6).forEach {
                     add(Triple(CloudSource.CALENDAR, "${Instant.ofEpochMilli(it.startMillis)} · ${it.title} · ${it.location}", null))
                 }
-                if (CloudSource.NOTIFICATIONS in selected) LumoNotificationListener.feedItems().filterNot { it.debugTest || it.ongoing }.take(6).forEach {
+                if (CloudSource.NOTIFICATIONS in selected) LumoNotificationListener.feedItems()
+                    .filterNot { it.debugTest || it.ongoing }.filter { policy.visible(notification(it), at) }.take(6).forEach {
                     add(Triple(CloudSource.NOTIFICATIONS, "${it.app}: ${it.title} — ${it.text}", it.sender))
                 }
-                if (CloudSource.WEB_MESSAGES in selected) ContextStore.webItems(context).take(6).forEach {
+                if (CloudSource.WEB_MESSAGES in selected) ContextStore.webItems(context)
+                    .filterNot { it.thread.startsWith("r:") }
+                    .filter { policy.visibleAt(Item("preview", "web", at = it.ts), at, it.source) }.take(6).forEach {
                     add(Triple(CloudSource.WEB_MESSAGES, "${it.from}: ${it.preview.take(600)}", it.from))
                 }
-                if (CloudSource.MAIL in selected) EmailAccounts.all(context).flatMap { EmailAccounts.messages(context, it.id) }
-                    .sortedByDescending { it.date }.take(6).forEach {
+                if (CloudSource.MAIL in selected) EmailAccounts.all(context).flatMap { account ->
+                    EmailAccounts.messages(context, account.id).filter { policy.visible(mail(account.id, it), at) }
+                }.sortedByDescending { it.date }.take(6).forEach {
                         val sender = it.from.substringBefore('<').trim().trim('"').takeIf { name -> name.isNotEmpty() && '@' !in name }
                         add(Triple(CloudSource.MAIL, "${it.from}: ${it.subject} — ${it.text.take(600)}", sender))
                     }

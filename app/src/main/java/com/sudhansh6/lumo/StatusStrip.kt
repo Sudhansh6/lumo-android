@@ -59,7 +59,10 @@ private data class ShellVitals(
 internal val StripTopRow = LumoSpace.statusHeight
 
 @Composable
-internal fun StatusStrip(dot: LumoDot, onDot: () -> Unit, onControls: () -> Unit, onNotifications: () -> Unit) {
+internal fun StatusStrip(
+    dot: LumoDot, onDot: () -> Unit, onControls: () -> Unit, onNotifications: () -> Unit,
+    onSettings: (() -> Unit)? = null
+) {
     CountRecompositions("Strip")
     val context = androidx.compose.ui.platform.LocalContext.current
     var vitals by remember { mutableStateOf(readVitals(context)) }
@@ -96,6 +99,7 @@ internal fun StatusStrip(dot: LumoDot, onDot: () -> Unit, onControls: () -> Unit
             ) { LumoComponents.AiDot(label = dot.label, size = LumoComponents.AiDotSize.Presence, active = dot.active) }
             ShellStripButton(Icons.Rounded.Tune, "Controls", onControls)
             ShellStripButton(Icons.Rounded.Notifications, "Notifications", onNotifications)
+            if (onSettings != null) ShellStripButton(LumoIcons.settings, "Lumo settings", onSettings)
         }
     }
 }

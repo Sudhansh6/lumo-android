@@ -73,7 +73,7 @@ internal object HomeCueTokens {
 fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, homeVisible: () -> Boolean = { true }) {
     val context = LocalContext.current
     val holder = remember { WebViewHolder() }
-    val previous = remember(card) { if (card == null) GenUiPage.lastHome else null }
+    val previous = remember(card) { if (card == null) GenUiPage.lastHome?.beforeBoundary() else null }
     var currentHome by remember(card) { mutableStateOf(previous) }
     var page by remember(card) { mutableStateOf(previous?.html) }
     var nextRideChange by remember { mutableStateOf<Long?>(null) }
@@ -121,12 +121,6 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
         snapshotFlow { LumoPalette.dark }.drop(1).collect { dark ->
             holder.view?.evaluateJavascript("window.lumoTheme&&lumoTheme('${if (dark) "dark" else "light"}')", null)
         }
-    }
-    // R18: each time Home is opened, the Lumo dot points at the first thing that needs the user (shell lumoPoint).
-    LaunchedEffect(floorVisible) {
-        if (!floorVisible) return@LaunchedEffect
-        delay(450)
-        holder.view?.evaluateJavascript("window.lumoPoint&&lumoPoint()", null)
     }
     LaunchedEffect(floorVisible, layout, focusScope) {
         if (!floorVisible) return@LaunchedEffect
@@ -191,7 +185,7 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxSize(),
                 factory = {
-                    createLockedWebView(it, onGone = { webViews++ }).also { view ->
+                    createLockedWebView(it, nativeFocusSwipes = card == null, onGone = { webViews++ }).also { view ->
                         holder.view = view
                         view.onReturn = { view.post { view.ensurePainted() } }
                     }
@@ -226,7 +220,10 @@ internal fun LauncherPreviewSurface(config: UiConfig, modifier: Modifier = Modif
         update = { if (it.shown != page) it.show(page) }, onRelease = { it.destroy() })
 }
 
-internal fun createLockedWebView(context: Context, preview: Boolean = false, ui: OpenUiBridge? = null, onGone: () -> Unit): HomeWebView = HomeWebView(context).apply {
+internal fun createLockedWebView(
+    context: Context, preview: Boolean = false, ui: OpenUiBridge? = null,
+    nativeFocusSwipes: Boolean = false, onGone: () -> Unit,
+): HomeWebView = HomeWebView(context, nativeFocusSwipes).apply {
     // Debug builds only: lets phone checks measure one element (e.g. a hero card) instead of screenshotting all of Home.
     if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -241,7 +238,7 @@ internal fun createLockedWebView(context: Context, preview: Boolean = false, ui:
     webChromeClient = object : WebChromeClient() {
         override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
     }
-    if (!preview) addJavascriptInterface(GenUiBridge(context.applicationContext, ui) { report -> hRows = NestedHorizontal.parse(report) }, "Lumo")
+    if (!preview) addJavascriptInterface(GenUiBridge(context.applicationContext, ui, nativeFocusSwipes) { report -> hRows = NestedHorizontal.parse(report) }, "Lumo")
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -279,7 +276,10 @@ internal fun createLockedWebView(context: Context, preview: Boolean = false, ui:
 private fun blockedResponse() = WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", mapOf("Cache-Control" to "no-store"), "".byteInputStream())
 
 /** JS bridge. Methods run on the WebView's binder thread, never the main thread. */
-private class GenUiBridge(private val context: Context, private val ui: OpenUiBridge? = null, private val onRows: (String) -> Unit = {}) {
+private class GenUiBridge(
+    private val context: Context, private val ui: OpenUiBridge? = null,
+    private val nativeFocusSwipes: Boolean = false, private val onRows: (String) -> Unit = {},
+) {
     private val main = Handler(Looper.getMainLooper())
 
     @JavascriptInterface fun open(value: String) = CardActions.open(context, value)
@@ -288,6 +288,8 @@ private class GenUiBridge(private val context: Context, private val ui: OpenUiBr
 
     /** R17: the shell sets data-theme from this on load; GenerativeSurface pushes later flips. */
     @JavascriptInterface fun theme(): String = if (LumoPalette.dark) "dark" else "light"
+
+    @JavascriptInterface fun nativeFocusSwipes(): Boolean = nativeFocusSwipes
 
     @JavascriptInterface fun action(id: String, jsonString: String) {
         val payload = runCatching { JSONObject(jsonString) }.getOrDefault(JSONObject())

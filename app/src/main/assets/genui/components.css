@@ -29,6 +29,14 @@ time,.tabular{font-variant-numeric:tabular-nums}
 /* Pages and sections */
 .page{animation:content-in var(--content) var(--ease) both}
 .page[hidden]{display:none}
+/* Home has one compositor track; nav and fixed launcher controls never translate. */
+[data-page-id=home]{animation:none;position:relative}
+[data-page-id=home]:not([hidden]){display:flex;flex-direction:column;min-height:calc(100vh - var(--space-small) - var(--section))}
+.focus-swipe-track{flex:1}
+.focus-swipe-ready{touch-action:pan-y pinch-zoom}
+.focus-swipe-live{will-change:transform,opacity}
+.focus-swipe-peek{position:absolute;left:0;right:0;overflow:hidden;pointer-events:none;will-change:transform}
+
 .section{margin-top:var(--section)}
 .section:first-child{margin-top:0}
 .lead{padding:8px var(--reading) 0}
@@ -75,8 +83,6 @@ button.row:active{background:var(--groupPressed);transform:scale(.97)}
 .ai-dot--presence{width:var(--ai-dot-presence);padding-top:0;align-self:center}
 .ai-dot--presence::after{width:var(--ai-dot-presence);height:var(--ai-dot-presence)}
 .ai-dot--active::after{animation-name:ai-orb-active}
-/* R18: the Lumo dot pointing at what needs you (shell lumoPoint); it never takes taps. */
-.lumo-pointer{position:fixed;left:0;top:0;z-index:30;pointer-events:none;will-change:transform,opacity}
 @keyframes ai-orb-breathe{from{opacity:.85;transform:scale(1)}to{opacity:1;transform:scale(var(--ai-orb-idle-scale))}}
 @keyframes ai-orb-active{from{opacity:.9;transform:scale(1)}to{opacity:1;transform:scale(var(--ai-orb-active-scale))}}
 .offer{align-items:flex-start}
@@ -124,7 +130,10 @@ button.row:active{background:var(--groupPressed);transform:scale(.97)}
 .tabs::-webkit-scrollbar{display:none}
 .tab{position:relative;flex:none;min-height:38px;padding:0 var(--space-small);border:0;border-radius:var(--radius-pill);background:transparent;color:var(--label2);font:var(--type-subhead);font-weight:600;letter-spacing:var(--track-subhead);white-space:nowrap;transition:background var(--content) var(--ease),color var(--content) var(--ease)}
 .tab.on{background:var(--tint);color:var(--canvas)}
-.tab-add{color:var(--label3);min-width:38px;padding:0}
+.tab-add{display:grid;place-items:center;flex:none;width:48px;height:48px;padding:0;border:1px solid var(--tint);border-radius:50%;background:var(--tintFill);color:var(--tint)}
+.tab-add:focus-visible{outline:2px solid var(--label);outline-offset:2px}
+.tab-add:active{background:var(--groupPressed)}
+.tab-add svg{display:block}
 .tab-dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--ai-lemon);box-shadow:0 0 0 2px var(--group)}
 .tabs-row .tab-more{position:static;flex:none;min-width:var(--target);min-height:var(--target);border:0;background:transparent;color:var(--label2);font:var(--type-title2)}
 /* Unpinned focuses stay next to the pinned scroller, with the same edge inset. */
@@ -283,6 +292,20 @@ button.row:active{background:var(--groupPressed);transform:scale(.97)}
    PillButton Secondary/Quiet = .pill / .pill.soft · StatusPhrase = .status-phrase · Stat = .stat · AiDot = .ai-dot.
    Hierarchy: header (title1) > card title (title2) > row (body) > meta (footnote). Targets ≥ --target. No ALL-CAPS. */
 :where([data-page-id=home]) .section-header{font:var(--type-section-header);letter-spacing:var(--track-section-header);color:var(--label3);margin:0 0 var(--header-gap);padding:0 var(--inset)}
+/* R18: light leaking in from the top-left of the Needs you group, not an icon or an extra state.
+   One bounded, still paint treatment behind the rows. The heading already communicates the state. */
+:where([data-page-id=home]) [data-section=needs] > .section-header{color:var(--label2)}
+:where([data-page-id=home]) [data-section=needs] > .group{
+  position:relative;
+  --attention-seam:color-mix(in srgb,var(--amber) 63%,transparent);
+  --attention-wash:color-mix(in srgb,var(--amber) 18%,transparent)
+}
+:where([data-page-id=home]) [data-section=needs] > .group::before{
+  content:"";position:absolute;inset:0 auto auto 0;width:34%;height:calc(2 * var(--inset));pointer-events:none;
+  background:
+    linear-gradient(100deg,var(--attention-seam),transparent 92%) top left/100% 1px no-repeat,
+    radial-gradient(ellipse 104% 100% at 0 0,var(--attention-wash),transparent 76%);
+}
 :where([data-page-id=home]) .group{margin:0 var(--inset);background:var(--group);border-radius:var(--radius-group)}
 :where([data-page-id=home]) .row{gap:var(--space-small);min-height:var(--row-height);padding:var(--space-small) var(--inset)}
 :where([data-page-id=home]) .row+.row::before{left:calc(var(--inset) + var(--icon-row) + var(--space-small))}

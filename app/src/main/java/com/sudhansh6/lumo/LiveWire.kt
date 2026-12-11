@@ -168,13 +168,16 @@ internal class LiveWire(
             return ids to (page["nextPageToken"] as? JsonPrimitive)?.content?.takeIf(String::isNotBlank)
         }
 
-        fun selectModel(ids: List<String>): String? = ids.distinct().sortedWith(compareByDescending<String> {
+        fun selectModel(ids: List<String>, preferred: String? = null): String? {
+            if (preferred != null) return preferred.takeIf { it in ids }
+            return ids.distinct().sortedWith(compareByDescending<String> {
             when {
                 it == "models/gemini-3.8-live" -> 3
                 "native-audio" in it || "-live" in it && "extended-thinking" !in it -> 2
                 "audio" in it -> 1
                 else -> 0
             }
-        }.thenByDescending { it }).firstOrNull()
+            }.thenByDescending { it }).firstOrNull()
+        }
     }
 }

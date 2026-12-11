@@ -43,7 +43,6 @@ class LumoApplication : Application() {
             SettingsStore.cloudConsent(this) // One-time fail-closed migration, before producers start.
             CloudEgress.attach(this)
             HookRuntime.start(this)
-            Thread { runCatching { FocusStore.ensureWork(this) } }.start()
             SurfaceLog.register(this)
         }
     }
@@ -81,8 +80,6 @@ object HookRuntime {
             }
             OrchestratorRuntime.start(app)
             FocusRuntime.start(app)
-            // Source events → typed skill decisions (and the slow agent run). Without it no skill question is ever answered.
-            HomeRefresh.ensureStarted(app)
             registerBroadcasts(app)
             registerPackageChanges(app)
             AppMeaning.schedule(app)

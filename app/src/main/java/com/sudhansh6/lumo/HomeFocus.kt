@@ -131,18 +131,17 @@ object FocusStore {
 
     private fun file(context: Context) = AtomicFile(File(context.filesDir, "home/focus.json"))
 
+    // An absent file means no Focuses. Home is a separate unscoped tab, not a stored record.
+    internal fun decodeSaved(raw: String?): List<Focus> = raw?.let {
+        runCatching { json.decodeFromString<List<Focus>>(it) }.getOrNull()
+    }.orEmpty().take(FocusRules.MAX)
+
     fun list(context: Context): List<Focus> = synchronized(lock) {
-        runCatching { json.decodeFromString<List<Focus>>(file(context).readFully().decodeToString()) }.getOrDefault(emptyList()).take(FocusRules.MAX)
+        decodeSaved(runCatching { file(context).readFully().decodeToString() }.getOrNull())
     }
 
-    /** The one Focus Lumo makes itself: Work, a Home tab holding work and its Glean notes. Once; deleting it is final. */
-    const val WORK_ID = "work"
-    fun ensureWork(context: Context) {
-        val prefs = context.getSharedPreferences("focus_seed", Context.MODE_PRIVATE)
-        if (prefs.getBoolean(WORK_ID, false)) return
-        edit(context) { list -> if (list.any { FocusProfiles.sameIntent(it.title, "Work") }) null else FocusRules.add(list, "Work", System.currentTimeMillis(), WORK_ID) }
-        prefs.edit().putBoolean(WORK_ID, true).apply()
-    }
+    // Old releases reserved this id for a generated tab. A user-created Focus always has a UUID.
+    internal const val LEGACY_WORK_ID = "work"
 
     fun add(context: Context, title: String) = edit(context) { list ->
         if (list.any { FocusProfiles.sameIntent(it.title, title) }) null else FocusRules.add(list, title, System.currentTimeMillis())

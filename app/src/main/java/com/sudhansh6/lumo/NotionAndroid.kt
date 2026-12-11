@@ -50,25 +50,25 @@ internal object NotionStore {
         SettingsStore.decryptContextRecord(it.readText().trim())?.takeIf(String::isNotBlank)
     }
     @Synchronized fun saveWorkGrant(c: Context, secret: String, expected: Long) {
-        check(!linked(c) && GleanWorkStore.blocked(c) == null && GleanWorkStore.generation.value == expected)
+        check(!linked(c) && SavedNotionStore.blocked(c) == null && SavedNotionStore.generation.value == expected)
         val encrypted = SettingsStore.encryptContextRecord(secret.trim())
-        GleanWorkStore.forget(c)
+        SavedNotionStore.forget(c)
         atomic(workOnlyFile(c), encrypted)
     }
 
     /** Identity of the encrypted connection record, not a token or a workspace name. Rotates on every link. */
     internal fun connectionStamp(context: Context): String? = workRecord(context).takeIf(File::isFile)
-        ?.let { GleanWorkStore.digest(it.readBytes()) }
+        ?.let { SavedNotionStore.digest(it.readBytes()) }
 
     @Synchronized fun saveToken(context: Context, token: String) {
-        GleanWorkStore.forget(context)
+        SavedNotionStore.forget(context)
         atomic(File(dir(context), "token"), SettingsStore.encryptContextRecord(token.trim()))
         workOnlyFile(context).delete()
     }
 
     /** Unlink: the token and the sync state go; synced pages stay in Notes. */
     @Synchronized fun unlink(context: Context) {
-        GleanWorkStore.forget(context)
+        SavedNotionStore.forget(context)
         workOnlyFile(context).delete()
         File(dir(context), "token").delete()
         File(dir(context), "state.json").delete()
