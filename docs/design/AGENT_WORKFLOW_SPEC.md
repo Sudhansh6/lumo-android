@@ -54,6 +54,22 @@ Keep provider-supplied views and interactions within the Android host, with unlo
 instances. Rank only eligible, relevant options; dismissed suggestions should not keep coming back. A Lumo-generated calendar card
 uses already authorized local calendar evidence and is clearly not a provider widget. Official discovery plus hosting is not shipped.
 
+### The same authored messaging workflow serves Home and Agent
+
+Agent inspects what a newly connected source can actually do and identifies its content capabilities from the evidence,
+not its brand name. For a messaging source, Agent can propose a bounded thread reader, relevance skill, and Home
+interaction together: learn from deliberate opens, replies, and corrections, compare an edited ranking on a replay,
+and build a card with an honest preview or conversation and a permitted action. If a capability is missing, surface that
+limit rather than substituting another chat or presenting an app launch as delivery. A Home card is one client of this
+workflow, not a separate implementation.
+
+“Reply to all unread” in Agent should reuse the same source enrollment, exact conversation lookup, and bounded context.
+Show the resolved scope, recipients, drafts, and exclusions together for review. A reviewed batch is a set of independently
+bound exact drafts: a supported transport may accept one while another is stale, unavailable, or has unknown outcome.
+Never silently retry or treat a handoff as delivery. For personal WhatsApp Web, the current reader provides a list preview,
+not an exact thread or a supported inline sending transport. Prove the generalized authoring flow on a second messaging
+source or a configurable provider fixture, plus real-device verification only for actions the user has authorized.
+
 ## Observability is an acceptance requirement
 
 Record a redacted run receipt using stable opaque IDs: workflow/revision, trigger reason, evidence window, state transitions, stage kind, counts in/out, skip/rejection reasons, cache hits, retries, queue time, duration, model role and token count (cost only when known). Include the next due time and permission or availability failures. A person's local inspector can resolve a source label without putting that label in exported traces.
