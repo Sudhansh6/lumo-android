@@ -618,6 +618,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 answerCloud(history, pending, turnFocus, mode)
                 return@launch // Explicit cloud retry never reruns a local action or learning event.
             }
+            if (presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+                IntentRuntime.directAppCue(app, question.text)?.let { appCue ->
+                    replace(pending.id) { appCue.copy(id = it.id) }
+                    return@launch
+                }
+            }
             val route = if (presetAction == null && question.directlySubmitted && !question.phonePrivate)
                 IntentRuntime.route(app, question.text, decide) else IntentRoute.Agent
             val action = presetAction ?: (route as? IntentRoute.Run)?.let(IntentRuntime::action)

@@ -22,6 +22,7 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Chat can offer a clearly labeled app launch for short installed-app requests with typos or initials. An unverified in-app screen is never presented as a deep link.
 - WhatsApp Web no longer mistakes numbers in a preview or hidden unread labels for an unread badge. Older previews stay searchable and are rechecked before showing Reply.
 - For an explicit trip Focus, review the title, destination, and date range before creating it. Saved-source matching keeps dated bookings outside the approved trip scope out.
 - Keep an eligible blank Home contact long enough for Android to deliver the rest of the swipe when WebView declines the initial touch. Existing taps and controls retain their routing.

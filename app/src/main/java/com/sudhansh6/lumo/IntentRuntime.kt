@@ -17,6 +17,12 @@ internal object IntentRuntime {
         }
     }
 
+    suspend fun directAppCue(context: Context, text: String): AskTurn? = withContext(Dispatchers.IO) {
+        if (!FocusRuntime.unlocked(context) || TestData.shown(context)) return@withContext null
+        ChatAppOpen.resolve(text, SearchRepository.installedApps(context))?.response()
+            ?.takeIf { FocusRuntime.unlocked(context) }
+    }
+
     suspend fun route(context: Context, text: String, decide: IntentDecide): IntentRoute = withContext(Dispatchers.IO) {
         if (context.phoneLocked()) return@withContext IntentRoute.Agent
         try { IntentRouting(decide).route(text, PhoneEntities.read(context).recognize(text)) }
