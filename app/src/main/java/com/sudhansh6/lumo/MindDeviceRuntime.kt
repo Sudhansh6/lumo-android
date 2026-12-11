@@ -11,7 +11,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
-import android.util.Base64
+import android.util.Log
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -26,7 +26,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 
@@ -115,8 +114,8 @@ class MindDeviceService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var waiting: Request? = null
     private var web: WebView? = null
-    private var pageReady = false
-    private val timeout = Runnable { finish(null) }
+    private val timeout = Runnable { fail("timeout") }
+    private var dispatching = false
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
         if (message.what != MindDeviceRuntime.WAKE) return@Handler false
         val peer = message.replyTo ?: return@Handler true
@@ -130,7 +129,9 @@ class MindDeviceService : Service() {
         }
         waiting = Request(peer, frame, wake)
         main.postDelayed(timeout, 22_000L)
-        if (runCatching { if (pageReady) dispatch() else openPage() }.isFailure) finish(null)
+        val opened = runCatching { if (web == null) openPage() }
+        if (opened.isFailure) fail("webview-start")
+        else awaitPage(waiting ?: return@Handler true)
         true
     })
 
@@ -157,33 +158,51 @@ class MindDeviceService : Service() {
             allowContentAccess = false
             setSupportMultipleWindows(false)
             javaScriptCanOpenWindowsAutomatically = false
-            blockNetworkLoads = true
+            // Chromium may reject HTTPS before calling the interceptor when this is true.
+            // The closed interceptor below denies every request except two packaged assets.
+            blockNetworkLoads = false
+            safeBrowsingEnabled = false
         }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
-            override fun onPageFinished(view: WebView, url: String) {
-                if (url != PAGE || view !== web) return
-                pageReady = true
-                dispatch()
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                val url = request.url
+                val asset = if (request.method == "GET" && url.scheme == "https" && url.encodedAuthority == HOST &&
+                    url.encodedQuery == null && url.encodedFragment == null) when {
+                        url.encodedPath == "/mind.html" && request.isForMainFrame -> "mind-device/mind.html" to "text/html"
+                        url.encodedPath == "/pi.js" && !request.isForMainFrame -> "mind-device/pi.js" to "application/javascript"
+                        else -> null
+                    } else null
+                if (asset != null) {
+                    val bytes = runCatching { assets.open(asset.first) }.getOrNull()
+                    if (bytes != null) return WebResourceResponse(asset.second, "UTF-8", 200, "OK", mapOf(
+                        "Content-Security-Policy" to "default-src 'none'; script-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+                        "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"
+                    ), bytes)
+                }
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                finish(null)
-                if (web === view) { web = null; pageReady = false }
+                fail("renderer-exited")
+                if (web === view) web = null
                 view.destroy()
                 return true
             }
         }
-        // Inline trusted APK bytes on a stable secure origin, with networking already disabled.
-        // Unlike a synthetic HTTPS fetch, this works even when WebView blocks requests before interception.
-        val code = assets.open("mind-device/pi.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        check(code.length <= 600_000 && !code.contains("</script", ignoreCase = true))
-        val digest = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-        val csp = "default-src 'none'; script-src 'sha256-$digest'; connect-src 'none'; " +
-            "frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
-        val html = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="$csp"><script>$code</script>"""
-        view.loadDataWithBaseURL(PAGE, html, "text/html", "UTF-8", PAGE)
+        view.loadUrl(PAGE)
+    }
+
+    private fun awaitPage(req: Request) {
+        if (waiting !== req || dispatching) return
+        val view = web ?: return fail("no-webview")
+        val ready = "globalThis.location.origin==='https://$HOST'&&isSecureContext&&typeof globalThis.lumoPiWake==='function'"
+        view.evaluateJavascript(ready) {
+            if (waiting !== req || dispatching) return@evaluateJavascript
+            if (it == "true") {
+                dispatching = true
+                dispatch()
+            } else main.postDelayed({ awaitPage(req) }, 120)
+        }
     }
 
     private fun dispatch() {
@@ -196,7 +215,7 @@ class MindDeviceService : Service() {
             "globalThis.__lumoPiRun=$run;globalThis.__lumoPiResult=null;" +
             "const save=r=>{if(globalThis.__lumoPiRun===$run)globalThis.__lumoPiResult=typeof r==='string'?r:''};" +
             "Promise.resolve(globalThis.lumoPiWake($arg,1,1)).then(save,()=>save(''));return true;})()"
-        view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else finish(null) } }
+        view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else fail("dispatch-rejected") } }
     }
 
     private fun poll(req: Request) {
@@ -217,19 +236,27 @@ class MindDeviceService : Service() {
                     reply?.startsWith("NEW|") == true -> reply.removePrefix("NEW|")
                     else -> null
                 }
-                finish(frame?.takeIf { text ->
+                val valid = frame?.takeIf { text ->
                     val receipt = MindCompanionWire.receipt(text) ?: return@takeIf false
                     MindCompanionWire.matches(receipt, req.wake, req.wake.scope, req.wake.expiry - 300_000L,
                         System.currentTimeMillis(), alreadyConsumed = false) && !phoneLocked()
-                }, replayed)
+                }
+                if (valid != null) finish(valid, replayed)
+                else fail(if (frame == null) "no-runtime-receipt" else "wire-receipt-rejected")
             }
         }
+    }
+
+    private fun fail(code: String) {
+        Log.w("LumoMindRuntime", code)
+        finish(null)
     }
 
     private fun finish(result: String?, replayed: Boolean = false) {
         main.removeCallbacks(timeout)
         val request = waiting ?: return
         waiting = null
+        dispatching = false
         send(request.peer, result, replayed)
     }
 
@@ -245,6 +272,7 @@ class MindDeviceService : Service() {
     }
 
     private companion object {
+        const val HOST = "lumo-mind.invalid"
         const val PAGE = "https://lumo-mind.invalid/mind.html"
         var configured = false
         val boot = UUID.randomUUID().toString()

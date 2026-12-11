@@ -1,6 +1,6 @@
 # Pi Durable inside Android Lumo
 
-The single Lumo APK packages `@earendil-works/pi-durable` 1.9.1. The worker loads immutable APK JavaScript in a private process at a reserved HTTPS base URL. It blocks network requests and allows only the bundled script’s content hash. The worker has no page-facing native interface and never shares its browser storage with Sources. Android passes a bounded, metadata-only wake and validates a bounded receipt. Both the actual Pi Durable journal and the receipt cache use local IndexedDB. The check uses an internal deterministic fixture instead of a paid model; it does not route real sources, ordinary Chat, or paid requests.
+The single Lumo APK packages `@earendil-works/pi-durable` 1.9.1. The worker loads immutable APK JavaScript in a private process at a reserved HTTPS base URL. It denies all requests except the two immutable app assets and applies a no-network Content Security Policy. The worker has no page-facing native interface and never shares its browser storage with Sources. Android passes a bounded, metadata-only wake and validates a bounded receipt. Both the actual Pi Durable journal and the receipt cache use local IndexedDB. The check uses an internal deterministic fixture instead of a paid model; it does not route real sources, ordinary Chat, or paid requests.
 
 ## Reproduce
 
