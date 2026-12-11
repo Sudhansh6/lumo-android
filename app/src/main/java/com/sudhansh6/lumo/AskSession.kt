@@ -573,6 +573,11 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val turnFocus = focusScope
         val question = history.last()
         job = scope.launch {
+            if (presetAction == null && question.directlySubmitted && MindDeviceRuntime.accepts(question.text)) {
+                val result = MindDeviceRuntime.check(app)
+                replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
+                return@launch
+            }
             // This explicit local receipt read must precede IntentRuntime: its fallback may call Jev.
             if (presetAction == null && turnFocus == null && question.directlySubmitted && MindLocalCheckpoint.receiptQuery(question.text)) {
                 val summary = withContext(Dispatchers.IO) { MindLocalCheckpoint.summary(app) }

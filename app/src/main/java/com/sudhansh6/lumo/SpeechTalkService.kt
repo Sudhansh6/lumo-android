@@ -377,7 +377,10 @@ class SpeechTalkService : Service() {
                 val reply = withContext(Dispatchers.IO) {
                     val app = this@SpeechTalkService
                     if (LiveLocalTools.locked(app)) null
-                    else if (MindLocalCheckpoint.receiptQuery(user)) {
+                    else if (MindDeviceRuntime.accepts(user)) {
+                        val answer = MindDeviceRuntime.check(app)
+                        LiveOfflineReply(answer, answer)
+                    } else if (MindLocalCheckpoint.receiptQuery(user)) {
                         val answer = MindLocalCheckpoint.summary(app)
                         LiveOfflineReply(answer, answer)
                     } else LiveOfflineReply.focus(user) { FocusTool.items(app, it, allowCloud = false) }

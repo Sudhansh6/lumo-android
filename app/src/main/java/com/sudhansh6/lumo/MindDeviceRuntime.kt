@@ -1,0 +1,252 @@
+package com.sudhansh6.lumo
+
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.util.Base64
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayInputStream
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+
+/** A deliberately local, content-free check of the packaged Pi Durable runtime. */
+internal object MindDeviceRuntime {
+    private val checks = Mutex()
+    private val scope = MindCompanionWire.Scope(1, 1)
+    const val WAKE = 1
+    const val RESULT = 2
+    const val FRAME = "frame"
+    const val BOOT = "boot"
+    const val REPLAYED = "replayed"
+
+    fun accepts(input: String): Boolean = input.length <= 64 &&
+        input.trim().trimEnd('?', '.', '!').lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") in
+        setOf("check mind runtime", "check local mind runtime")
+
+    suspend fun check(context: Context): String = checks.withLock {
+        val app = context.applicationContext
+        if (app.phoneLocked()) return "Unlock this phone to check the Mind."
+        val now = System.currentTimeMillis()
+        val prefs = app.getSharedPreferences("mind_device_check", Context.MODE_PRIVATE)
+        val previousFrame = prefs.getString(FRAME, null)
+        val previous = previousFrame?.let(MindCompanionWire::wake)?.takeIf {
+            it.scope == scope && it.purpose == MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW &&
+                it.expiry in (now + 1)..(now + MindCompanionWire.MAX_TTL_MS)
+        }
+        val wake = previous ?: MindCompanionWire.Wake(UUID.randomUUID().toString(), scope, now + 300_000,
+            MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW, MindCompanionWire.Kind.NONE, MindCompanionWire.Freshness.UNKNOWN)
+        val frame = MindCompanionWire.renderWake(wake) ?: return unavailable
+        val oldReceipt = prefs.getString("receipt", null).takeIf { previous != null }
+        val oldBoot = prefs.getString(BOOT, null).takeIf { previous != null }
+        if (previous == null && !withContext(Dispatchers.IO) {
+            prefs.edit().clear().putString(FRAME, frame).commit()
+        }) return unavailable
+        val result = evaluate(app, frame) ?: return unavailable
+        val reply = MindCompanionWire.receipt(result.frame) ?: return unavailable
+        if (app.phoneLocked()) return "Unlock this phone to check the Mind."
+        if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !MindCompanionWire.matches(reply, wake, scope,
+                wake.expiry - 300_000L, System.currentTimeMillis(), alreadyConsumed = false)) return unavailable
+        if (oldReceipt != null && (oldReceipt != result.frame || !result.replayed)) return unavailable
+        if (!withContext(Dispatchers.IO) {
+            prefs.edit().putString("receipt", result.frame).putString(BOOT, result.boot).commit()
+        }) return unavailable
+        if (oldReceipt == null) "The Mind completed a local persistence check. No network or paid model was used."
+        else if (oldBoot != null && oldBoot != result.boot) "The Mind recovered the same result after restarting. No duplicate work or network call."
+        else "The Mind returned the same local result. No duplicate work or network call."
+    }
+
+    private const val unavailable = "The on-phone Mind check didn’t complete. No network fallback was used."
+    private data class Reply(val frame: String, val boot: String, val replayed: Boolean)
+    private suspend fun evaluate(app: Context, frame: String): Reply? = withContext(Dispatchers.Main.immediate) {
+        val response = CompletableDeferred<Reply?>()
+        val receiver = Messenger(Handler(Looper.getMainLooper()) { message ->
+            if (message.what != RESULT) return@Handler false
+            val value = message.data.getString(FRAME)?.takeIf { it.length in 1..128 }
+            val boot = message.data.getString(BOOT)?.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
+            response.complete(if (value != null && boot != null) Reply(value, boot, message.data.getBoolean(REPLAYED)) else null)
+            true
+        })
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                if (response.isCompleted) return
+                val request = Message.obtain(null, WAKE).apply {
+                    replyTo = receiver
+                    data = Bundle().apply { putString(FRAME, frame) }
+                }
+                if (runCatching { Messenger(binder).send(request) }.isFailure) response.complete(null)
+            }
+            override fun onServiceDisconnected(name: ComponentName) { response.complete(null) }
+            override fun onBindingDied(name: ComponentName) { response.complete(null) }
+            override fun onNullBinding(name: ComponentName) { response.complete(null) }
+        }
+        val bound = runCatching {
+            app.bindService(Intent(app, MindDeviceService::class.java), connection, Context.BIND_AUTO_CREATE)
+        }.getOrDefault(false)
+        if (!bound) return@withContext null
+        try { withTimeoutOrNull(25_000L) { response.await() } }
+        finally { runCatching { app.unbindService(connection) } }
+    }
+}
+
+/** Private, non-exported worker. Only packaged code at a single offline origin can execute. */
+class MindDeviceService : Service() {
+    private data class Request(val peer: Messenger, val frame: String, val wake: MindCompanionWire.Wake)
+    private val main = Handler(Looper.getMainLooper())
+    private var waiting: Request? = null
+    private var web: WebView? = null
+    private var pageReady = false
+    private val timeout = Runnable { finish(null) }
+    private val inbox = Messenger(Handler(Looper.getMainLooper()) { message ->
+        if (message.what != MindDeviceRuntime.WAKE) return@Handler false
+        val peer = message.replyTo ?: return@Handler true
+        val frame = message.data.getString(MindDeviceRuntime.FRAME).orEmpty()
+        val wake = MindCompanionWire.wake(frame)
+        val now = System.currentTimeMillis()
+        if (waiting != null || phoneLocked() || wake == null || wake.scope != MindCompanionWire.Scope(1, 1) ||
+            wake.purpose != MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW || wake.expiry !in (now + 1)..(now + 300_000)) {
+            send(peer, null)
+            return@Handler true
+        }
+        waiting = Request(peer, frame, wake)
+        main.postDelayed(timeout, 22_000L)
+        if (runCatching { if (pageReady) dispatch() else openPage() }.isFailure) finish(null)
+        true
+    })
+
+    override fun onBind(intent: Intent): IBinder = inbox.binder
+    override fun onDestroy() {
+        finish(null)
+        web?.destroy()
+        web = null
+        super.onDestroy()
+    }
+
+    private fun openPage() {
+        if (web != null) return
+        if (!configured) {
+            WebView.setDataDirectorySuffix("mind_device")
+            configured = true
+        }
+        val view = WebView(this)
+        web = view
+        view.settings.apply {
+            javaScriptEnabled = true // Only binary-shipped runtime; no external JavaScript or messaging bridge.
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportMultipleWindows(false)
+            javaScriptCanOpenWindowsAutomatically = false
+            blockNetworkLoads = true
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(byteArrayOf()))
+            override fun onPageFinished(view: WebView, url: String) {
+                if (url != PAGE || view !== web) return
+                pageReady = true
+                dispatch()
+            }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                finish(null)
+                if (web === view) { web = null; pageReady = false }
+                view.destroy()
+                return true
+            }
+        }
+        // Inline trusted APK bytes on a stable secure origin, with networking already disabled.
+        // Unlike a synthetic HTTPS fetch, this works even when WebView blocks requests before interception.
+        val code = assets.open("mind-device/pi.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        check(code.length <= 600_000 && !code.contains("</script", ignoreCase = true))
+        val digest = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(code.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        val csp = "default-src 'none'; script-src 'sha256-$digest'; connect-src 'none'; " +
+            "frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+        val html = """<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="$csp"><script>$code</script>"""
+        view.loadDataWithBaseURL(PAGE, html, "text/html", "UTF-8", PAGE)
+    }
+
+    private fun dispatch() {
+        val req = waiting ?: return
+        if (phoneLocked()) return finish(null)
+        val view = web ?: return finish(null)
+        val arg = JSONObject.quote(req.frame)
+        val run = JSONObject.quote(UUID.randomUUID().toString())
+        val code = "(function(){if(typeof globalThis.lumoPiWake!=='function')return false;" +
+            "globalThis.__lumoPiRun=$run;globalThis.__lumoPiResult=null;" +
+            "const save=r=>{if(globalThis.__lumoPiRun===$run)globalThis.__lumoPiResult=typeof r==='string'?r:''};" +
+            "Promise.resolve(globalThis.lumoPiWake($arg,1,1)).then(save,()=>save(''));return true;})()"
+        view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else finish(null) } }
+    }
+
+    private fun poll(req: Request) {
+        if (waiting !== req) return
+        if (phoneLocked()) return finish(null)
+        val view = web ?: return finish(null)
+        view.evaluateJavascript("globalThis.__lumoPiResult") { raw ->
+            if (waiting !== req) return@evaluateJavascript
+            if (raw == null || raw == "null") {
+                main.postDelayed({ poll(req) }, 100)
+            } else {
+                val reply = runCatching {
+                    if (raw.length <= 140) JSONTokener(raw).nextValue() as? String else null
+                }.getOrNull()
+                val replayed = reply?.startsWith("REPLAY|") == true
+                val frame = when {
+                    replayed -> reply?.removePrefix("REPLAY|")
+                    reply?.startsWith("NEW|") == true -> reply.removePrefix("NEW|")
+                    else -> null
+                }
+                finish(frame?.takeIf { text ->
+                    val receipt = MindCompanionWire.receipt(text) ?: return@takeIf false
+                    MindCompanionWire.matches(receipt, req.wake, req.wake.scope, req.wake.expiry - 300_000L,
+                        System.currentTimeMillis(), alreadyConsumed = false) && !phoneLocked()
+                }, replayed)
+            }
+        }
+    }
+
+    private fun finish(result: String?, replayed: Boolean = false) {
+        main.removeCallbacks(timeout)
+        val request = waiting ?: return
+        waiting = null
+        send(request.peer, result, replayed)
+    }
+
+    private fun send(peer: Messenger, result: String?, replayed: Boolean = false) {
+        val message = Message.obtain(null, MindDeviceRuntime.RESULT).apply {
+            data = Bundle().apply {
+                putString(MindDeviceRuntime.FRAME, result)
+                putString(MindDeviceRuntime.BOOT, boot)
+                putBoolean(MindDeviceRuntime.REPLAYED, replayed)
+            }
+        }
+        runCatching { peer.send(message) }
+    }
+
+    private companion object {
+        const val PAGE = "https://lumo-mind.invalid/mind.html"
+        var configured = false
+        val boot = UUID.randomUUID().toString()
+    }
+}

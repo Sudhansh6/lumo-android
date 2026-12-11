@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash,randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
+
+const [chrome,assetPath] = process.argv.slice(2);
+const bundle = await readFile(assetPath, 'utf8');
+assert.equal(/<\/script/i.test(bundle),false);
+const digest = createHash('sha256').update(bundle,'utf8').digest('base64');
+const csp = "default-src 'none'; script-src 'sha256-" + digest + "'; connect-src 'none'; " +
+  "frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${bundle}</script>`;
+const profile = await mkdtemp(join(tmpdir(),'lumo-pi-chrome-'));
+const blocked = [];
+const server = createServer((req,res) => {
+  if (req.url === '/mind.html') return res.writeHead(200,{'Content-Type':'text/html'}).end(html);
+  blocked.push(req.url);
+  res.writeHead(403).end();
+});
+await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+const url = 'http://127.0.0.1:' + server.address().port + '/mind.html';
+async function until(check) {
+  for(let i=0;i<100;i++) { try { const value=await check(); if(value) return value; } catch{} await sleep(100); }
+  throw Error('Browser not ready');
+}
+async function browser(fn, signal = 'SIGTERM') {
+  await rm(join(profile,'DevToolsActivePort'),{force:true});
+  const child = spawn(chrome,['--headless','--no-sandbox','--disable-gpu','--no-first-run','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{stdio:'ignore'});
+  const exited = once(child,'exit');
+  let ws;
+  try {
+    const dev = await until(async () => {
+      const [p] = (await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n');
+      const pages = await (await fetch('http://127.0.0.1:' + p + '/json/list')).json();
+      return pages.find(x => x.type === 'page')?.webSocketDebuggerUrl;
+    });
+    ws = new WebSocket(dev);
+    await once(ws,'open');
+    let seq=0;
+    const waiting = new Map();
+    ws.addEventListener('message',({data}) => {const reply=JSON.parse(data); const call=waiting.get(reply.id); if(call){waiting.delete(reply.id); call(reply);} });
+    const rpc = (method,params={}) => new Promise((resolve,reject) => {
+      const id=++seq, timeout=setTimeout(() => {waiting.delete(id); reject(Error('CDP timeout'));},10000);
+      waiting.set(id,reply => {clearTimeout(timeout); if(reply.error) reject(Error(reply.error.message)); else resolve(reply.result);});
+      ws.send(JSON.stringify({id,method,params}));
+    });
+    const run = async expression => {
+      const r=await rpc('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+      if(r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+    await rpc('Page.navigate',{url});
+    await until(() => run("typeof globalThis.lumoPiWake==='function'"));
+    await run('globalThis.lumoPiReady.then(()=>true)');
+    await fn(run);
+  } finally {ws?.close(); child.kill(signal); await exited;}
+}
+const id = randomUUID(), expiry = Date.now() + 120_000;
+const frame = `LM1|W|${id}|3|7|${expiry}|NATIVE_NOTICE_REVIEW|NOTICE|FRESH`;
+const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
+const wake = (run,s,g=3,r=7) => run(`globalThis.lumoPiWake(${JSON.stringify(s)},${g},${r})`);
+const count = run => run(`new Promise((ok,fail)=>{const s=indexedDB.open('lumo-pi-harness-v1');
+  s.onerror=()=>fail(s.error); s.onsuccess=()=>{const db=s.result; const r=db.transaction('submissions').objectStore('submissions').count();
+  r.onsuccess=()=>{db.close();ok(r.result)};r.onerror=()=>{db.close();fail(r.error)}}})`);
+try {
+  await browser(async run => {
+    assert.equal(await run("fetch('/should-never-reach-server').then(()=>false,()=>true)"),true);
+    assert.equal(await wake(run,frame,2),null);
+    assert.equal(await wake(run,frame+'\n'),null);
+    assert.equal(await wake(run,frame),'NEW|' + receipt);
+    assert.equal(await count(run),1);
+  }, 'SIGKILL');
+  await browser(async run => {
+    assert.equal(await wake(run,frame),'REPLAY|' + receipt);
+    assert.equal(await count(run),1);
+    assert.equal(await wake(run,frame.replace('NATIVE_NOTICE_REVIEW|NOTICE|FRESH','RECIPE_HEALTH_REVIEW|NONE|UNKNOWN')),null);
+    const id2 = randomUUID();
+    assert.equal(await wake(run,frame.replace(id,id2)),'NEW|' + receipt.replace(id,id2));
+    assert.equal(await count(run),2);
+  });
+  assert.deepEqual(blocked.filter(path => path !== '/favicon.ico'), []);
+  console.log('Pi Durable executed in two independent browser processes; committed state replayed after forced termination with one submission for the original event.');
+} finally {
+  server.close();
+  await rm(profile,{recursive:true,force:true});
+}

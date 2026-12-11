@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Package the exact Pi Durable runtime in Lumo. A local health check verifies a synthetic result in persistent Android-backed storage without USB, a companion host, a paid model, or access to sources. This does not yet replace normal Chat or background routing.
+
 - Show phone calendars directly in Sources. Distinguish permission, sync, and provider problems and refresh the list after coming back from Android settings. Each account still needs an explicit opt-in.
 
 - Keep Add Gmail available for additional accounts. Android chooses the account, Lumo verifies the mailbox before linking, and any existing IMAP connection is preserved. Show actionable errors when the Gmail profile request fails.
