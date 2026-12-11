@@ -29,6 +29,8 @@ The available stage families should include scoped reading, normalization, local
 
 | **7. Leave home → bike scanner** | Agent detects an installed app and inspects its public app links or publisher shortcuts. Given an authorized local departure signal, it previews a short-lived Home card. A tap opens the scanner only if the target has been verified to land there; otherwise label the action “Open app.” Use Lyft Bike for live validation. | No provider-specific workflow code, new location grant, reading private app storage, sending a QR payload, automatic camera launch on departure, unlocking a bike, or starting a ride. |
 | **8. Arrive home → door app** | Reuse the same discovery, preview, apply, expiry, and tap-to-open tools with a second app. Verify an exact opening-only route if available. Otherwise show “Open DOOR” and distinguish the provider's separately configured Android widget from a Lumo action. | No direct unlock test, access-code capture, invocation of widget unlock intents, passing device or location details to a cloud model, or treating a travel arrival signal as arrival at home. |
+| **9. Suggest an official widget** | Discover widgets published to the current Android profile, show a contextual suggestion with provider identity, and let the user add and configure it. DOOR should use the official widget; compare a calendar provider widget with a Lumo-rendered card from already connected calendar evidence. | No auto-binding, no invented widget contents, cross-profile leakage, locked-screen display of sensitive controls, simulated widget taps, or imitation of credential/unlock controls. |
+| **10. Read context and reply from a notification** | Show bounded recent messages only from the exact conversation. Label previews as previews. Keep the composer above the keyboard on short screens. If the source exposes a verified reply capability, tap to send the exact draft and distinguish handoff, accepted, and delivered. Otherwise offer an honestly labeled source handoff. | No fabricated history, recipient by title alone, automatic sends, silent retries after unknown outcome, or use of unofficial private transport. |
 
 Pass in a deterministic fixture with fake providers first. Then use one real signed-in source with user-approved access and verify counts and outcomes without exposing private records. A second source must work by configuration alone before calling the framework generalized.
 
@@ -43,6 +45,14 @@ No app should open on a trigger alone.
 On the S9, Android resolved the regional Lyft Bike scan link to the installed app. Camera landing remains unverified. DOOR exposed its
 [Android widget](https://support.door.com/hc/en-us/articles/39996925411735-Setting-up-the-DOOR-widget-on-Android), but no direct door-opening
 screen link was verified; the safe fallback is opening the app. Neither is a pass for Agent authoring or a location trigger.
+
+### Widget suggestions are not widget placement
+
+Discover providers and sizing/configuration metadata through the [Android app widget host APIs](https://developer.android.com/develop/ui/views/appwidgets/host).
+A contextual suggestion neither allocates nor binds a widget. Only the user's Add action starts the Android bind and provider configuration flow.
+Keep provider-supplied views and interactions within the Android host, with unlock and profile boundaries, and clean up removed or cancelled
+instances. Rank only eligible, relevant options; dismissed suggestions should not keep coming back. A Lumo-generated calendar card
+uses already authorized local calendar evidence and is clearly not a provider widget. Official discovery plus hosting is not shipped.
 
 ## Observability is an acceptance requirement
 
