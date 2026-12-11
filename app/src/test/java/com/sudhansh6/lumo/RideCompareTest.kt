@@ -41,7 +41,7 @@ class RideCompareTest {
         assertFalse(uber.cheapest)
         assertTrue(card.rows.first().cheapest)
         assertEquals("standard car · INR", card.comparison)
-        assertEquals("Review Ola · ₹290", card.primary?.label)
+        assertEquals("Open Ola app · ₹290", card.primary?.label)
         assertEquals(listOf(null, null, null), card.rows.drop(2).map { it.fare })
         assertTrue(card.rows.drop(2).all { it.detail.endsWith("shows its fare in its app") && it.signIn == null })
     }
@@ -49,7 +49,7 @@ class RideCompareTest {
     @Test fun noSignInMeansNoFareJustSignIn() {
         val card = RideCompare.compare(inputs(signedIn = emptySet()), all, "riverside hall", noon)!!
         val web = card.rows.filter { it.app in setOf("Uber", "Ola") }
-        assertTrue(web.all { it.fare == null && it.detail == "Sign in to see fares" && it.signIn?.action == "ride.signin" })
+        assertTrue(web.all { it.fare == null && it.detail.contains("website") && it.signIn?.action == "ride.signin" && it.signIn?.label == "Sign in to site" && it.book.label == "Open app" })
         assertEquals(listOf("uber", "ola"), web.map { it.signIn!!.id })
         assertNull(card.primary)
         assertTrue(card.rows.none { it.cheapest })
@@ -108,10 +108,26 @@ class RideCompareTest {
         val ola = RideCompare.cue(card.rows.first { it.app == "Ola" }.book.id, pickup)!!
         assertEquals("olacabs://app/launch?landing_page=bk&lat=10.0&lng=20.0&drop_lat=10.05&drop_lng=20.05", ola.deepLink)
         assertNull("Namma Yatri: launch + copy", RideCompare.cue(card.rows.first { it.app == "Namma Yatri" }.book.id, pickup)!!.deepLink)
-        assertEquals("Book ₹290", card.rows.first().book.label)
+        assertEquals("Open app", card.rows.first().book.label)
         val uberSite = RideCompare.services.first { it.id == "uber" }
         assertTrue(RideCompare.quoteUrl(uberSite, pickup, place.at)!!.startsWith("https://m.uber.com/"))
         assertNull(RideCompare.quoteUrl(RideCompare.services.first { it.id == "rapido" }, pickup, place.at))
+    }
+
+    @Test fun websiteHandoffIsSeparateAndPreservesTheQuotedTrip() {
+        val card = RideCompare.compare(inputs(), all, "riverside hall", noon)!!
+        val native = card.rows.single { it.app == "Uber" }
+        val site = requireNotNull(RideCompare.websiteRow(native))
+        assertEquals("ride.book", native.book.action)
+        assertEquals("ride.site", site.book.action)
+        assertEquals("Open fare site", site.book.label)
+        assertEquals(native.book.id, site.book.id)
+        assertNull(site.signIn)
+        val target = requireNotNull(RideCompare.websiteTarget(site.book.id))
+        assertEquals("uber", target.service.id)
+        assertEquals(RideCompare.quoteUrl(target.service, pickup, place.at), target.url)
+        assertNull(RideCompare.websiteTarget(site.book.id.replace("app=uber", "app=other")))
+        assertNull(RideCompare.websiteTarget(RideCompare.bookId(target.service, place.name, place.at, null)))
     }
 
     @Test fun aBrokenRecipeSaysFixingAndLiveQuotesShowTheirPickupTime() {
@@ -132,10 +148,12 @@ class RideCompareTest {
 
 
 
-    @Test fun rendersThePlaceAsAChangeableFieldWithSignInAndBook() {
+    @Test fun rendersThePlaceWithDistinctSignInAndAppActions() {
         val html = HomeRenderer.typed(RideCompare.compare(inputs(signedIn = setOf("uber")), all, "riverside hall", noon)!!)
         assertTrue(html.contains("<form class=\"tc-ride-to\" data-ride=\"riverside hall\"><input name=\"to\" value=\"[Test] Riverside Hall\""))
-        assertTrue(html.contains("data-action=\"ride.signin\" data-id=\"ola\">Sign in</button>"))
+        assertTrue(html.contains("data-action=\"ride.signin\" data-id=\"ola\">Sign in to site</button>"))
+        assertTrue(html.contains(">Open app</button>"))
+        assertFalse(html.contains(">Book</button>"))
         assertTrue(html.contains("Where fares come from"))
         assertFalse(html.contains("est."))
         val shell = File("src/main/assets/genui/shell.html").readText()

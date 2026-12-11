@@ -118,7 +118,7 @@ internal object GenUiPage {
             CueRef(token, AppCues.iconDataUri(context, cue.packageName))
         }, extras = extras, appIcon = { AppCues.iconDataUri(context, it) })
         val html = HomeRenderer.assemble(sections)
-        val tabs = (listOf(null) + local.focuses.filter { it.pinned }.map { it.id } + listOfNotNull(local.collectionId)).distinct()
+        val tabs = (listOf(null) + FocusTabs.ordered(local.focuses, local.collectionId, FocusCard::id, FocusCard::pinned).map(FocusCard::id))
         val tab = tabs.indexOf(local.collectionId)
         val neighbors = buildString {
             for (index in listOf(tab - 1, tab + 1).filter { it in tabs.indices }) {

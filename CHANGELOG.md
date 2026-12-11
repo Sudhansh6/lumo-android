@@ -5,6 +5,8 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Share Focus tab order and selection between Home and Notes. Empty Focus backgrounds and compact tab strips accept swipes; the Notes composer and scrolling strips keep their own gestures.
+- Honor explicit Includes when collecting items for a broad Focus without matching unrelated items by the broad title.
 - Native notification previews can show a bounded excerpt of the earlier messages included by the posting app. They label it as partial and do not change reply delivery or WhatsApp Web history.
 - Agent can preview one app’s active-native notification freshness and reply-ready ranking, with Apply and Undo. Home and Agent use the same exact notification evidence. This is opt-in and does not add an unread inbox or a send capability.
 - Dock the notification reply field above the keyboard and give the message preview its own scroll area. WhatsApp Web drafts still open the chat list to send; the latest captured message is not a thread transcript.
@@ -14,6 +16,9 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
+- Keep Search results stable as you type. Search and Ask Agent remain explicit choices for longer drafts.
+- Show recent Past Chats closest to the bottom composer and restore supported app suggestion cards without running them.
+- Separate ride website sign-in, app handoffs, and web fare links. Ask for a missing destination instead of treating a vehicle category as a place.
 - Mind shows the active content of a skill: matching rules, classifier questions, schedules, prompts, and actions. Episodes describe completed memory changes and skill runs. Built-in, Agent-edited, and learned skills no longer look like one empty disk folder.
 - Agent can preview a source’s button order and visibility with Apply and Undo. That changes presentation only, not permissions or execution; required login and unlink remain available.
 - Sources distinguishes an accessible public page from a login barrier and offers manual sign-in when the reader verifies an account affordance. Online account access is never inferred merely because a page loaded.

@@ -240,10 +240,10 @@ button.row:active{background:var(--groupPressed);transform:scale(.97)}
 .tc-ride-to{display:flex;gap:var(--space-compact);padding:0 var(--inset) var(--space-small)}
 .tc-ride-to input{flex:1;min-width:0;min-height:var(--target);padding:0 var(--inset);border:0;border-radius:999px;background:color-mix(in srgb,var(--label) 8%,transparent);color:var(--label);font:inherit;font-size:15px;outline:none}
 .tc-ride-to input:focus{background:color-mix(in srgb,var(--label) 14%,transparent)}
-.tc-ride .pill+.pill{margin-left:6px}
-.tc-ride{display:flex;align-items:flex-start;gap:12px;padding:12px 8px;border-radius:16px}
+.tc-ride{display:flex;flex-direction:column;gap:8px;padding:12px 8px;border-radius:16px}
 .tc-ride+.tc-ride{box-shadow:0 -1px 0 color-mix(in srgb,var(--label) 6%,transparent)}
-.tc-ride-text{flex:1;min-width:0}
+.tc-ride-text{min-width:0}
+.tc-ride-actions{display:flex;flex-wrap:wrap;gap:6px}
 .tc-ride-app{display:flex;align-items:center;gap:8px;font-size:17px;line-height:22px;font-weight:600}
 .tc-ride-fare{font-size:15px;line-height:20px;color:var(--label);font-variant-numeric:tabular-nums}
 .tc-ride-also{font-size:13px;line-height:18px;color:var(--label3);font-variant-numeric:tabular-nums}

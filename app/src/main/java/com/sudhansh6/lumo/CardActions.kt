@@ -135,7 +135,7 @@ internal object CardActions {
         return true
     }
 
-    val ids = setOf("notification.open", "calendar.review", "cue.open", "routine.ask", "ask.follow", "ask.undo", "app.launch", "ride.book", "ride.signin")
+    val ids = setOf("notification.open", "calendar.review", "cue.open", "routine.ask", "ask.follow", "ask.undo", "app.launch", "ride.book", "ride.signin", "ride.site")
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
@@ -179,9 +179,10 @@ internal object CardActions {
             "ask.undo" -> LumoBus.publish("ask.undo", "id" to payloadId.take(20))
             "app.launch" -> payloadId.takeIf { it in TypedCardRules.launchable }?.let { launch(context, it) }
             // FLOWS.md Flow 1: the user's tap on "Book on <App>" opens that app; the user confirms the ride there.
-            "ride.book" -> payloadId.take(400).let { ride -> main.post { RideCompare.book(context, ride) } }
+            "ride.book" -> payloadId.takeIf { it.length <= RideCompare.MAX_HANDOFF_ID }?.let { ride -> main.post { RideCompare.book(context, ride) } }
             // "Sign in to see fares": the service's site opens in Lumo's web connector for the user to sign in once.
             "ride.signin" -> payloadId.take(40).let { service -> main.post { RideCompare.signIn(context, service) } }
+            "ride.site" -> payloadId.takeIf { it.length <= RideCompare.MAX_HANDOFF_ID }?.let { ride -> main.post { RideCompare.openWebsite(context, ride) } }
             else -> return false
         }
         return true

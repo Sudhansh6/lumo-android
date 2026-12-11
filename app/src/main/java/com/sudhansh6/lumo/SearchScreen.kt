@@ -59,7 +59,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+private data class SearchFrame(
+    val plan: SearchPlan, val apps: List<SearchHit>, val hits: List<SearchHit>, val answer: InstantAnswer?,
+    val indexed: Boolean = false,
+)
 
 /**
  * Search: the input docks at the bottom (DESIGN_TOKENS "Inputs dock at the bottom") and everything grows
@@ -89,10 +95,13 @@ fun SearchScreen(
     val input = rememberDockedInputState()
     var permissionVersion by remember { mutableStateOf(0) }
     var appVersion by remember { mutableStateOf(0) }
+    var indexVersion by remember { mutableStateOf(0) }
     val permissionRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionVersion++ }
     val focusId by FocusRuntime.active.collectAsState()
     // Losing or switching Focus should not silently rerun a private query in a different scope.
     var query by remember(focusId) { mutableStateOf(initialQuery) }
+    var composing by remember(focusId) { mutableStateOf(false) }
+    var explicitSearch by remember(focusId) { mutableStateOf<SearchTyping.ExplicitSearch?>(null) }
     val focusModels by FocusRuntime.models.collectAsState()
     val focusModel = focusId?.let { focusModels[it] }
     val focusTitle = focusModel?.focus?.title
@@ -110,22 +119,10 @@ fun SearchScreen(
     }
     val answerRates by AnswerRates.table.collectAsState()
     var answerZonesReady by remember { mutableStateOf(false) }
-    // Not reset per keystroke: re-inserting the item at index 0 of the reversed list would land it under the field,
-    // below the hits LazyColumn keeps anchored. The effect replaces it (or clears it) a moment later.
-    var answer by remember { mutableStateOf<InstantAnswer?>(null) }
     val list = rememberLazyListState()
-    LaunchedEffect(query, answerRates, answerZonesReady, scoped) {
-        answer = if (scoped) null else withContext(Dispatchers.Default) { SearchRepository.instantAnswer(query, answerRates) }
-    }
-    var answerNow by remember(query) { mutableStateOf(LumoTime.now().toInstant()) }
-    // Hybrid search, two stages. Apps come from memory on every keystroke (AppMatcher, no debounce); content
-    // (index, calendar, contacts, files, then on-device meaning) follows after a short debounce.
-    var appsReady by remember { mutableStateOf(false) }
-    val instantApps = remember(query, appVersion, appsReady, scoped) {
-        if (scoped || query.isBlank() || !appsReady) emptyList() else SearchRepository.instantApps(context, query, limit = 4)
-    }
-    var hits by remember(query, focusId, scoped, focusIds) { mutableStateOf<List<SearchHit>>(emptyList()) }
-    var contentDone by remember(query, focusId, scoped, focusIds) { mutableStateOf(false) }
+    var frame by remember { mutableStateOf<SearchFrame?>(null) }
+    var positioned by remember { mutableStateOf<Triple<String, String?, Boolean>?>(null) }
+    var answerNow by remember { mutableStateOf(LumoTime.now().toInstant()) }
     var suggestedApps by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var recents by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
@@ -136,6 +133,14 @@ fun SearchScreen(
     // composition (F: the shell pre-composes Search off-screen). [initialFocus] is decided once, on arrival.
     val keyboard = LocalSoftwareKeyboardController.current
     val pageActive = LocalPageActive.current
+    val draftWork = SearchTyping.work(query, composing, explicitSearch)
+    val plan = if (!pageActive || draftWork == SearchTyping.Work.HOLD || (scoped && focusIds == null)) null else SearchPlan(
+        query.trim(), focusId, focusIds.takeIf { scoped }, scoped, permissionVersion, indexVersion, appVersion, draftWork,
+        explicitSearch?.takeIf { it.text == query.trim() }?.revision ?: 0,
+    )
+    val currentPlan by rememberUpdatedState(plan)
+    val visibleFrame = frame?.takeIf { result -> plan != null && result.plan.sameScopeAndDraft(plan) }
+    val answer = visibleFrame?.answer
     val focusOnArrival by rememberUpdatedState(initialFocus)
     var arrived by remember { mutableStateOf(false) }
     // R16: the keyboard takes the first Back for itself. When it goes down while Search is still the page at rest and
@@ -172,25 +177,43 @@ fun SearchScreen(
 
     LaunchedEffect(appVersion) {
         withContext(Dispatchers.IO) { SearchRepository.preloadApps(context) }
-        appsReady = true
         suggestedApps = withContext(Dispatchers.IO) { SearchRepository.suggestedApps(context) }
         recents = withContext(Dispatchers.IO) { SearchSuggestions.recents(context) }
     }
 
-    LaunchedEffect(query, permissionVersion, appVersion, focusId, scoped, focusIds) {
-        if (query.isBlank()) {
-            hits = emptyList()
+    LaunchedEffect(plan, answerRates, answerZonesReady) {
+        val request = plan ?: return@LaunchedEffect
+        if (request.explicitRevision == 0) delay(SearchTyping.DEBOUNCE_MS)
+        val localAnswer = if (request.scoped) null else withContext(Dispatchers.Default) {
+            SearchRepository.instantAnswer(request.text, answerRates)
+        }
+        fun publish(result: SearchFrame) {
+            ensureActive()
+            if (result.plan.canPublish(currentPlan)) frame = result
+        }
+        if (request.work == SearchTyping.Work.ANSWER_ONLY) {
+            // Exact local calculations remain available even when the draft does not touch the index.
+            if (localAnswer != null) publish(SearchFrame(request, emptyList(), emptyList(), localAnswer))
             return@LaunchedEffect
         }
-        delay(100)
-        val text = query
-        val onlyIds = if (scoped) focusIds ?: return@LaunchedEffect else null
-        val lexical = withContext(Dispatchers.IO) {
-            SearchRepository.search(context, text, includeApps = false, onlyIds = onlyIds)
+        val previous = frame?.takeIf { it.plan.sameScopeAndDraft(request) }
+        val apps = if (request.scoped) emptyList() else withContext(Dispatchers.IO) {
+            SearchRepository.instantApps(context, request.text, limit = 4)
         }
-        hits = lexical
-        contentDone = true
-        hits = SearchRepository.withMeaning(context, text, lexical, onlyIds = onlyIds)
+        val appOrder = SearchTyping.stableHits(previous?.apps.orEmpty(), apps, keepMissing = false, limit = 4)
+        if (previous == null && (appOrder.isNotEmpty() || localAnswer != null)) {
+            publish(SearchFrame(request, appOrder, emptyList(), localAnswer))
+        }
+        val lexical = withContext(Dispatchers.IO) {
+            SearchRepository.search(context, request.text, includeApps = false, onlyIds = request.onlyIds)
+        }
+        val stable = SearchTyping.stableHits(emptyList(), lexical, keepMissing = false)
+        // Same-draft refresh waits for its merge; semantic-only rows don't flash out between stages.
+        if (previous?.indexed != true) publish(SearchFrame(request, appOrder, stable, localAnswer, indexed = true))
+        val semantic = SearchRepository.withMeaning(context, request.text, lexical, onlyIds = request.onlyIds)
+        val combined = SearchTyping.stableHits(stable, semantic, keepMissing = true)
+        val ordered = SearchTyping.stableHits(previous?.hits.orEmpty(), combined, keepMissing = false)
+        publish(SearchFrame(request, appOrder, ordered, localAnswer, indexed = true))
     }
 
     LaunchedEffect(Unit) {
@@ -198,22 +221,31 @@ fun SearchScreen(
             when {
                 event.type == "time.tick" || event.type == "clock.changed" -> answerNow = LumoTime.now().toInstant()
                 event.type == "apps.changed" -> appVersion++
+                event.type == WEB_SOURCES_EVENT -> permissionVersion++
+                event.type == "calendar.changed" -> indexVersion++
                 event.type.startsWith("note.") || event.type == "transcript.ready" -> {
                     val id = event.payload["id"]
-                    if (id != null) withContext(Dispatchers.IO) { NoteStore.loadBlock(context, id)?.let { SearchIndex.upsert(context, it) } }
+                    if (id != null) {
+                        withContext(Dispatchers.IO) { NoteStore.loadBlock(context, id)?.let { SearchIndex.upsert(context, it) } }
+                        indexVersion++
+                    }
                 }
-                event.type.startsWith("notification.") || event.type.startsWith("context.") || event.type.startsWith("memory.") ->
+                event.type.startsWith("context.") || event.type.startsWith("memory.") ||
+                    event.type == "notes.synced" || event.type == "notes.imported" -> {
                     withContext(Dispatchers.IO) { SearchIndex.catchUp(context) }
+                    indexVersion++
+                }
             }
-            if (query.isNotBlank()) permissionVersion++
         }
     }
 
-    val appHits = instantApps
-    val otherHits = PhoneSearch.withoutRepeatedApps(hits.filterNot { it.source == "apps" }, appHits)
-    // The best result (the Answer, else the first hit) is the one directly above the field. Hits arrive after the
-    // debounce, and LazyColumn keeps the first visible key ("web") anchored, so re-anchor when the top result changes.
-    LaunchedEffect(query, answer != null, otherHits.firstOrNull()?.id, appHits.firstOrNull()?.id) { list.scrollToItem(0) }
+    val appHits = visibleFrame?.apps.orEmpty()
+    val otherHits = PhoneSearch.withoutRepeatedApps(visibleFrame?.hits.orEmpty().filterNot { it.source == "apps" }, appHits)
+    // Anchor only the first shown frame, not a late app/answer/semantic update.
+    LaunchedEffect(visibleFrame?.plan?.anchor) {
+        val anchor = visibleFrame?.plan?.anchor ?: return@LaunchedEffect
+        if (positioned != anchor) { list.scrollToItem(0); positioned = anchor }
+    }
 
     fun keepRecent(q: String) {
         if (focusId != null) return
@@ -254,9 +286,21 @@ fun SearchScreen(
         }
     }
 
+    fun current(result: SearchPlan): Boolean =
+        !composing && result.permissions == permissionVersion && result.text == query.trim() &&
+            result.focusId == FocusRuntime.active.value && result.scoped == (result.focusId != null && !allSources)
+
     fun ask(q: String) {
+        if (q.isBlank() || composing) return
+        input.dismiss()
         keepRecent(q)
         LumoBus.publish("ask", "text" to q)
+    }
+
+    fun search() {
+        if (query.isBlank()) { input.dismiss(); return }
+        explicitSearch = SearchTyping.explicitSearch(query, composing, explicitSearch) ?: return
+        input.dismiss()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -279,11 +323,15 @@ fun SearchScreen(
                         onClear = { SearchSuggestions.clearRecents(context); recents = emptyList() }
                     )
                 }
-            } else {
+            } else if (visibleFrame != null) {
                 if (!scoped) answer?.let { value -> item(key = "instant-answer") { key(query) { AnswerView(value, answerRates, answerNow) } } }
-                if (appHits.isNotEmpty()) item(key = "apps-row") { AppsRow(appHits, appVersion, ::open) }
-                items(otherHits, key = { it.id }) { hit -> SearchResultRow(hit, query) { open(hit) } }
-                if (contentDone && (scoped || answer == null) && otherHits.isEmpty() && appHits.isEmpty()) item(key = "empty") {
+                if (appHits.isNotEmpty()) item(key = "apps-row") {
+                    AppsRow(appHits, appVersion) { if (current(visibleFrame.plan)) open(it) }
+                }
+                items(otherHits, key = { it.id }) { hit ->
+                    SearchResultRow(hit, visibleFrame.plan.text) { if (current(visibleFrame.plan)) open(hit) }
+                }
+                if (visibleFrame.indexed && (scoped || answer == null) && otherHits.isEmpty() && appHits.isEmpty()) item(key = "empty") {
                     LumoComponents.EmptyState(
                         when {
                             !scoped -> "No results for \u201c${query.trim()}\u201d"
@@ -295,7 +343,7 @@ fun SearchScreen(
                         icon = LumoIcons.search
                     )
                 }
-                if (!scoped && needsPermission(context)) item(key = "permission") {
+                if (visibleFrame.indexed && !scoped && needsPermission(context)) item(key = "permission") {
                     LumoComponents.InsetGroup {
                         LumoComponents.ListRow("Enable calendar, contacts and file search", leadingIcon = LumoIcons.calendar, chevron = true, onClick = {
                             permissionRequest.launch(arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS, Manifest.permission.READ_EXTERNAL_STORAGE))
@@ -303,30 +351,26 @@ fun SearchScreen(
                     }
                 }
                 // The demo's Web group: the query as a web search in the default browser (nothing leaves through Lumo).
-                if (!scoped) item(key = "web") {
+                if (visibleFrame.indexed && !scoped) item(key = "web") {
                     val browser = remember { WebSearch.browserName(context) }
                     Column {
                         LumoComponents.SectionHeader("Web", Modifier.padding(start = LumoSpace.tight))
                         LumoComponents.InsetGroup {
                             LumoComponents.ListRow("Search the web for \u201c${query.trim()}\u201d", subtitle = "Opens in ${browser ?: "your browser"}",
                                 leadingIcon = LumoIcons.search, onClick = {
-                                    if (WebSearch.open(context, query)) keepRecent(query)
-                                    else Toast.makeText(context, "No browser to open this in.", Toast.LENGTH_SHORT).show()
+                                    if (current(visibleFrame.plan)) {
+                                        val text = visibleFrame.plan.text
+                                        if (WebSearch.open(context, text)) keepRecent(text)
+                                        else Toast.makeText(context, "No browser to open this in.", Toast.LENGTH_SHORT).show()
+                                    }
                                 })
                         }
                     }
                 }
-                // Ask is the explicit row (never a silent hand-off); H: writing stays one tap away (docs/SPEC.md).
-                item(key = "query-actions") {
-                    LumoComponents.InsetGroup {
-                        if (!scoped) LumoComponents.ListRow("New note: \u201c${query.trim()}\u201d", leadingIcon = LumoIcons.note, onClick = { onNoteWith(query.trim()) }, divider = true)
-                        // The AI marker (A2's AiDot) trails only the Ask row: the one action here that goes to Lumo's AI.
-                        LumoComponents.ListRow(
-                            if (focusId != null) "Ask Agent in ${focusTitle ?: "this Focus"}" else "Ask Agent about \u201c${query.trim()}\u201d",
-                            leadingIcon = LumoIcons.ask, onClick = { ask(query.trim()) },
-                            trailing = { LumoComponents.AiDot(label = "Uses Lumo AI") }
-                        )
-                    }
+                if (visibleFrame.indexed && !scoped) item(key = "query-note") {
+                    LumoComponents.ListRow("New note with this text", leadingIcon = LumoIcons.note, onClick = {
+                        if (current(visibleFrame.plan)) { input.dismiss(); onNoteWith(visibleFrame.plan.text) }
+                    })
                 }
             }
         }
@@ -335,7 +379,7 @@ fun SearchScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             LumoComponents.SectionHeader(
-                if (scoped) "Searching ${focusTitle ?: "this Focus"}" else "Searching everywhere",
+                if (scoped) "Scope · ${focusTitle ?: "this Focus"}" else "Scope · all sources",
                 Modifier.weight(1f)
             )
             LumoComponents.PillButton(
@@ -357,23 +401,32 @@ fun SearchScreen(
                 },
             )
         }
-        LumoComponents.DockedInput(
+        if (query.isNotBlank()) {
+            val emphasizeAgent = SearchTyping.looksLikeRequest(query)
+            Row(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset),
+                horizontalArrangement = Arrangement.spacedBy(LumoSpace.compact, Alignment.End)) {
+                LumoComponents.PillButton("Search", LumoComponents.PillVariant.Secondary, ::search, enabled = !composing)
+                LumoComponents.PillButton("Ask Agent",
+                    if (emphasizeAgent) LumoComponents.PillVariant.Primary else LumoComponents.PillVariant.Quiet,
+                    { ask(query.trim()) }, enabled = !composing)
+            }
+        }
+        DockedInput(
             value = query,
-            onValueChange = { query = it },
-            // One bar for search and AI (5 Dec): results appear as you type; sending asks Lumo, and the chat
-            // opens in place on this page. Sending never opens a result.
-            onSubmit = { if (query.isNotBlank()) { input.dismiss(); ask(query.trim()) } else input.dismiss() },
+            onValueChange = { value ->
+                query = value
+                if (explicitSearch?.text != value.trim()) explicitSearch = null
+            },
+            // IME Search performs a local lookup. Only the labelled Agent button submits a prompt.
+            onSubmit = ::search,
             placeholder = "Search or ask",
             state = input,
             leading = { Icon(LumoIcons.search, null, tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow)) },
-            trailing = {
-                if (query.isNotBlank()) DockedInputButton(LumoIcons.ask, "Ask Agent", fill = LumoPalette.Tint, tint = LumoPalette.Canvas) {
-                    input.dismiss(); ask(query.trim())
-                }
-            },
-            imeAction = ImeAction.Send,
+            imeAction = ImeAction.Search,
             focusRequester = focusRequester,
-            maxLines = 3 // the whole query stays visible (and its entity chips line up), like the demo's bar
+            maxLines = 3,
+            inputLabel = "Search or ask",
+            onImeComposition = { composing = it },
         )
     }
 }

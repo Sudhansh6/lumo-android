@@ -71,7 +71,7 @@ def main():
         start=nodes(LUMO)
         ask=next((n for n in start if label(n).startswith("Ask Agent about") and PARK in label(n).casefold()), None)
         if ask is None and any(label(n)==PROMPT for n in start):
-            ask=next((n for n in start if n.get("content-desc")=="Ask Agent"),None)
+            ask=next((n for n in start if label(n)=="Ask Agent"),None)
         assert ask is not None,"Could not identify the exact synthetic input: no Agent call made."
         tap(ask)
         print("One synthetic Agent prompt submitted.",flush=True)

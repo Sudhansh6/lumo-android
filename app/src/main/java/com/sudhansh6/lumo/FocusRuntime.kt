@@ -14,7 +14,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,6 +53,12 @@ internal object FocusRuntime {
     // The one Home scope: a Focus is Home filtered to it (null = all of Home). Lock and Exit clear it.
     private val scoped = MutableStateFlow<String?>(null)
     val active = scoped.asStateFlow()
+    private val homeRequests = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val openHomeRequests = homeRequests.asSharedFlow()
+
+    fun tabs(context: Context) = combine(FocusStore.revisions, active) { _, id ->
+        FocusTabs.snapshot(FocusStore.list(context.applicationContext), id)
+    }.distinctUntilChanged().flowOn(Dispatchers.IO)
     private val cloudAttempted = mutableMapOf<String, String>()
     private val vectors = mutableMapOf<String, Pair<String, FloatArray>>()
     private val sources = setOf("notification.posted", "notification.removed", "calendar.changed", "note.saved", "note.edited", "note.deleted",
@@ -119,7 +129,16 @@ internal object FocusRuntime {
     }
 
     fun open(context: Context, id: String): Boolean {
-        if (!unlocked(context) || FocusStore.list(context).none { it.id == id }) return false
+        if (!select(context, id)) return false
+        homeRequests.tryEmit(id)
+        return true
+    }
+
+    /** Choose the common tab without changing the screen (for example after a swipe inside Notes). */
+    fun select(context: Context, id: String?): Boolean {
+        if (!unlocked(context)) return false
+        if (id == null) { exit(); return true }
+        if (FocusStore.list(context).none { it.id == id }) return false
         scoped.value = id
         FocusSeen.mark(context, id)
         if (state.value[id]?.let { !it.unavailable } != true) changed(false)

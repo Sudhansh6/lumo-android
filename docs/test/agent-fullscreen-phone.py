@@ -44,7 +44,7 @@ def main():
         shell("input text '"+QUERY.replace(" ","%s")+"'")
         ns=nodes()
         assert any(label(n)==QUERY for n in ns),"Search text is not the intended synthetic query"
-        send=next((n for n in ns if n.get("content-desc")=="Ask Agent"),None)
+        send=next((n for n in ns if label(n)=="Ask Agent"),None)
         if send is None:
             send=next(n for n in ns if label(n).startswith("Ask Agent about") and QUERY in label(n))
         tap(send)

@@ -71,6 +71,13 @@ class ConnectorLoginActivity : androidx.activity.ComponentActivity() {
         sourceId = intent.getStringExtra(EXTRA_ID)?.takeIf(WebSourceIds::isSafe).orEmpty()
         val url = WebUrls.normalize(intent.getStringExtra(EXTRA_URL).orEmpty())
         if (sourceId.isEmpty() || url == null) { finish(); return }
+        if (!intent.getBooleanExtra(EXTRA_SYNC_ON_CLOSE, true)) {
+            val existing = WebSources.get(this, sourceId)
+            if (phoneLocked() || existing == null || existing.state != WebSourceState.SYNCED || WebUrls.origin(existing.url) != WebUrls.origin(url)) {
+                finish()
+                return
+            }
+        }
         val profile = WebSites.forUrl(this, url)
         val showHint = intent.getBooleanExtra(EXTRA_SHOW_HINT, false)
         host.value = Uri.parse(url).host.orEmpty()
@@ -161,7 +168,7 @@ class ConnectorLoginActivity : androidx.activity.ComponentActivity() {
         view.loadUrl(url)
     }
 
-    private fun finishLogin() { finishWithSync = true; finish() }
+    private fun finishLogin() { finishWithSync = intent.getBooleanExtra(EXTRA_SYNC_ON_CLOSE, true); finish() }
 
     override fun onResume() {
         super.onResume()
@@ -205,6 +212,8 @@ class ConnectorLoginActivity : androidx.activity.ComponentActivity() {
         const val EXTRA_URL = "connector.url"
         /** Sign-in/link (not reading or replying): show the site's sign-in hint above the page. */
         const val EXTRA_SHOW_HINT = "connector.show_hint"
+        /** Viewing a connected fare page is not a connector refresh request. */
+        const val EXTRA_SYNC_ON_CLOSE = "connector.sync_on_close"
         const val EXTRA_DEBUG_SHOW_LOCKED = "debug_show_when_locked"
     }
 }

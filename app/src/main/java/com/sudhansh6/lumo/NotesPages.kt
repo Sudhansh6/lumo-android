@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -53,7 +55,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -169,10 +170,11 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     }
     // The saved page, shown in place of the Journal only when asked for; Back returns (or leaves, when it came from outside).
     var work by remember { mutableStateOf<Boolean?>(null) }
-    // Opening Notes follows the Home tab. A horizontal pager moves between the same editor in each scope.
-    var focusView by remember { mutableStateOf<String?>(null) }
-    // Home's tab order: pinned Focuses in the user’s order.
-    val focuses = remember(active, revision) { FocusStore.list(context).filter { it.pinned } }
+    // A date link can show the common Journal temporarily without selecting a different Home tab.
+    var directJournal by remember { mutableStateOf(false) }
+    val tabFlow = remember(context) { FocusRuntime.tabs(context) }
+    val focusTabs by tabFlow.collectAsState(initial = FocusTabs.Snapshot())
+    val focuses = focusTabs.focuses
     // Over a page (or the journal tree) nothing of the journal keeps focus: no keyboard, caret or "/" menu.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(overlay) { if (overlay != null) focusManager.clearFocus(force = true) }
@@ -184,7 +186,7 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     }
     // Leaving Notes ends a visit that came from outside: the next open starts at the journal.
     LaunchedEffect(active) { if (!active && nav.outside) nav = NotesNav() }
-    LaunchedEffect(active) { if (active && NotesRoute.requests.value == null) focusView = FocusRuntime.active.value?.takeIf { id -> focuses.any { it.id == id } } }
+    LaunchedEffect(active) { if (!active) directJournal = false }
     // The eager two-way workspace poll belongs to editable Spaces, never to opening the Journal
     // on the way to the saved page. Existing edit pushes, explicit sync and scheduled polls are unchanged.
     val request by NotesRoute.requests.collectAsState()
@@ -224,7 +226,7 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
         val current = request ?: return@LaunchedEffect
         if (!active) return@LaunchedEffect
         moving = null
-        focusView = null
+        directJournal = current.id == NotesRoute.JOURNAL
         if (current.id == NotesRoute.WORK) {
             nav = NotesNav()
             work = current.outside
@@ -302,22 +304,55 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
     val control: (NotesControl) -> NotesEffect = { dispatch(it) }
     CompositionLocalProvider(LocalNewPage provides newPage, LocalNotesControl provides control) {
     Box(Modifier.fillMaxSize()) {
-        val stops = listOf<String?>(null) + focuses.map { it.id }
-        val pager = rememberPagerState(initialPage = stops.indexOf(focusView).coerceAtLeast(0)) { stops.size }
-        LaunchedEffect(focusView, stops) {
-            val target = stops.indexOf(focusView).coerceAtLeast(0)
-            if (pager.settledPage != target) pager.scrollToPage(target)
+        val stops = focusTabs.stops
+        val target = stops.indexOf(if (directJournal) null else focusTabs.selected).coerceAtLeast(0)
+        val pager = rememberPagerState(initialPage = target) { stops.size }
+        LaunchedEffect(active, target, stops) {
+            if (active && pager.settledPage != target) pager.scrollToPage(target)
         }
-        LaunchedEffect(pager, stops) {
-            snapshotFlow { pager.settledPage }.drop(1).collect { settled ->
-                focusManager.clearFocus(force = true)
-                focusView = stops.getOrNull(settled)
+        val canSwipe = active && overlay == null && work == null && moving == null
+        // Only a completed user drag changes the shared selection; a programmatic pager update,
+        // route to a journal date, or Focus deletion must never write an index back into it.
+        LaunchedEffect(pager, stops, canSwipe) {
+            if (!canSwipe) return@LaunchedEffect
+            var gesture: DragInteraction.Start? = null
+            var startPage = 0
+            var selectedAtStart: String? = null
+            var settleJob: Job? = null
+            pager.interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is DragInteraction.Start -> {
+                        settleJob?.cancel()
+                        gesture = interaction
+                        startPage = pager.settledPage
+                        selectedAtStart = FocusRuntime.active.value
+                    }
+                    is DragInteraction.Stop -> if (interaction.start == gesture) {
+                        val start = startPage
+                        val previous = selectedAtStart
+                        gesture = null
+                        settleJob = launch {
+                            withFrameNanos { }
+                            snapshotFlow { !pager.isScrollInProgress && kotlin.math.abs(pager.currentPageOffsetFraction) < .001f }.first { it }
+                            val selected = FocusRuntime.active.value
+                            if (selected != previous) return@launch
+                            val current = FocusTabs.snapshot(FocusStore.list(context), selected)
+                            val result = FocusTabs.settle(stops, current.stops, start, pager.settledPage) ?: return@launch
+                            if (FocusRuntime.select(context, result.selected)) {
+                                focusManager.clearFocus(force = true)
+                                directJournal = false
+                            }
+                        }
+                    }
+                    is DragInteraction.Cancel -> if (interaction.start == gesture) gesture = null
+                    else -> Unit
+                }
             }
         }
         when (work) {
             null -> HorizontalPager(
                 state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1,
-                userScrollEnabled = active && overlay == null,
+                userScrollEnabled = canSwipe,
                 key = { i -> stops[i]?.let { "focus:$it" } ?: "home" }
             ) { i ->
                 val focus = focuses.firstOrNull { it.id == stops.getOrNull(i) }

@@ -106,8 +106,6 @@ internal fun HomePage(
 internal fun AskPage(session: AskSession, onTalk: () -> Unit, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
         AskScreen(session, onTalk = onTalk, onHistory = { session.historyOpen = true }, onClose = onClose)
-        // The saved chats open over the thread; their PageBar's Back (composed later) closes them first.
-        if (session.historyOpen) Box(Modifier.fillMaxSize().background(LumoPalette.Canvas)) { AskHistory(session) { session.historyOpen = false } }
     }
 }
 

@@ -1,6 +1,8 @@
 package com.sudhansh6.lumo
 
 import android.content.Context
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /**
  * Ask's chats: local Notes pages under one "Chats" page in the Journal, the main notes (never a Space of their own,
@@ -12,6 +14,8 @@ internal object AskArchive {
     /** The "Chats" page in the Journal. The same id was once its own Space; [moveIntoJournal] moves those chats. */
     private const val CHATS = "p-lumo-saved-chats"
     private const val UI_FENCE = "```openui"
+    private const val APP_FENCE = "```lumo-app-cue-v1"
+    private val APP_TAIL = Regex("""(?:^|\n)$APP_FENCE\n([^\n]{1,512})\n```[ \t]*\z""")
     private const val FOCUS_PREFS = "chat_focus"
 
     fun pages(id: String, turns: List<AskTurn>, now: Long, journal: String): List<NotePage> {
@@ -32,6 +36,10 @@ internal object AskArchive {
                 if (turn.stopped) add("Stopped")
                 if (turn.state == AskTurnState.FAILED) add(turn.error ?: "Lumo couldn't answer just now.")
                 if (turn.state == AskTurnState.NO_MODEL) add("No model configured.")
+                if (turn.role == AskRole.LUMO && turn.state == AskTurnState.DONE && !turn.stopped) {
+                    val app = turn.archivedAppCue?.takeIf(ArchivedAppCue::valid) ?: ArchivedAppCue.from(turn.cue)
+                    app?.let { add("${if (isEmpty()) "\n" else ""}$APP_FENCE\n${Json.encodeToString(it)}\n```") }
+                }
             }
             if (lines.isEmpty()) null else "**${if (turn.role == AskRole.USER) "You" else "Lumo"}:** ${lines.joinToString("\n")}"
         }.joinToString("\n\n").replace("\r\n", "\n")
@@ -91,9 +99,15 @@ internal object AskArchive {
             }
             block.substringAfter(":** ").takeIf(String::isNotBlank)?.let { role to it }
         }.mapIndexed { i, (role, saved) ->
-            val ui = Regex("""(?ms)^$UI_FENCE\n(.*?)\n```$""").find(saved)
-            val text = if (ui == null) saved else saved.removeRange(ui.range).trim()
-            AskTurn(firstId + i, role, text, ui = if (role == AskRole.LUMO) ui?.groupValues?.get(1).orEmpty() else "")
+            val marker = if (role == AskRole.LUMO) APP_TAIL.find(saved) else null
+            val app = marker?.groupValues?.get(1)?.let {
+                runCatching { Json.decodeFromString<ArchivedAppCue>(it) }.getOrNull()?.takeIf(ArchivedAppCue::valid)
+            }
+            val transcript = if (marker == null) saved else saved.removeRange(marker.range).trimEnd()
+            val ui = Regex("""(?ms)^$UI_FENCE\n(.*?)\n```$""").find(transcript)
+            val text = if (ui == null) transcript else transcript.removeRange(ui.range).trim()
+            AskTurn(firstId + i, role, text, ui = if (role == AskRole.LUMO) ui?.groupValues?.get(1).orEmpty() else "",
+                archived = true, archivedAppCue = app)
         }
 
     fun delete(context: Context, id: String) {

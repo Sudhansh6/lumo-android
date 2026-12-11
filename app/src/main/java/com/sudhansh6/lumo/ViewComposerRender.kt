@@ -54,7 +54,7 @@ internal object HomeRenderer {
         }
         fun rows(section: String) = local.skills.filter { it.skill.show.section == section }
         // Always show Home and the add button, even before anyone has created a Focus.
-        val tabbed = local.focuses.filter { it.pinned }
+        val tabbed = FocusTabs.ordered(local.focuses, local.collectionId, FocusCard::id, FocusCard::pinned)
         part("tabs", inputs = listOf(tabbed, local.collectionId, local.collectionTitle)) {
             append(focusTabs(tabbed, local.collectionId, local.collectionTitle))
         }
@@ -221,18 +221,16 @@ internal object HomeRenderer {
     /** Home · each pinned Focus · +. The open tab is filled; a dot marks a Focus with something new; ⋯ edits the open Focus. */
     internal fun focusTabs(focuses: List<FocusCard>, active: String?, activeTitle: String?): String = buildString {
         append("<div class=\"section tabs-row\"><nav class=\"tabs\" role=\"tablist\" data-focus-row=\"tabs\">")
-        append("<button class=\"tab${if (active == null) " on" else ""}\" role=\"tab\" aria-selected=\"${active == null}\" data-action=\"focus.exit\">Home</button>")
-        // User-created tabs stay in their saved order.
-        val shown = focuses.toMutableList()
-        if (active != null && shown.none { it.id == active }) shown += FocusCard(active, activeTitle.orEmpty(), "project", "")
-        for (f in shown) {
+        val current = active?.takeIf { id -> focuses.any { it.id == id } }
+        append("<button class=\"tab${if (current == null) " on" else ""}\" role=\"tab\" aria-selected=\"${current == null}\" data-action=\"focus.exit\">Home</button>")
+        for (f in focuses) {
             val on = f.id == active
             append("<button class=\"tab${if (on) " on" else ""}\" role=\"tab\" aria-selected=\"$on\" data-action=\"focus.open\" data-id=\"${attr(f.id)}\">${e(f.title.take(40))}")
             if (f.dot && !on) append("<i class=\"tab-dot\" aria-label=\"New\"></i>")
             append("</button>")
         }
         append("</nav><button class=\"tab-add\" type=\"button\" data-action=\"focus.add\" aria-label=\"Add a focus\"><svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M12 5v14M5 12h14\"/></svg></button>")
-        if (active != null) append("<button class=\"focus-options tab-more\" data-action=\"focus.options\" data-id=\"${attr(active)}\" aria-label=\"${attr(activeTitle.orEmpty())} options\" aria-haspopup=\"dialog\">⋯</button>")
+        if (active != null && focuses.any { it.id == active }) append("<button class=\"focus-options tab-more\" data-action=\"focus.options\" data-id=\"${attr(active)}\" aria-label=\"${attr(activeTitle.orEmpty())} options\" aria-haspopup=\"dialog\">⋯</button>")
         append("</div>")
     }
 
@@ -474,9 +472,10 @@ internal object HomeRenderer {
             append("</p><p class=\"tc-ride-fare\">${e(listOfNotNull(row.fare, row.detail).joinToString(" · "))}</p>")
             row.also?.let { append("<p class=\"tc-ride-also\">${e(it)}</p>") }
             append("</div>")
+            append("<div class=\"tc-ride-actions\">")
             row.signIn?.let { append(cta(it, wide = false)) }
-            append(cta(row.book.copy(label = "Book"), wide = false))
-            append("</div>")
+            append(cta(row.book, wide = false))
+            append("</div></div>")
         }
         append("</div>")
         card.primary?.let { append("<div class=\"tc-actions-row\">${cta(it, wide = true)}</div>") }

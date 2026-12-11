@@ -46,6 +46,7 @@ internal class OpenUiBridge(
     private val tool: suspend (String, JsonObject) -> JsonElement?,
     private val open: (String) -> Unit,
     private val ask: (String) -> Unit,
+    private val readOnly: Boolean = false,
 ) {
     /** Runs a script in the card's page; set once the WebView exists. */
     var script: (String) -> Unit = {}
@@ -53,6 +54,7 @@ internal class OpenUiBridge(
         private set
 
     fun handle(id: String, payload: String) {
+        if (readOnly && id != "ui.height") return
         val p = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return
         fun str(key: String) = (p[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
         fun int(key: String) = (p[key] as? JsonPrimitive)?.intOrNull
@@ -87,10 +89,11 @@ internal class OpenUiBridge(
  * [state] fills `$variables` over the program's defaults, e.g. a saved template filled from typed entities.
  */
 @Composable
-internal fun OpenUiSurface(source: String, modifier: Modifier = Modifier, state: Map<String, String> = emptyMap()) {
+internal fun OpenUiSurface(source: String, modifier: Modifier = Modifier, state: Map<String, String> = emptyMap(),
+                           readOnly: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val bridge = remember(source, state) {
+    val bridge = remember(source, state, readOnly) {
         OpenUiBridge(scope,
             tool = { id, args ->
                 try { withContext(Dispatchers.IO) { Tools.run(context.applicationContext, id, args) } }
@@ -98,7 +101,7 @@ internal fun OpenUiSurface(source: String, modifier: Modifier = Modifier, state:
                 catch (failure: Exception) { LumoLog.record(LogEvent.GENUI_OPEN_FAILED, failure = failure); null }
             },
             open = { CardActions.open(context, it) },
-            ask = { LumoBus.publish("ask", "text" to it) })
+            ask = { LumoBus.publish("ask", "text" to it) }, readOnly = readOnly)
     }
     var page by remember(bridge) { mutableStateOf<String?>(null) }
     var gone by remember(bridge) { mutableStateOf(false) }

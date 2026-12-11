@@ -126,52 +126,58 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
     LaunchedEffect(session.followUp) {
         val subject = session.followUp ?: return@LaunchedEffect
         session.followUp = null
+        session.historyOpen = false
         draft = AskDraft.cardFollowUp(subject).copy(privatePhone = turns.any { it.phonePrivate } || AskPhoneParser.privateText(subject))
         runCatching { fieldFocus.requestFocus() }
     }
     val submit = {
         if (draft.text.isNotBlank() && !session.busy && !session.saving) {
             input.dismiss()
+            session.historyOpen = false
             session.sendDraft(draft)
             draft = AskDraft()
         }
     }
     DismissDockedInputOnDrag(input, list.interactionSource)
-    LaunchedEffect(turns.size, turns.lastOrNull()?.state) {
-        if (turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex)
+    LaunchedEffect(session.historyOpen, turns.lastOrNull()?.id, turns.size, turns.lastOrNull()?.state) {
+        if (!session.historyOpen && turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex)
     }
     Column(modifier.fillMaxSize()) {
-        // Agent's sole header: Back, title, saved chats, and the chat's ⋮ whenever there is one.
-        PageBar({ input.dismiss(); onClose() }, title = title) {
-            DockedInputButton(AskIcons.history, "Chats", Color.Transparent, LumoPalette.Label2) { input.dismiss(); onHistory() }
-            if (turns.isNotEmpty() || focus != null) ChatMenu(session, onClear = { draft = AskDraft(); session.reset() })
-        }
-        if (turns.isEmpty()) {
-            // ASK-6: the orb and the examples are one group centred between the header and the field, so the page
-            // has no empty middle. With the keyboard up the orb steps aside and the examples sit just above the field.
-            Column(Modifier.weight(1f).fillMaxWidth().dismissesDockedInput(input), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.weight(1f))
-                if (focus == null && !input.focused) {
-                    PressSurface(onClick = { input.dismiss(); onTalk() }, shape = CircleShape, modifier = Modifier.size(LumoSpace.actionHeight), color = Color.Transparent, contentAlignment = Alignment.Center) {
-                        LumoComponents.AiDot(label = "Talk to Lumo", size = LumoComponents.AiDotSize.Presence)
-                    }
-                    Spacer(Modifier.size(LumoSpace.section))
-                }
-                val examples = if (focus == null) AskExamples else listOf("What’s in this focus?", "What’s left to do?", "Show bookings")
-                Examples(examples, onPick = { input.dismiss(); session.send(it) })
-                if (!input.focused) Spacer(Modifier.weight(1f))
-            }
+        if (session.historyOpen) {
+            AskHistory(session, onClose = { input.dismiss(); session.historyOpen = false }, modifier = Modifier.weight(1f))
         } else {
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth().dismissesDockedInput(input),
-                state = list,
-                contentPadding = PaddingValues(bottom = LumoSpace.small),
-                verticalArrangement = Arrangement.spacedBy(LumoSpace.inset)
-            ) {
-                items(turns, key = { it.id }) { turn ->
-                    when (turn.role) {
-                        AskRole.USER -> UserTurn(turn.text)
-                        AskRole.LUMO -> LumoTurn(turn, showCard = turn.id == lastCardId || turn.card?.typed == null && turn.edit == null, session = session)
+            // Agent's sole header: Back, title, saved chats, and the chat's ⋮ whenever there is one.
+            PageBar({ input.dismiss(); onClose() }, title = title) {
+                DockedInputButton(AskIcons.history, "Chats", Color.Transparent, LumoPalette.Label2) { input.dismiss(); onHistory() }
+                if (turns.isNotEmpty() || focus != null) ChatMenu(session, onClear = { draft = AskDraft(); session.reset() })
+            }
+            if (turns.isEmpty()) {
+                // ASK-6: the orb and the examples are one group centred between the header and the field, so the page
+                // has no empty middle. With the keyboard up the orb steps aside and the examples sit just above the field.
+                Column(Modifier.weight(1f).fillMaxWidth().dismissesDockedInput(input), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.weight(1f))
+                    if (focus == null && !input.focused) {
+                        PressSurface(onClick = { input.dismiss(); onTalk() }, shape = CircleShape, modifier = Modifier.size(LumoSpace.actionHeight), color = Color.Transparent, contentAlignment = Alignment.Center) {
+                            LumoComponents.AiDot(label = "Talk to Lumo", size = LumoComponents.AiDotSize.Presence)
+                        }
+                        Spacer(Modifier.size(LumoSpace.section))
+                    }
+                    val examples = if (focus == null) AskExamples else listOf("What’s in this focus?", "What’s left to do?", "Show bookings")
+                    Examples(examples, onPick = { input.dismiss(); session.send(it) })
+                    if (!input.focused) Spacer(Modifier.weight(1f))
+                }
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth().dismissesDockedInput(input),
+                    state = list,
+                    contentPadding = PaddingValues(bottom = LumoSpace.small),
+                    verticalArrangement = Arrangement.spacedBy(LumoSpace.inset)
+                ) {
+                    items(turns, key = { it.id }) { turn ->
+                        when (turn.role) {
+                            AskRole.USER -> UserTurn(turn.text)
+                            AskRole.LUMO -> LumoTurn(turn, showCard = turn.id == lastCardId || turn.card?.typed == null && turn.edit == null, session = session)
+                        }
                     }
                 }
             }
@@ -179,7 +185,10 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         session.saveError?.let { Text(it, Modifier.padding(horizontal = ReadingInset), style = LumoType.footnote, color = LumoPalette.Label2) }
         DockedInput(
             value = draft.text,
-            onValueChange = { draft = draft.edited(it, phoneReview = turns.lastOrNull()?.let { t -> session.phoneAction(t.id) } != null) },
+            onValueChange = {
+                session.historyOpen = false
+                draft = draft.edited(it, phoneReview = turns.lastOrNull()?.let { t -> session.phoneAction(t.id) } != null)
+            },
             onSubmit = submit,
             placeholder = if (focus == null) "Ask anything" else "Ask about this focus",
             state = input,
@@ -189,7 +198,11 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                     session.saving -> Unit
                     session.busy -> DockedInputButton(AskIcons.stop, "Stop", LumoPalette.TintFill, LumoPalette.Tint, session::stop)
                     draft.text.isNotBlank() -> DockedInputButton(AskIcons.send, "Send", LumoPalette.Tint, LumoPalette.Canvas, submit)
-                    focus == null -> DockedInputButton(LumoIcons.mic, "Talk to Lumo", Color.Transparent, LumoPalette.Label2) { input.dismiss(); onTalk() }
+                    focus == null -> DockedInputButton(LumoIcons.mic, "Talk to Lumo", Color.Transparent, LumoPalette.Label2) {
+                        input.dismiss()
+                        session.historyOpen = false
+                        onTalk()
+                    }
                     else -> Unit
                 }
             }
@@ -328,7 +341,11 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
     Column {
         // Earlier reading rows stay in the transcript. Only current cards expose typed actions.
         if (showCard) turn.card?.let { card -> AskCardView(card, Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.compact)) }
-        if (turn.ui.isNotEmpty()) OpenUiSurface(turn.ui, Modifier.padding(vertical = LumoSpace.compact))
+        if (turn.ui.isNotEmpty()) {
+            OpenUiSurface(turn.ui, Modifier.padding(vertical = LumoSpace.compact), readOnly = turn.archived)
+            if (turn.archived) Text("Saved preview", Modifier.padding(horizontal = ReadingInset),
+                style = LumoType.footnote, color = LumoPalette.Label2)
+        }
         // The Done card carries Undo while it's the visible card; otherwise the row does.
         val doneShown = showCard && turn.card?.typed is TypedCard.Done
         turn.edit?.takeUnless { it.state == AskEditState.APPLIED && doneShown }?.let { edit ->
@@ -385,6 +402,7 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
         }
         AskFocusCard(turn.id, session)
         turn.cue?.let { CueRow(it) }
+        turn.archivedAppCue?.let { ArchivedCueRow(it) }
         if (turn.needsCloud) {
             // QA Q18: the label lines up with the reply text, and the tap opens the Cloud AI review right here.
             var review by remember { mutableStateOf(false) }
@@ -402,18 +420,48 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
 private fun CueRow(action: MomentAction) {
     val context = LocalContext.current
     val cue = remember(action) { AskLocal.resolve(context, action) } ?: return
-    val icon = remember(cue) { cue.icon?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() } }
-    val reason = (action as? MomentAction.AppCue)?.reason
+    CueSurface(cue.label, (action as? MomentAction.AppCue)?.reason, cue.icon) { AskLocal.open(context, cue) }
+}
+
+@Composable
+private fun CueSurface(label: String, reason: String?, drawable: android.graphics.drawable.Drawable?, onTap: () -> Unit) {
+    val icon = remember(drawable) { drawable?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() } }
     Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset), verticalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
-        PressSurface(onClick = { AskLocal.open(context, cue) }, shape = CircleShape, color = LumoPalette.Group) {
+        PressSurface(onClick = onTap, shape = CircleShape, color = LumoPalette.Group) {
             Row(Modifier.heightIn(min = Touch).padding(start = LumoSpace.small, end = LumoSpace.inset), verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(LumoSpace.iconRow))
                 else Icon(LumoIcons.link, contentDescription = null, modifier = Modifier.size(LumoSpace.iconRow), tint = LumoPalette.Tint)
                 Spacer(Modifier.size(LumoSpace.compact))
-                Text(cue.label, style = LumoType.body, color = LumoPalette.Label)
+                Text(label, style = LumoType.body, color = LumoPalette.Label)
             }
         }
         if (reason != null) Text(reason, Modifier.padding(horizontal = LumoSpace.small), style = LumoType.footnote, color = LumoPalette.Label2)
+    }
+}
+
+/** A reopened app suggestion never restores a running intent or arbitrary URL. */
+@Composable
+private fun ArchivedCueRow(cue: ArchivedAppCue) {
+    val activity = LocalContext.current.askActivity()
+    val app = remember(activity, cue) {
+        activity?.let { host ->
+            cue.resolve(host)?.component?.let { component ->
+                runCatching {
+                    val pm = host.packageManager
+                    val info = pm.getActivityInfo(component, 0)
+                    info.loadLabel(pm).toString() to runCatching { info.loadIcon(pm) }.getOrNull()
+                }.getOrNull()
+            }
+        }
+    }
+    var unavailable by remember(cue) { mutableStateOf(app == null) }
+    if (unavailable || app == null) {
+        Text("${cue.label} · App unavailable", Modifier.padding(horizontal = ReadingInset),
+            style = LumoType.footnote, color = LumoPalette.Label2)
+    } else {
+        CueSurface("Open ${app.first}", "Opens the currently installed app on tap.", app.second) {
+            unavailable = activity?.let(cue::open) != true
+        }
     }
 }
 

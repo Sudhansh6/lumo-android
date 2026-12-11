@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -263,21 +264,18 @@ private fun PlaceField(card: TypedCard.RideCompare) {
     }
 }
 
-/** One ride app: its live fare and where it came from, or "Sign in to see fares" with Sign in; and Book. */
+/** Keep the two handoffs distinct without squeezing the fare text. */
 @Composable
 private fun RideRow(row: TypedCard.RideRow, divider: Boolean) {
-    val context = LocalContext.current
-    LumoComponents.ListRow(
-        if (row.cheapest) "${row.app} · Cheapest" else row.app,
-        subtitle = listOfNotNull(listOfNotNull(row.fare, row.detail).joinToString(" · "), row.also).joinToString("\n"),
-        trailing = {
-            Row(horizontalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
-                row.signIn?.let { LumoComponents.PillButton(it.label, PillVariant.Secondary, { CardActions.run(context, it) }) }
-                LumoComponents.PillButton("Open", PillVariant.Secondary, { CardActions.run(context, row.book) })
-            }
-        },
-        divider = divider, horizontalPadding = LumoSpace.tight
-    )
+    Column(Modifier.fillMaxWidth().padding(bottom = LumoSpace.tight)) {
+        LumoComponents.ListRow(
+            if (row.cheapest) "${row.app} · Cheapest" else row.app,
+            subtitle = listOfNotNull(listOfNotNull(row.fare, row.detail).joinToString(" · "), row.also).joinToString("\n"),
+            horizontalPadding = LumoSpace.tight
+        )
+        Column(Modifier.padding(horizontal = LumoSpace.tight)) { CtaRow(listOfNotNull(row.signIn, row.book)) }
+        if (divider) HorizontalDivider(Modifier.padding(top = LumoSpace.small), thickness = LumoSpace.hairline, color = LumoPalette.Separator)
+    }
 }
 
 @Composable

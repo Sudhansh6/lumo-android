@@ -118,11 +118,16 @@ fun ShellScaffold(
                 HomeEditor.edit == null && FocusControls.requests.value == null
         }
     }
-    // A Focus is Home scoped to it (FocusRuntime.active), not a screen: entering shows Home, Ask follows the scope.
+    // A selected tab scopes both Home and Ask. Only an explicit open navigates away from Notes.
     val focusScope by FocusRuntime.active.collectAsState()
     LaunchedEffect(focusScope) {
         val id = focusScope
-        if (id == null) ask.detachFocus() else { navigate(ShellIntent.Home); ask.openFocus(id) }
+        if (id == null) ask.detachFocus() else ask.openFocus(id)
+    }
+    LaunchedEffect(Unit) {
+        FocusRuntime.openHomeRequests.collect { id ->
+            if (FocusRuntime.active.value == id) navigate(ShellIntent.Home)
+        }
     }
     // Lowest priority, registered first: Back pops one entry (each surface's own Back, composed later, runs first).
     // On a scoped Home, HomePage's own Back leaves the Focus.

@@ -54,7 +54,7 @@ sealed interface RideFare {
  *   its distance, and the user can change it inline.
  * - Fares are live quotes that a ride service's own web page showed in the user's signed-in session (the generic web
  *   connector; the user signs in once in Lumo). Otherwise the row says "Sign in to see fares". Lumo never makes up a fare.
- * - "Book" opens the service at this trip; the user confirms there. Lumo never books.
+ * - "Open app" hands off this trip to the Android app. Lumo never books.
  */
 object RideCompare {
     /** The ride services: a `ride.json` in each service's skill folder. */
@@ -105,8 +105,8 @@ object RideCompare {
 
     const val ABOUT = "Fares are live quotes from each service's own site, where you signed in once in Lumo; a Lumo skill reads them in " +
         "the background (Settings → Lumo's mind → Skills). Without that, Lumo shows no " +
-        "fare. Places come from Android's geocoder, nearest to you; distance is straight-line. Lumo never books: Book opens the service " +
-        "with this trip and you confirm there."
+        "fare. Website sign-in is separate from the Android app. Places come from Android's geocoder; distance is straight-line. " +
+        "Open app passes the trip when supported. Review and confirm with the provider; Lumo never books."
 
     /** ONE ride card for [query] (the user's words, a calendar location, "BLR airport"). Null when no ride app is installed. */
     fun compare(
@@ -140,7 +140,7 @@ object RideCompare {
                 is RideFare.Live -> listOfNotNull(quote!!.product, quote.etaMin?.let { "Pickup in $it min" }).joinToString(" · ") +
                     " · live from ${s.name}, ${ago(fare.atMillis, inputs.nowMillis)}"
                 RideFare.Fixing -> "${s.name} prices unavailable: fixing"
-                RideFare.SignedOut -> "Sign in to see fares"
+                RideFare.SignedOut -> "Sign in to the provider’s website to show fares here"
                 RideFare.Pending -> "Getting the live fare…"
                 RideFare.Unavailable -> if (place == null || pickup == null) "${s.name} shows its fare" else "${s.name} prices unavailable. Its app shows them."
                 RideFare.NoWeb -> "${s.name} shows its fare in its app"
@@ -149,8 +149,8 @@ object RideCompare {
             TypedCard.RideRow(
                 app = s.name, fare = quote?.price, detail = detail, also = also,
                 cheapest = best != null && matched?.amount == best,
-                book = CardCta(if (quote != null) "Book ${quote.price}" else "Book", action = "ride.book", id = bookId(s, name, place?.at, pickup)),
-                signIn = CardCta("Sign in", action = "ride.signin", id = s.id).takeIf { row.fare == RideFare.SignedOut }
+                book = CardCta("Open app", action = "ride.book", id = bookId(s, name, place?.at, pickup)),
+                signIn = CardCta("Sign in to site", action = "ride.signin", id = s.id).takeIf { row.fare == RideFare.SignedOut }
             )
         }
         val header = "To $name" + distance?.let { " · ${km(it)} km straight-line" }.orEmpty()
@@ -160,7 +160,7 @@ object RideCompare {
             pickup == null -> "Turn on location to see the distance and live fares."
             else -> null
         }
-        val primary = rideRows.firstOrNull { it.cheapest }?.let { it.book.copy(label = "Review ${it.app} · ${it.fare}", primary = true) }
+        val primary = rideRows.firstOrNull { it.cheapest }?.let(::primaryCta)
         val footer = event?.let { "For ${clock.format(Instant.ofEpochMilli(it.startMillis).atZone(now.zone))} · ${it.title.take(40)}" }
         return TypedCard.RideCompare(header, name, asked, rideRows, primary, note, footer, ABOUT, source, resolved = distance != null,
             comparison = comparison?.category, awaitingQuotes = rows.any { it.fare == RideFare.Pending || it.fare == RideFare.Fixing },
@@ -173,7 +173,10 @@ object RideCompare {
         "fromLat" to pickup?.lat?.toString().orEmpty(), "fromLng" to pickup?.lng?.toString().orEmpty()
     ).joinToString("&") { (k, v) -> k + "=" + TypedCardRules.enc(v) }
 
+    internal const val MAX_HANDOFF_ID = 2048
+
     fun parseBookId(id: String): Map<String, String> = runCatching {
+        require(id.length in 1..MAX_HANDOFF_ID)
         id.split('&').mapNotNull { part ->
             val i = part.indexOf('=').takeIf { it > 0 } ?: return@mapNotNull null
             part.substring(0, i) to java.net.URLDecoder.decode(part.substring(i + 1), "UTF-8")
@@ -187,10 +190,32 @@ object RideCompare {
         val name = params["name"]?.trim()?.takeIf(String::isNotBlank) ?: return null
         val drop = point(params["lat"]?.toDoubleOrNull(), params["lng"]?.toDoubleOrNull())
         val origin = point(params["fromLat"]?.toDoubleOrNull(), params["fromLng"]?.toDoubleOrNull()) ?: pickup
-        return MomentAction.AppCue("Book on ${service.name}", service.pkg, bookingLink(service, name, origin, drop), MomentPrefill(name), "Ride to ${name.take(40)}")
+        return MomentAction.AppCue("Open ${service.name} app", service.pkg, bookingLink(service, name, origin, drop), MomentPrefill(name), "Ride to ${name.take(40)}")
     }
 
-    private fun enc(value: String) = TypedCardRules.enc(value)
+    private fun primaryCta(row: TypedCard.RideRow): CardCta {
+        val label = if (row.book.action == "ride.site") "Open ${row.app} fare site" else "Open ${row.app} app"
+        return row.book.copy(label = label + (row.fare?.let { " · $it" }.orEmpty()), primary = true)
+    }
+
+    internal data class WebsiteTarget(val service: RideService, val url: String)
+
+    /** Reconstruct the provider's website for the same quoted trip. Do not send it to Android app-link routing. */
+    internal fun websiteTarget(id: String): WebsiteTarget? {
+        val args = parseBookId(id)
+        val service = services.firstOrNull { it.id == args["app"] } ?: return null
+        val origin = service.web?.let(WebUrls::normalize)?.let(WebUrls::origin) ?: return null
+        val pickup = point(args["fromLat"]?.toDoubleOrNull(), args["fromLng"]?.toDoubleOrNull()) ?: return null
+        val drop = point(args["lat"]?.toDoubleOrNull(), args["lng"]?.toDoubleOrNull()) ?: return null
+        val url = quoteUrl(service, pickup, drop)?.let(WebUrls::normalize)?.takeIf { WebUrls.origin(it) == origin } ?: return null
+        return WebsiteTarget(service, url)
+    }
+
+    internal fun websiteRow(row: TypedCard.RideRow): TypedCard.RideRow? =
+        websiteTarget(row.book.id)?.let {
+            row.copy(book = CardCta("Open fare site", action = "ride.site", id = row.book.id), signIn = null,
+                detail = if (row.fare == null) "Check the fare on the provider’s site." else row.detail)
+        }
 
     fun bookingLink(service: RideService, name: String, pickup: LatLng?, drop: LatLng?): String? = Rides.book(service, name, pickup, drop)
     fun quoteUrl(service: RideService, pickup: LatLng, drop: LatLng): String? = Rides.quote(service, pickup, drop)
@@ -307,15 +332,12 @@ object RideCompare {
             base.rows.isEmpty() -> "No supported ride app or connected fare site is available."
             else -> "No comparable live fares available."
         }
-        val rows = base.rows.map { row ->
-            val service = webOnly.firstOrNull { it.name == row.app }
-            val url = if (service != null && route.pickup != null && route.drop != null) quoteUrl(service, route.pickup, route.drop.at) else null
-            if (url != null) row.copy(book = CardCta("Open ${row.app}", uri = url)) else row
+        val rows = base.rows.mapNotNull { row ->
+            if (webOnly.any { it.name == row.app }) websiteRow(row) else row
         }
-        val best = rows.firstOrNull { it.cheapest }
-        return base.copy(rows = rows, primary = best?.book?.copy(label = "Review ${best.app} · ${best.fare}", primary = true),
+        return base.copy(rows = rows, primary = rows.firstOrNull { it.cheapest }?.let(::primaryCta),
             source = "Pickup: ${route.pickupLabel}", note = status, route = CardCta("Check driving time in Google Maps", uri = route.url),
-            about = "Named places come from Android's geocoder. Distances are straight-line, not road distances. Driving time comes from Maps when you open the route. Fares come from signed-in ride sites and expire after five minutes. Confirm the pickup and final price in the ride app.")
+            about = "Named places come from Android's geocoder. Distances are straight-line, not road distances. Driving time comes from Maps when you open the route. Fares come from signed-in ride sites and expire after five minutes. Site sign-in is for fare checks only. Review and confirm the ride with the provider; Lumo never books.")
     }
 
     /** Bridge "ride.book": the user's tap opens the service at this trip; one launch path with Home's cues (MomentActions.open). */
@@ -324,15 +346,33 @@ object RideCompare {
         return MomentActions.open(context, cue)
     }
 
-    /** Bridge "ride.signin": the service's site joins the web connector and opens for the user to sign in once. */
+    /** Sign in to the separate fare website manually in Lumo. */
     fun signIn(context: Context, serviceId: String) {
+        if (context.phoneLocked()) return
         val web = services.firstOrNull { it.id == serviceId }?.web ?: return
         val source = WebSources.add(context, web) ?: return
+        openSite(context, source, source.url, signIn = true)
+    }
+
+    /** Existing connector only: a fare handoff does not create a source or schedule a sync. */
+    fun openWebsite(context: Context, id: String) {
+        if (context.phoneLocked()) return
+        val target = websiteTarget(id) ?: return
+        val origin = WebUrls.origin(target.url) ?: return
+        val source = WebSources.all(context).firstOrNull {
+            it.state == WebSourceState.SYNCED && it.url.startsWith("https://") && WebUrls.origin(it.url) == origin
+        } ?: return
+        openSite(context, source, target.url, signIn = false)
+    }
+
+    private fun openSite(context: Context, source: WebSource, url: String, signIn: Boolean) {
+        if (context.phoneLocked()) return
         runCatching {
             context.startActivity(Intent(context, ConnectorLoginActivity::class.java)
                 .putExtra(ConnectorLoginActivity.EXTRA_ID, source.id)
-                .putExtra(ConnectorLoginActivity.EXTRA_URL, source.url)
-                .putExtra(ConnectorLoginActivity.EXTRA_SHOW_HINT, true)
+                .putExtra(ConnectorLoginActivity.EXTRA_URL, url)
+                .putExtra(ConnectorLoginActivity.EXTRA_SHOW_HINT, signIn)
+                .putExtra(ConnectorLoginActivity.EXTRA_SYNC_ON_CLOSE, signIn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { LumoLog.record(LogEvent.GENUI_OPEN_FAILED, failure = it) }
     }

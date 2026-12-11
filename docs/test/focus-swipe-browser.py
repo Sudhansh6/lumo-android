@@ -171,11 +171,11 @@ with sync_playwright() as p:
         page.evaluate("""([phase,x,y]) => lumoNativeSwipe(phase, x/document.documentElement.clientWidth, y/innerHeight)""",
                       [phase,x,y])
 
-    for action_y in (int(page.locator("#row").bounding_box()["y"]) + 50, 24):
+    for action_y in (int(page.locator("#row").bounding_box()["y"]) + 50,):
         native(0, 255, action_y)
         native(1, 170, action_y)
         native(2, 85, action_y)
-        assert page.evaluate("taps") == []  # Existing cards and tab chrome own their targets.
+        assert page.evaluate("taps") == []  # Existing gesture-owned cards keep their targets.
     native(0, 255, y)
     native(1, 145, y)
     wait_for("document.querySelector('.focus-swipe-track').style.transform")

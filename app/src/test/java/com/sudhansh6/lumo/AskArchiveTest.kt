@@ -55,6 +55,51 @@ class AskArchiveTest {
         assertEquals(chat.map { Triple(it.role, it.text, it.ui) }, reopened.map { Triple(it.role, it.text, it.ui) })
     }
 
+    @Test fun appCueRoundTripsWithoutAnExecutableIntent() {
+        val original = MomentAction.AppCue("Open Lyft", "me.lyft.android", prefill = MomentPrefill(""),
+            reason = "Opens the installed app on tap.")
+        val chat = listOf(AskTurn(1, AskRole.USER, "[Test] Open Lyft"),
+            AskTurn(2, AskRole.LUMO, "", cue = original, localOnly = true))
+        val page = AskArchive.pages("p-testchat", chat, 15, "p-journal").last()
+        val files = NotePageFiles(tmp.newFolder())
+        files.write(StoredPage(page, null))
+        val stored = requireNotNull(files.read(page.id)).page.body
+        val reopened = AskArchive.turns(stored, firstId = 10)
+        assertEquals(2, reopened.size)
+        assertTrue(reopened.last().archived)
+        assertEquals(ArchivedAppCue("me.lyft.android", "Open Lyft"), reopened.last().archivedAppCue)
+        assertNull(reopened.last().cue)
+        assertNull(reopened.last().edit)
+        assertEquals("", reopened.last().text)
+        assertEquals(stored, AskArchive.pages(page.id, reopened, 20, "p-journal").last().body)
+        assertFalse(stored.contains(original.reason))
+    }
+
+    @Test fun archiveNeverRestoresDeepLinksDestinationsOrOldTextAsAppActions() {
+        val open = MomentAction.AppCue("Open Lyft", "me.lyft.android", prefill = MomentPrefill(""), reason = "Open")
+        assertNull(ArchivedAppCue.from(open.copy(deepLink = "https://example.test/private")))
+        assertNull(ArchivedAppCue.from(open.copy(prefill = MomentPrefill("[Test] Destination"))))
+        assertNull(ArchivedAppCue.from(open.copy(packageName = "unknown://unsafe")))
+        val old = "**You:** [Test] Open Lyft\n\n**Lumo:** Open Lyft."
+        assertEquals("Open Lyft.", AskArchive.turns(old, 10).last().text)
+        assertNull(AskArchive.turns(old, 10).last().archivedAppCue)
+    }
+
+    @Test fun archivedOpenUiHasNoRunnableBridgeCapabilities() {
+        val scheduler = TestCoroutineScheduler()
+        val scope = CoroutineScope(StandardTestDispatcher(scheduler))
+        try {
+            val bridge = OpenUiBridge(scope, tool = { _, _ -> error("Archived query ran") },
+                open = { error("Archived link opened") }, ask = { error("Archived follow-up ran") }, readOnly = true)
+            bridge.handle("ui.query", """{"id":1,"tool":"open_app","args":{"app":"me.lyft.android"}}""")
+            bridge.handle("ui.open", """{"url":"https://example.test"}""")
+            bridge.handle("ui.ask", """{"text":"[Test] Follow up"}""")
+            bridge.handle("ui.height", """{"h":120}""")
+            scheduler.runCurrent()
+            assertEquals(120, bridge.height)
+        } finally { scope.cancel() }
+    }
+
     @Test fun attachingAndDetachingFocusKeepsTheThreadAndFailedSaveNeverClearsIt() {
         val dir = tmp.newFolder()
         val ctx = object : ContextWrapper(null) {

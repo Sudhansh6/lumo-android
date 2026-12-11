@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AskHistory(session: AskSession, onClose: () -> Unit) {
+internal fun AskHistory(session: AskSession, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     var chats by remember { mutableStateOf<List<NotePage>?>(null) }
     var deleting by remember { mutableStateOf<NotePage?>(null) }
@@ -47,7 +48,7 @@ internal fun AskHistory(session: AskSession, onClose: () -> Unit) {
         gone = gone + page.id
         CoroutineScope(Dispatchers.IO).launch { AskArchive.delete(context, page.id) }
     }
-    LaunchedEffect(session.saving) { if (!session.saving) chats = withContext(Dispatchers.IO) { AskArchive.list(context) } }
+    LaunchedEffect(session.saving, session.archiveVersion) { if (!session.saving) chats = withContext(Dispatchers.IO) { AskArchive.list(context) } }
     LaunchedEffect(deleting) {
         val page = deleting ?: return@LaunchedEffect
         delay(UNDO_MILLIS)
@@ -56,11 +57,14 @@ internal fun AskHistory(session: AskSession, onClose: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { deleting?.let(::commit) } }
 
-    LumoPage("Chats", onBack = onClose, scroll = false,
+    LumoPage("Past chats", onBack = onClose, modifier = modifier, scroll = false,
         subtitle = "Tap one to continue it; hold to delete.",
         actions = { if (session.canSave) LumoComponents.PillButton("Save current", LumoComponents.PillVariant.Quiet, onClick = session::saveThenClear) }) {
         val shown = chats?.filterNot { it.id == deleting?.id || it.id in gone }
-        LazyColumn(Modifier.weight(1f), contentPadding = pageBottomPadding()) {
+        // Index 0 is newest, directly above the shared composer; older chats stack upward.
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(),
+            reverseLayout = true, verticalArrangement = Arrangement.Bottom,
+            contentPadding = PaddingValues(bottom = LumoSpace.small)) {
             when {
                 shown == null -> item { Text("Loading chats\u2026", style = LumoType.subhead, color = LumoPalette.Label2) }
                 shown.isEmpty() -> item { Text("No chats yet. Ask something and it shows up here.", style = LumoType.subhead, color = LumoPalette.Label2) }
@@ -75,7 +79,7 @@ internal fun AskHistory(session: AskSession, onClose: () -> Unit) {
                             onLongClick = delete, onClick = { session.reopen(page); onClose() })
                             .semantics { customActions = listOf(CustomAccessibilityAction("Delete chat") { delete(); true }) },
                         subtitle = DateUtils.getRelativeTimeSpanString(page.updatedAt).toString(),
-                        divider = page != shown.last(), horizontalPadding = 0.dp
+                        divider = page != shown.first(), horizontalPadding = 0.dp
                     )
                 }
             }

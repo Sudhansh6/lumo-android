@@ -87,7 +87,10 @@ data class AskTurn(
     /** Set only after an approved cloud prompt; local actions cannot be escalated or replayed. */
     val cloudMode: AskMode? = null,
     /** The phone tools Lumo used for this answer, in order ("Searched notes for “rent” · 3 results"), each with its result. */
-    val steps: List<AskStep> = emptyList()
+    val steps: List<AskStep> = emptyList(),
+    /** Reopened content is a transcript, not a runnable model program. */
+    val archived: Boolean = false,
+    val archivedAppCue: ArchivedAppCue? = null
 )
 
 /**
@@ -199,6 +202,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         get() = turnsState.value
         private set(value) { turnsState.value = value; autoSave() }
     private var autoSaveJob: Job? = null
+    internal var archiveVersion by mutableStateOf(0L)
+        private set
 
     /** Every chat lands in Past chats on its own, a moment after each reply, like the demo; continuing it updates that page. */
     private fun autoSave() {
@@ -209,7 +214,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val focus = focusScope?.id
         autoSaveJob = scope.launch {
             delay(1_500)
-            withContext(Dispatchers.IO) { runCatching { AskArchive.save(app, id, snapshot, focus) } }
+            val saved = withContext(Dispatchers.IO) { runCatching { AskArchive.save(app, id, snapshot, focus) }.getOrDefault(false) }
+            if (saved) archiveVersion++
         }
     }
     val busy: Boolean get() = turns.lastOrNull()?.state.let { it == AskTurnState.PENDING || it == AskTurnState.STREAMING }
@@ -275,7 +281,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         reset()
         detachFocus()
         reopenedFrom = page.id
-        turns = AskArchive.turns(page.body, nextId).also { nextId += it.size }
+        // Reading history must not rewrite its Notes page or change its recency.
+        turnsState.value = AskArchive.turns(page.body, nextId).also { nextId += it.size }
     }
 
     /** Write a snapshot off the UI thread. Never clear an unsaved or since-changed conversation. */
