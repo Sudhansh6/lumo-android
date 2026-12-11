@@ -113,8 +113,11 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
     // Its gathering finishing (or a refresh) rebuilds the scoped Home with the Focus's own items.
     LaunchedEffect(focusScope) {
         val id = focusScope ?: return@LaunchedEffect
-        FocusRuntime.models.map { it[id]?.let { m -> m.gathering to m.items.map(FocusItem::id) } }.distinctUntilChanged().drop(1)
-            .collect { invalidations.trySend(Unit) }
+        FocusRuntime.models.map { it[id] }.distinctUntilChanged().drop(1).collect { invalidations.trySend(Unit) }
+    }
+    LaunchedEffect(focusScope) {
+        val id = focusScope ?: return@LaunchedEffect
+        FocusRuntime.refreshStatus.map { it[id] }.distinctUntilChanged().drop(1).collect { invalidations.trySend(Unit) }
     }
     // R17: the phone's dark mode flipping repaints the page in place; the shell reads the theme itself on load.
     LaunchedEffect(Unit) {

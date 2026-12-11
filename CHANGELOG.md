@@ -5,6 +5,8 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Focus shows whether it is checking saved sources, found no eligible items, or is paused. It does not start a new connector sync just because a Focus was created.
+- Apps → Official widgets shows installed Android widget providers and uses Android’s bind/configure flow only after you tap Add. Placements are scoped to Home or the selected Focus; ordinary Home does not embed them yet.
 - Share Focus tab order and selection between Home and Notes. Empty Focus backgrounds and compact tab strips accept swipes; the Notes composer and scrolling strips keep their own gestures.
 - Honor explicit Includes when collecting items for a broad Focus without matching unrelated items by the broad title.
 - Native notification previews can show a bounded excerpt of the earlier messages included by the posting app. They label it as partial and do not change reply delivery or WhatsApp Web history.
@@ -16,6 +18,7 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
+- Mind shows recent runs for the shared opt-in native notification workflow. It records local timing and aggregate outcomes, not message text or raw source identifiers.
 - Keep Search results stable as you type. Search and Ask Agent remain explicit choices for longer drafts.
 - Show recent Past Chats closest to the bottom composer and restore supported app suggestion cards without running them.
 - Separate ride website sign-in, app handoffs, and web fare links. Ask for a missing destination instead of treating a vehicle category as a place.

@@ -40,7 +40,9 @@ internal data class FocusFeedback(
 internal data class FocusModel(
     val focus: Focus, val gathering: Boolean = false, val unavailable: Boolean = false, val dates: FocusDates? = null,
     val items: List<FocusItem> = emptyList(), val maybe: List<FocusItem> = emptyList(), val addedAt: Long = 0L,
-    val profile: FocusProfile? = null, val gaps: List<String> = emptyList(), val related: Focus? = null, val manualOnly: Boolean = false
+    val profile: FocusProfile? = null, val gaps: List<String> = emptyList(), val related: Focus? = null, val manualOnly: Boolean = false,
+    /** Local lookup availability and outcome, never a saved result or source excerpt. */
+    val localCoverage: String? = null,
 ) {
     fun summary(today: LocalDate): String = buildList {
         fun count(n: Int, one: String, many: String = "${one}s") { if (n > 0) add("$n ${if (n == 1) one else many}") }

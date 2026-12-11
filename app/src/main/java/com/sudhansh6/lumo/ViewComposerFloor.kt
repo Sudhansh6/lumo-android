@@ -18,7 +18,7 @@ internal data class LocalHome(val skills: List<SkillHit> = emptyList(), val more
     val nextRideChange: Long? = null, val rides: Map<String, TypedCard.RideCompare> = emptyMap(), val homeSet: Boolean = false,
     val collectionId: String? = null, val collectionTitle: String? = null, val apps: Map<String, String> = emptyMap(),
     /** A scoped Home's own gathered items (bookings, plans, notes…) and, when there are none, why (FocusModel.summary). */
-    val focusItems: List<FocusItem> = emptyList(), val focusStatus: String? = null) {
+    val focusItems: List<FocusItem> = emptyList(), val focusStatus: String? = null, val focusCoverage: String? = null) {
     val isEmpty get() = skills.isEmpty() && focuses.isEmpty() && pages.isEmpty()
 }
 
@@ -28,7 +28,8 @@ internal object HomeFloor {
                  onEvidence: ((List<CalendarContext>, List<LumoNotificationItem>) -> Unit)?,
                  notificationRules: Map<String, UiNotificationMode>, cachedRides: Boolean): (String?) -> LocalHome {
         val test = TestData.shown(context)
-        val config = UiConfigStore.shared(context.filesDir).state.value.config
+        val configSnapshot = UiConfigStore.shared(context.filesDir).state.value
+        val config = configSnapshot.config
         val events = ContextStore.calendar(context, now.toInstant().minusSeconds(86400), now.toInstant().plusSeconds(14 * 86400), testData = test)
         val excluded = MindFiles.calendarExclusions(context.filesDir)
         val calendar = if (excluded == null) emptyList() else events.filter { MindLearning.digest(it.id.toString()) !in excluded }
@@ -37,7 +38,8 @@ internal object HomeFloor {
         val rawNotices = TestData.notifications(LumoNotificationListener.inboxFeed(context), test)
             .filter { HomeNoticeEvidence.eligible(it, notificationRules, rules, attention) }
         val noticeWorkflows = if (test) emptyMap() else
-            NativeNoticeWorkflowDevice.results(context, config.nativeNoticeWorkflows, config, now.toInstant().toEpochMilli(), rules, attention)
+            NativeNoticeWorkflowDevice.results(context, config.nativeNoticeWorkflows, config, now.toInstant().toEpochMilli(), rules, attention,
+                inspect = NativeNoticeWorkflowDevice.Inspect(WorkflowReceipts.Origin.HOME_EVALUATION, configSnapshot.revision))
         // Apply the opted-in workflow only to native messaging posts. Keep unrelated notifications and all Web previews unchanged.
         val notices = rawNotices.filter { notice ->
             val result = noticeWorkflows[notice.packageName]
@@ -59,7 +61,9 @@ internal object HomeFloor {
         val decisions = MemoryStore.skillState(context).decisions
         val hits = SkillEngine.evaluate(items.filter { config.homeSignalPolicy.visible(it, currentTime) }, skills, currentTime, now.zone, decisions)
         val collections = if (test) emptyList() else FocusStore.list(context)
-        val models = if (FocusRuntime.unlocked(context)) FocusRuntime.models.value else emptyMap()
+        val focusUnlocked = FocusRuntime.unlocked(context)
+        val models = if (focusUnlocked) FocusRuntime.models.value else emptyMap()
+        val focusRefreshes = if (focusUnlocked) FocusRuntime.refreshStatus.value else emptyMap()
         val focuses = collections.map { focus ->
             val members = hits.filter { it.skill.into == focus.title || it.skill.into == focus.id }.flatMap { it.items }.distinctBy { it.id }
             // A tab's dot: something in this Focus is newer than the last time it was opened.
@@ -72,6 +76,10 @@ internal object HomeFloor {
         return { collectionId ->
             val focus = collections.firstOrNull { it.id == collectionId }
             val model = collectionId?.let(models::get)?.takeIf { it.focus == focus }
+            val collectionStatus = focus?.let {
+                val refresh = focusRefreshes[it.id]?.takeIf { current -> current.run.matches(it) }
+                focusCollectionStatus(model, focusUnlocked, config.focusAutoCollect, refresh, now.toLocalDate())
+            }
 
             val members = model?.items.orEmpty().flatMap { row ->
                 listOfNotNull(row.id.removePrefix("active:").replaceFirst("calendar:", "event:"), row.citation?.item?.hit?.id)
@@ -89,9 +97,9 @@ internal object HomeFloor {
             projected.copy(rides = rides, apps = labels, homeSet = config.homePlace.isNotBlank(), nextRideChange = (rides.values.mapNotNull { it.expiresAt } + listOfNotNull(projected.nextRideChange) + noticeWorkflows.values.mapNotNull { it.nextExpiry }).minOrNull(),
                 // A chat started inside this Focus is one of its notes (it lives in the Journal, under Chats).
                 focusItems = model?.items.orEmpty().filterNot { it.kind == FocusKind.TODO && it.done } +
-                    collectionId?.let { id -> AskArchive.inFocus(context, id).take(6).map { chat ->
+                    collectionId?.takeIf { focusUnlocked }?.let { id -> AskArchive.inFocus(context, id).take(6).map { chat ->
                         FocusItem("chat:${chat.id}", FocusKind.NOTE, chat.title, source = "ask", target = "lumo-page:${chat.id}") } }.orEmpty(),
-                focusStatus = collectionId?.let { model?.summary(now.toLocalDate()) ?: "Gathering what’s related…" })
+                focusStatus = collectionStatus?.title, focusCoverage = collectionStatus?.detail)
         }
     }
 

@@ -17,6 +17,28 @@ internal data class FocusRefreshStatus(
     val coverage: String? = null, val local: String? = null, val sync: String? = null
 )
 
+/** Separate the automatic saved-copy check from a user-requested refresh. Hide all source details while locked. */
+internal data class FocusCollectionStatus(val title: String, val detail: String? = null)
+
+internal fun focusCollectionStatus(
+    model: FocusModel?, unlocked: Boolean, automatic: Boolean,
+    manual: FocusRefreshStatus?, today: java.time.LocalDate,
+): FocusCollectionStatus = when {
+    !unlocked -> FocusCollectionStatus("Unlock to see this focus")
+    manual?.active == true -> FocusCollectionStatus(
+        "Refreshing this focus",
+        listOfNotNull(manual.stage, manual.sync).joinToString(" · ").ifBlank { null },
+    )
+    !automatic -> FocusCollectionStatus("Automatic collection is off", "Use Refresh to check saved copies.")
+    model?.unavailable == true -> FocusCollectionStatus("Couldn’t check saved copies", "Try Refresh again.")
+    model == null || model.gathering -> FocusCollectionStatus("Checking saved copies…")
+    else -> {
+        val title = if (model.items.isEmpty() && model.maybe.isEmpty()) "No related items found in saved copies" else model.summary(today)
+        FocusCollectionStatus(title, model.localCoverage ?: if (FocusCollection.broadTitle(model.focus.title))
+            "Add a named topic in Includes to look beyond kept items." else null)
+    }
+}
+
 /** Process-only. Status contains no provider payloads; no source data is written to disk or sent on the bus. */
 internal class FocusRefreshes {
     private val mutable = MutableStateFlow<Map<String, FocusRefreshStatus>>(emptyMap())
@@ -87,7 +109,8 @@ internal data class FocusMatches(val matched: Set<String>, val maybe: Set<String
 internal fun FocusModel.withoutSource(source: String): FocusModel {
     fun affected(row: FocusItem) = row.source == source || source == "notes" && row.source in setOf("note", "voice", "video") ||
         row.citation?.item?.supportingSource == source
-    if (items.none(::affected) && maybe.none(::affected)) return this
+    if (items.none(::affected) && maybe.none(::affected))
+        return if (localCoverage == null) this else copy(localCoverage = null, gathering = true)
     fun safe(row: FocusItem) = !affected(row) && row.kind != FocusKind.PHOTO
     val safeProfile = profile?.takeIf { it.edited } ?: FocusProfiles.local(focus.title, FocusSources.terms(focus.title))
     return FocusModel(focus, gathering = true, items = items.filter(::safe), maybe = maybe.filter(::safe), profile = safeProfile)

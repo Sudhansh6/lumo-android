@@ -13,6 +13,25 @@ import org.junit.Test
 class FocusRefreshTest {
     private val focus = Focus("id", "Kiln", 7)
 
+    @Test fun automaticCoverageIsShownWithoutConfusingItWithRefreshOrUnlock() {
+        val today = java.time.LocalDate.of(2030, 9, 2)
+        val coverage = "Notes: no match · Email: unavailable · Chat-list previews: unavailable."
+        val ready = FocusModel(focus, localCoverage = coverage, dates = FocusDates(today, today))
+        fun status(model: FocusModel? = ready, unlocked: Boolean = true, automatic: Boolean = true, manual: FocusRefreshStatus? = null) =
+            focusCollectionStatus(model, unlocked, automatic, manual, today)
+        assertEquals("Checking saved copies…", status(model = null).title)
+        assertEquals("No related items found in saved copies", status().title)
+        assertEquals(coverage, status().detail)
+        assertNull(status(unlocked = false).detail)
+        assertEquals("Automatic collection is off", status(automatic = false).title)
+        val running = FocusRefreshStatus(FocusRefreshRun(focus, savedOnly = true))
+        assertEquals("Refreshing this focus", status(automatic = false, manual = running).title)
+        val afterGrantChange = ready.withoutSource("email")
+        assertNull(afterGrantChange.localCoverage)
+        assertEquals("Checking saved copies…", status(model = afterGrantChange).title)
+        assertTrue(HomeRenderer.focusItems(emptyList(), status().title, java.time.ZoneOffset.UTC, status().detail).contains("Email: unavailable"))
+    }
+
     @Test fun statusIsImmediateAndPerFocusIncludingTheWaitForTheMutex() = runTest {
         val book = FocusRefreshes()
         val lock = Mutex(locked = true)

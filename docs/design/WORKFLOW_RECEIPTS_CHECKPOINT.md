@@ -1,0 +1,9 @@
+# Local workflow inspection checkpoint
+
+Mind → Workflows → Recent workflow runs shows completed evaluations of opt-in native notification rules and inspections of an unchanged saved rule in Agent. Home and Agent use one evaluation. Proposed edits and simulations do not create receipts or write configuration. No worker, source fetch, model request, send, provider permission or build of a workflow is triggered by reading the page.
+
+Rows include a typed workflow kind and origin, opaque local source token, exact saved configuration revision, minute, duration of the shared source snapshot and local evaluation, outcome, and bounded aggregate counts for eligible posts, app-owned reply controls, stale evidence, unknown times and ambiguous/repeated records. These counts describe only the filtered native active snapshot, not provider unread history. Notes, conversations, bodies, senders, endpoints, source labels, exact record identifiers and credentials cannot be stored by the receipt type. Labels are resolved locally from current opted-in installations for the unlocked view. There is no export or provider logging. Receipts are limited to 48, visible for 72 hours and pruned on a later write; identical observations in the same minute are coalesced.
+
+The receipt vocabulary/store can serve additional typed workflow families, but only the shipped native notification projection emits this first version. This does not implement Agent composing workflows across multiple sources, provider transport, background wakes, durable effect/action deduplication, content-driven repair, or a phone verification. Timings are local and do not measure event-to-visible latency. Android UI integration still needs a build/instrumentation smoke test; standalone checks cover the metadata projection and receipt lifecycle.
+
+Offline check: `./gradlew :app:testDebugUnitTest --tests '*WorkflowReceiptTest'`; no Gradle or device needed.

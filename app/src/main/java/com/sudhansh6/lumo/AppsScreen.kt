@@ -67,6 +67,9 @@ fun AppsScreen(onClose: () -> Unit) {
                 chevron = true,
                 onClick = { openUnifiedSearch(context) }
             )
+            SettingDivider()
+            LumoComponents.ListRow("Official widgets", subtitle = "Suggestions from installed apps", chevron = true,
+                onClick = { OfficialWidgetsActivity.open(context) })
         }
         LazyColumn(Modifier.weight(1f), contentPadding = pageBottomPadding(), verticalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
             sections.forEach { (letter, entries) ->

@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 
 private sealed interface MindPage {
     data object Home : MindPage
+    data object WorkflowRuns : MindPage
     /** A file under files/mind (a bundled doc or SKILL.md), read on open. */
     data class Doc(val title: String, val path: String) : MindPage
     data class Memory(val id: String) : MindPage
@@ -98,7 +99,9 @@ fun MindScreen(onClose: () -> Unit) {
         label = "mind"
     ) { page ->
         when (page) {
-            MindPage.Home -> MindHome(model, sources, skills, onBack = onClose, open = push, onUndoLearned = { learnedUndo = it })
+            MindPage.Home -> MindHome(model, sources, skills, onBack = onClose, open = push,
+                onUndoLearned = { learnedUndo = it }, workflowRuns = config.config.nativeNoticeWorkflows.isNotEmpty())
+            MindPage.WorkflowRuns -> MindWorkflowRuns(config, pop)
             is MindPage.Doc -> MindDoc(page.title, onBack = pop) {
                 val content = MindRuntime.readFile(context, page.path)
                 if (page.path.startsWith("episodes/")) {
@@ -138,8 +141,61 @@ fun MindScreen(onClose: () -> Unit) {
 }
 
 @Composable
+private fun MindWorkflowRuns(config: UiConfigSnapshot, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var rows by remember(config.revision) { mutableStateOf<List<Pair<String, WorkflowReceipts.Receipt>>?>(null) }
+    LaunchedEffect(config.revision) {
+        rows = withContext(Dispatchers.IO) {
+            if (context.phoneLocked()) return@withContext emptyList()
+            val scopeLabels = config.config.nativeNoticeWorkflows.mapNotNull { (pkg, rule) ->
+                if (NativeNoticeWorkflowDevice.installation(context, pkg) != rule.installedAt) null
+                else {
+                    val label = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString() }
+                        .getOrDefault("Native notifications")
+                    NativeNoticeWorkflowDevice.receiptScope(pkg, rule) to label
+                }
+            }.toMap()
+            WorkflowReceipts.recent(context.filesDir, scopeLabels.keys, System.currentTimeMillis()).map { (scope, row) ->
+                scopeLabels.getValue(scope) to row
+            }.take(16).takeUnless { context.phoneLocked() }.orEmpty()
+        }
+    }
+    LumoPage("Workflow runs", onBack, subtitle = "On this phone · last 3 days · no message content") {
+        when {
+            context.phoneLocked() -> MindEmpty("Unlock this phone to see workflow runs.")
+            rows == null -> MindEmpty("Loading…")
+            rows.orEmpty().isEmpty() -> MindEmpty("No recent runs. Open Home or inspect an enabled workflow in Agent.")
+            else -> MindSection("Home and Agent") {
+                rows.orEmpty().forEachIndexed { index, (label, run) ->
+                    if (index > 0) MindDivider()
+                    val origin = when (run.origin) {
+                        WorkflowReceipts.Origin.HOME_EVALUATION -> "Home"
+                        WorkflowReceipts.Origin.AGENT_INSPECTION -> "Agent"
+                    }
+                    val whenText = java.time.format.DateTimeFormatter.ofPattern("MMM d, HH:mm")
+                        .format(java.time.Instant.ofEpochMilli(run.minute * 60_000L).atZone(java.time.ZoneId.systemDefault()))
+                    MindInfoRow(label, "$origin · $whenText · Configuration ${run.configRevision}", mark = false)
+                    val detail = when (run.state) {
+                        WorkflowReceipts.State.EVALUATED -> with(run.metrics) {
+                            "$eligible of $active eligible · $replyControls reply controls"
+                        }
+                        WorkflowReceipts.State.UNAVAILABLE -> "No verified active notification snapshot"
+                        WorkflowReceipts.State.SOURCE_CHANGED -> "Source installation changed"
+                        WorkflowReceipts.State.OVER_LIMIT -> "Too many posts for a verified bounded run"
+                    }
+                    MindInfoRow(detail, with(run.metrics) {
+                        "$stale stale · $unknownTime unknown time · $ambiguous ambiguous or repeated"
+                    }, mark = false)
+                    MindInfoRow("${run.snapshotMs} ms snapshot · ${run.evaluationMs} ms evaluation", "Local evaluation · No model calls", mark = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<MindSkillRow>, onBack: () -> Unit, open: (MindPage) -> Unit,
-    onUndoLearned: (Boolean) -> Unit) {
+    onUndoLearned: (Boolean) -> Unit, workflowRuns: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(setOf<String>()) }
@@ -157,6 +213,10 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
                 if (i > 0) MindDivider()
                 MindInfoRow(agent.title, agent.statusSentence, mark = agent.state == MindAgentState.WAITING_FOR_YOU)
             }
+        }
+
+        if (workflowRuns) MindSection("Workflows") {
+            MindNavRow("Recent workflow runs") { open(MindPage.WorkflowRuns) }
         }
 
         MindSection("Memories") {

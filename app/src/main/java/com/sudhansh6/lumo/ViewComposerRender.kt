@@ -62,7 +62,9 @@ internal object HomeRenderer {
         if (local.collectionId == FocusStore.LEGACY_WORK_ID) part("work-notes") {
             section("Work notes", listOf("<button class=\"row\" data-action=\"notes.work\">${glyph("note")}${text("Saved Notion page", "Read-only copy on this device")}</button>"))
         }
-        if (local.collectionId != null) part("in-focus", inputs = listOf(local.focusItems, local.focusStatus)) { append(focusItems(local.focusItems, local.focusStatus, now.zone)) }
+        if (local.collectionId != null) part("in-focus", inputs = listOf(local.focusItems, local.focusStatus, local.focusCoverage)) {
+            append(focusItems(local.focusItems, local.focusStatus, now.zone, local.focusCoverage))
+        }
         fun rowInputs(rows: List<SkillHit>) = rows.map { hit ->
             listOf(CardActions.skillToken(hit), local.apps[hit.item.app], local.homeSet.takeIf { hit.skill.show.actions.any { it.tool == "ride" && it.to == "home" } },
                 local.rides[CardActions.skillToken(hit)], now.zone.id.takeIf { hit.item.source == "calendar" })
@@ -235,8 +237,11 @@ internal object HomeRenderer {
     }
 
     /** Grouped like a trip folder: bookings first, then plans, to-dos, notes, messages, files. Taps open the source, else Search. */
-    internal fun focusItems(items: List<FocusItem>, status: String?, zone: java.time.ZoneId): String = buildString {
-        if (items.isEmpty()) { section("In this focus", listOf("<div class=\"row\">${glyph("project")}${text(status ?: "No related items found", "")}</div>")); return@buildString }
+    internal fun focusItems(items: List<FocusItem>, status: String?, zone: java.time.ZoneId, coverage: String? = null): String = buildString {
+        if (items.isEmpty() || status != null) {
+            section("In this focus", listOf("<div class=\"row\">${glyph("project")}${text(status ?: "No related items found", coverage.orEmpty())}</div>"))
+        }
+        if (items.isEmpty()) return@buildString
         val day = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d")
         val clock = java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a")
         // One row per thing: a stay's check-in and check-out (same title, days apart) read as one range.

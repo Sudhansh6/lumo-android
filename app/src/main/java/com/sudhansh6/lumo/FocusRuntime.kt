@@ -368,11 +368,15 @@ internal object FocusRuntime {
                     engine = localEngine
                 }
             }
+            var localCoverage: String? = null
             suspend fun shared(aliases: List<String>): List<FocusItem> {
                 stage("Checking saved copies")
                 return FocusLocalEvidence.collect(store, focus.title, feedback.kept, discover,
                     { account, m -> ContextBuilder.mail(account, m).let { ContextBuilder.meaning(it, MemoryStore.skillState(context).decisions[it.id]) } }, java.time.ZoneId.systemDefault(), aliases,
-                    onCoverage = { coverage -> progress { it.copy(coverage = coverage) } })
+                    onCoverage = { coverage ->
+                        localCoverage = coverage
+                        progress { it.copy(coverage = coverage) }
+                    })
             }
             // Manual edits reproject the last explicit read; they never nominate new source rows.
             val retained = if (discover) emptyList() else (prior?.items.orEmpty() + prior?.maybe.orEmpty())
@@ -386,7 +390,7 @@ internal object FocusRuntime {
                 }
                 return FocusSources.gather(context, focus, profile.terms(base), feedback.copy(profile = profile), ZonedDateTime.now(), vector, engine, rows, discover, retained)
             }
-            val result = collectFocusPasses(profile, base, discover, ::shared, ::collect)
+            val result = collectFocusPasses(profile, base, discover, ::shared, ::collect).copy(localCoverage = localCoverage)
             if (cloud && revision == evidenceRevision && unlocked(context) && (run == null || refreshes.current(run)))
                 withContext(origin) { FocusCloud.rerank(context, result) } else result.copy(manualOnly = !discover)
         } catch (cancelled: CancellationException) { throw cancelled }
@@ -422,7 +426,7 @@ internal object FocusRuntime {
         val today = ZonedDateTime.now().toLocalDate()
         // The offline action publishes directly to the local Focus flow, not to app-wide refresh listeners.
         if (run?.savedOnly != true && (previous?.summary(today) != model.summary(today) || previous.addedAt != model.addedAt ||
-                previous.profile != model.profile || ownTodo(previous) != ownTodo(model)))
+                previous.profile != model.profile || previous.localCoverage != model.localCoverage || ownTodo(previous) != ownTodo(model)))
             LumoBus.publish("view.updated", "source" to "focus.collection")
         return true
     }

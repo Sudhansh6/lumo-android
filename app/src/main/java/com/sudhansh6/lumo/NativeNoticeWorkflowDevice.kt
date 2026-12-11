@@ -11,6 +11,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 internal object NativeNoticeWorkflowDevice {
+    data class Inspect(val origin: WorkflowReceipts.Origin, val revision: Long)
+    fun receiptScope(pkg: String, rule: NativeNoticeWorkflow) = "native:$pkg:${rule.installedAt}"
+
     fun installation(context: Context, pkg: String): Long? = runCatching {
         context.packageManager.getPackageInfo(pkg, 0).firstInstallTime.takeIf { it > 0 }
     }.getOrNull()
@@ -24,17 +27,29 @@ internal object NativeNoticeWorkflowDevice {
     }
 
     fun results(context: Context, definitions: Map<String, NativeNoticeWorkflow>, config: UiConfig, now: Long,
-                rules: InboxRules = InboxPreferences.read(context), attention: Map<String, Attention> = AttentionLog.read(context)):
+                rules: InboxRules = InboxPreferences.read(context), attention: Map<String, Attention> = AttentionLog.read(context),
+                inspect: Inspect? = null):
         Map<String, NativeNoticeProjection.Result> {
         if (definitions.isEmpty()) return emptyMap()
+        val started = android.os.SystemClock.elapsedRealtime()
         val snapshot = LumoNotificationListener.workflowNativeSnapshot(context)
         val evidence = snapshot?.asSequence()?.filter { it.packageName in definitions && !it.debugTest && !it.isWebPreview && !it.ongoing &&
             it.sender != null && !NotificationTap.providerOnly(it) &&
             HomeNoticeEvidence.eligible(it, config.notificationRules, rules, attention) }?.map {
             NativeNoticeProjection.Evidence(it.packageName, it.key, NotificationTap.revision(it), it.sourceMessageAt, it.canReply)
         }?.toList()
+        val snapshotMs = (android.os.SystemClock.elapsedRealtime() - started).coerceIn(0, 60_000).toInt()
         return definitions.mapValues { (pkg, rule) ->
-            NativeNoticeProjection.evaluate(pkg, rule, installation(context, pkg), now, evidence)
+            val evaluatedAt = android.os.SystemClock.elapsedRealtime()
+            val result = NativeNoticeProjection.evaluate(pkg, rule, installation(context, pkg), now, evidence)
+            val current = UiConfigStore.shared(context.filesDir).state.value
+            if (inspect != null && current.revision == inspect.revision && current.config.nativeNoticeWorkflows[pkg] == rule &&
+                !context.phoneLocked()) {
+                val elapsed = (android.os.SystemClock.elapsedRealtime() - evaluatedAt).coerceIn(0, 60_000).toInt()
+                WorkflowReceipts.record(context.filesDir, WorkflowReceipts.Kind.NATIVE_NOTICE, inspect.origin, receiptScope(pkg, rule),
+                    inspect.revision, now, result.state, result.metrics, snapshotMs, elapsed)
+            }
+            result
         }
     }
 }
@@ -100,11 +115,14 @@ internal class NativeNoticeWorkflowPreview(private val context: Context, private
             add(ReadingItem("Scope", "Active phone notifications only; not unread history. No sending."))
             add(ReadingItem("Saved workflow", when { current != null -> "On · ${current.maxAgeMinutes} min"; before != null -> "App installation changed"; else -> "Off" }))
             if (current != null || edit) {
-                val state = NativeNoticeWorkflowDevice.results(context, mapOf(pkg to after), config, System.currentTimeMillis()).getValue(pkg)
+                val inspect = if (!edit && current != null) UiConfigStore.shared(context.filesDir).state.value
+                    .takeIf { it.config == config }?.let { NativeNoticeWorkflowDevice.Inspect(WorkflowReceipts.Origin.AGENT_INSPECTION, it.revision) }
+                    else null
+                val state = NativeNoticeWorkflowDevice.results(context, mapOf(pkg to after), config, System.currentTimeMillis(), inspect = inspect).getValue(pkg)
                 if (state.available) {
                     add(ReadingItem("Fresh exact posts", "${state.eligible.size} of ${state.active} active"))
                     add(ReadingItem("App-owned reply controls", "${state.replyReviewable} exact posts; no replies generated or sent"))
-                    if (state.staleOrUnknown > 0) add(ReadingItem("Excluded", "${state.staleOrUnknown} stale, ambiguous, or without a source timestamp"))
+                    if (state.staleOrUnknown > 0) add(ReadingItem("Excluded", "${state.metrics.stale} stale · ${state.metrics.unknownTime} unknown time · ${state.metrics.ambiguous} ambiguous or duplicated"))
                 } else add(ReadingItem("Availability", "No verified native snapshot for this app"))
             }
         }
