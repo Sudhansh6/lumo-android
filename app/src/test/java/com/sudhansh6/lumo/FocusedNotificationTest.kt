@@ -78,4 +78,30 @@ class FocusedNotificationTest {
             incomingWhatsAppPreview = false)
         for (mode in NotificationDetailMode.entries) assertEquals(NotificationTap.Destination.SOURCE, NotificationTap.destination(native, mode, false))
     }
+
+    @Test fun webDisclosureDoesNotClaimHistoryOrAnExactChatHandoff() {
+        val copy = FocusedMessageCopy.forItem(item)
+        assertEquals("Message preview", copy.heading)
+        assertEquals("Draft a reply", copy.draftAction)
+        assertEquals("Open WhatsApp Web", copy.openAction)
+        assertEquals("Reply draft", copy.fieldLabel)
+        assertTrue(copy.limitation!!.contains("latest captured message") && copy.limitation.contains("chat list"))
+        val launch = WebMessages.openList(source, item.key, item) { listOf(item) }
+        assertEquals(url, launch?.url)
+    }
+
+    @Test fun nativeReplyKeepsTheExactSelectedThreadAndDoesNotOfferWebHandoff() {
+        val native = item.copy(key = "native-message", packageName = "com.example.test", app = "[Test] Messages",
+            incomingWhatsAppPreview = false, canReply = true)
+        val copy = FocusedMessageCopy.forItem(native)
+        assertEquals("Reply", copy.draftAction)
+        assertEquals("Open original notification", copy.openAction)
+        assertNull(copy.limitation)
+        val reviewed = InboxReply(native).edit("[Test] Thanks for your message").review()!!
+        assertFalse(reviewed.web)
+        assertEquals(native.conversation, reviewed.recipient)
+        assertTrue(reviewed.matches(native))
+        assertFalse(reviewed.matches(native.copy(conversation = "[Test] Another chat")))
+        assertFalse(reviewed.matches(native.copy(canReply = false)))
+    }
 }

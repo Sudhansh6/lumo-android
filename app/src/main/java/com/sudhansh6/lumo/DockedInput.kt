@@ -45,6 +45,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -120,7 +122,8 @@ fun DockedInput(
     trailing: @Composable RowScope.() -> Unit = {},
     imeAction: ImeAction = ImeAction.Send,
     focusRequester: FocusRequester? = null,
-    maxLines: Int = 5
+    maxLines: Int = 5,
+    inputLabel: String? = null
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -173,6 +176,7 @@ fun DockedInput(
             modifier = Modifier
                 .weight(1f)
                 .padding(vertical = LumoSpace.small)
+                .then(if (inputLabel != null) Modifier.semantics { contentDescription = inputLabel } else Modifier)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .onFocusChanged { state.focused = it.isFocused }
                 // Pills use unscrolled text positions: draw them only while the text isn't scrolled sideways.

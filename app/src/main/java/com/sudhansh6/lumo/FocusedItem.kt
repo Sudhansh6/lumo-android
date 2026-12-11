@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -25,13 +26,18 @@ import java.util.Date
 internal data class AttributedPreview(val title: String, val attribution: String, val author: String?, val body: String)
 
 @Composable
-internal fun FocusedItem(heading: String, preview: AttributedPreview?, notice: String?, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().background(LumoPalette.Canvas)) {
+internal fun FocusedItem(
+    heading: String, preview: AttributedPreview?, notice: String?,
+    details: @Composable ColumnScope.() -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(LumoPalette.Canvas).statusBarsPadding()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(LumoSpace.inset),
             verticalArrangement = Arrangement.spacedBy(LumoSpace.small)) {
-            Text(heading, style = LumoType.title1, color = LumoPalette.Label)
+            Text(heading, style = LumoType.title2, color = LumoPalette.Label)
             preview?.let { AttributedPreviewContent(it) }
             notice?.let { Text(it, style = LumoType.subhead, color = LumoPalette.Label2) }
+            details()
         }
         actions()
     }
@@ -46,6 +52,22 @@ internal fun AttributedPreviewContent(preview: AttributedPreview) {
 }
 
 internal data class FocusedItemAction(val label: String, val run: () -> Unit)
+
+/** Presentation mirrors the supported actions, not guessed chat history or delivery. */
+internal enum class FocusedMessageCopy(
+    val heading: String, val draftAction: String, val openAction: String,
+    val fieldLabel: String, val limitation: String?,
+) {
+    WEB(
+        "Message preview", "Draft a reply", "Open WhatsApp Web", "Reply draft",
+        "Only the latest captured message is shown. WhatsApp Web opens to your chat list.",
+    ),
+    NATIVE("Notification preview", "Reply", "Open original notification", "Reply text", null);
+
+    companion object {
+        fun forItem(item: LumoNotificationItem?) = if (item?.isWebPreview == true) WEB else NATIVE
+    }
+}
 
 @Composable
 internal fun FocusedItemActions(primary: FocusedItemAction?, secondary: FocusedItemAction?,
@@ -63,6 +85,7 @@ internal fun FocusedItemActions(primary: FocusedItemAction?, secondary: FocusedI
 internal fun FocusedNotificationScreen(state: FocusedNotificationActivity) {
     val item = state.item
     val reply = state.reply
+    val copy = FocusedMessageCopy.forItem(item)
     val source = item?.let { if (it.isWebPreview) "WhatsApp Web" else it.app }
     val preview = remember(item) { item?.let {
         val posted = Date(it.postTime)
@@ -75,36 +98,40 @@ internal fun FocusedNotificationScreen(state: FocusedNotificationActivity) {
     if (reply?.reviewing == true) {
         ReplyReview(reply, state, Modifier.background(LumoPalette.Canvas).statusBarsPadding()); return
     }
-    FocusedItem("Notification preview", preview, state.notice) {
+    FocusedItem(
+        copy.heading, preview, state.notice,
+        details = {
+            copy.limitation?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
+            if (reply?.web == true) Text("Draft here, then paste and send in WhatsApp Web.", style = LumoType.footnote, color = LumoPalette.Label2)
+            if (reply != null && reply.text.isEmpty()) reply.suggestion?.let { suggestion ->
+                LumoComponents.PillButton("Use draft: $suggestion", LumoComponents.PillVariant.Secondary, { state.editReply(reply, suggestion) })
+            }
+        },
+    ) {
         if (reply == null) FocusedItemActions(
-            if (item != null && InboxReply.eligible(item)) FocusedItemAction("Reply", state::startReply) else null,
+            if (item != null && InboxReply.eligible(item)) FocusedItemAction(copy.draftAction, state::startReply) else null,
             source?.let {
                 if (state.appFallback) FocusedItemAction("Open app: $it", state::openProviderApp)
-                else FocusedItemAction(if (item?.isWebPreview == true) "Open $it" else "Open original notification", state::openProvider)
+                else FocusedItemAction(copy.openAction, state::openProvider)
             },
             if (item != null && !item.ongoing && !NotificationTap.providerOnly(item)) FocusedItemAction("Dismiss notification", state::dismissItem) else null,
             state::finish, !state.confirmingReply)
-        else ReplyEditor(reply, state)
+        else ReplyEditor(reply, state, copy)
     }
 }
 
 /** The same docked editor, draft and review whether Reply came from a row or its focused preview. */
 @Composable
-private fun ReplyEditor(reply: InboxReply, state: FocusedNotificationActivity) {
+private fun ReplyEditor(reply: InboxReply, state: FocusedNotificationActivity, copy: FocusedMessageCopy) {
     val input = rememberDockedInputState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(reply.item.key) { focus.requestFocus() }
     BackHandler(enabled = !input.focused) { state.cancelReply() }
-    val review = { input.dismiss(); state.reviewReply(reply) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset)) {
-        Text("${reply.channel} · ${reply.recipient}", style = LumoType.subhead, color = LumoPalette.Label)
-        if (reply.web) Text("Draft only. You send in WhatsApp.", style = LumoType.footnote, color = LumoPalette.Label2)
-        if (reply.text.isEmpty()) reply.suggestion?.let { suggestion ->
-            LumoComponents.PillButton("Use draft: $suggestion", LumoComponents.PillVariant.Secondary, { state.editReply(reply, suggestion) })
-        }
-    }
-    DockedInput(reply.text, { state.editReply(reply, it) }, review, "Write a reply…", state = input,
-        focusRequester = focus, imeAction = ImeAction.Next, maxLines = 3, trailing = {
+    val review = { if (reply.text.isNotBlank()) { input.dismiss(); state.reviewReply(reply) } }
+    // The preview and its optional help scroll separately; this dock is the only editor-area child.
+    DockedInput(reply.text, { state.editReply(reply, it) }, review,
+        if (reply.web) "Write a draft…" else "Write a reply…", state = input, inputLabel = copy.fieldLabel,
+        focusRequester = focus, imeAction = ImeAction.Next, maxLines = 2, trailing = {
             DockedInputButton(LumoIcons.close, "Cancel reply", fill = LumoPalette.GroupPressed, tint = LumoPalette.Label2) { input.dismiss(); state.cancelReply() }
             if (reply.text.isNotBlank()) LumoComponents.PillButton("Review", LumoComponents.PillVariant.Secondary, review)
         })
