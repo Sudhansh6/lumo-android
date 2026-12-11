@@ -24,7 +24,7 @@ class WhatsAppPreviewTest {
         val json = kotlinx.serialization.json.Json { encodeDefaults = true }
         val stored = json.encodeToString(WebContextItem.serializer(),
             item.copy(previewDirection = PreviewDirection.INCOMING, previewSender = "[Test] Ana", listScope = ChatListScope.ACTIVE))
-        assertTrue(stored.contains("\"whatsAppDirection\":\"incoming\"") && stored.contains("\"whatsAppListScope\":\"active\""))
+        assertTrue(stored.contains("\"whatsAppDirection\":\"incoming-badge-v2\"") && stored.contains("\"whatsAppListScope\":\"active\""))
         assertEquals(PreviewDirection.INCOMING, json.decodeFromString(WebContextItem.serializer(), stored).previewDirection)
     }
     private val incoming = item.copy(previewDirection = PreviewDirection.INCOMING, listScope = ChatListScope.ACTIVE, sourceMessageAt = item.ts)
@@ -32,11 +32,11 @@ class WhatsAppPreviewTest {
 
     @Test fun readerPayloadSurvivesVisibleValidationAndStorageProjectionOnlyForExactWhatsAppList() {
         val payload = """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"active","rows":[
-            {"title":"[Test] Hike","preview":"Rae: · You: spelled correctly?","badge":2,"whatsAppDirection":"incoming","whatsAppSender":"Rae","whatsAppListScope":"active"},
+            {"title":"[Test] Hike","preview":"Rae: · You: spelled correctly?","badge":2,"whatsAppDirection":"incoming-badge-v2","whatsAppSender":"Rae","whatsAppListScope":"active"},
             {"title":"[Test] Old payload","preview":"You: fine","badge":2},
             {"title":"[Test] Unsupported marker","preview":"Can we meet at 4 pm?","badge":2,"whatsAppDirection":"new-value"},
             {"title":"[Test] Own","preview":"Thanks","badge":1,"whatsAppDirection":"outgoing"},
-            {"title":"[Test] Only title","badge":2,"whatsAppDirection":"incoming"}]}"""
+            {"title":"[Test] Only title","badge":2,"whatsAppDirection":"incoming-badge-v2"}]}"""
         val watch = WebWatchSnapshot.parse(profile, url, payload)!!
         assertEquals(WebPageResult.parse(payload)?.rows, watch.rows) // The periodic parser sees the same shape.
         val hits = WebLists.items(source.id, watch.rows, url, now, ZoneOffset.UTC, true)
@@ -69,15 +69,15 @@ class WhatsAppPreviewTest {
             files.write(source.id, diff.items)
             return WebItemFiles(dir, codec).read(source.id)
         }
-        assertEquals(1, feed(merge(snapshot("Can you review this?", 3, "incoming"))).size)
-        val read = merge(snapshot("Can you review this?", 0, "incoming"))
+        assertEquals(1, feed(merge(snapshot("Can you review this?", 3, "incoming-badge-v2"))).size)
+        val read = merge(snapshot("Can you review this?", 0, "incoming-badge-v2"))
         assertTrue(feed(read).isEmpty())
         assertEquals("Can you review this?", WebSourceIndex.hit(read.single()).body)
         val outgoing = merge(snapshot("You: Already reviewed", 7, "outgoing"))
         assertTrue(feed(outgoing).isEmpty())
         assertEquals(PreviewDirection.OUTGOING, outgoing.single().previewDirection)
         // The next incoming message in the same minute is still eligible.
-        assertEquals("One more item to review", feed(merge(snapshot("One more item to review", 1, "incoming"))).single().text)
+        assertEquals("One more item to review", feed(merge(snapshot("One more item to review", 1, "incoming-badge-v2"))).single().text)
         val empty = """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"active","rows":[]}"""
         val retained = merge(empty)
         assertTrue(feed(retained).isEmpty())
@@ -129,9 +129,15 @@ class WhatsAppPreviewTest {
         file.writeText(prior.dropLast(1) + ",\"whatsAppDirection\":\"future-tag\"}")
         assertEquals(item, files.read(source.id).single())
         for (membership in listOf("", ",\"whatsAppListScope\":\"unknown\"", ",\"whatsAppListScope\":\"future-value\"")) {
-            file.writeText(prior.dropLast(1) + ",\"whatsAppDirection\":\"incoming\"$membership}")
+            file.writeText(prior.dropLast(1) + ",\"whatsAppDirection\":\"incoming-badge-v2\"$membership}")
             assertTrue(feed(files.read(source.id)).isEmpty())
         }
+        // Rows written under the old unread inference need a new observation before showing Reply.
+        val oldActive = incoming.copy(previewDirection = PreviewDirection.LEGACY_INFERRED)
+        files.write(source.id, listOf(oldActive))
+        assertEquals(oldActive, files.read(source.id).single())
+        assertTrue(feed(files.read(source.id)).isEmpty())
+        assertEquals(item.preview, WebSourceIndex.hit(files.read(source.id).single()).body)
         files.write(source.id, listOf(incoming))
         assertEquals(incoming, files.read(source.id).single())
         val migrated = WebLegacy.convert(listOf(incoming.copy(source = ConnectorIds.WHATSAPP)), source.id, url)
@@ -141,7 +147,7 @@ class WhatsAppPreviewTest {
     }
 
     @Test fun emptyOrNonActivePageCannotGrantMembershipEvenWithAnIncomingMarkedRow() {
-        val row = """{"title":"Archived","preview":"Thanks","time":"Today","badge":2,"whatsAppDirection":"incoming","whatsAppListScope":"active"}"""
+        val row = """{"title":"Archived","preview":"Thanks","time":"Today","badge":2,"whatsAppDirection":"incoming-badge-v2","whatsAppListScope":"active"}"""
         fun page(scope: String, rows: String = row) = """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"$scope","rows":[$rows]}"""
         for (scope in listOf("archived", "unknown", "future-value")) {
             val payload = page(scope)

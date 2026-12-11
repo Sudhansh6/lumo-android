@@ -57,9 +57,9 @@ function fixture(preview, opts = {}) {
 }
 const read = (preview, opts) => fixture(preview, opts).page().rows[0];
 
-test('an unread badge marks incoming; body text alone never does; exact origin and list are required', () => {
+test('only an explicit unread badge or a direction marker establishes incoming', () => {
   assert.equal(read('Can we meet at 4 pm?').badge, 2);
-  assert.equal(read('Can we meet at 4 pm?').whatsAppDirection, 'incoming');
+  assert.equal(read('Can we meet at 4 pm?').whatsAppDirection, 'incoming-badge-v2');
   assert.equal(read('Can we meet at 4 pm?').preview, 'Can we meet at 4 pm?');
   assert.equal(read('Can we meet at 4 pm?', { badge: 0 }).whatsAppDirection, 'unknown');
   assert.equal(read('Rae: Thanks', { badge: 0 }).whatsAppDirection, 'unknown');
@@ -67,6 +67,21 @@ test('an unread badge marks incoming; body text alone never does; exact origin a
   assert.equal(read('Thanks', { direction: 'incoming', origin: 'https://web.whatsapp.com.invalid.test' }).whatsAppDirection, undefined);
   assert.equal(read('Thanks', { direction: 'incoming', label: 'Other chat list' }), undefined);
   assert.equal(read('', { direction: 'incoming' }).whatsAppDirection, 'unknown');
+});
+
+test('numbers and hidden or partial labels do not invent unread', () => {
+  for (const opts of [
+    { badge: 0 },
+    { badge: 0, markers: [element('', { 'aria-label': '4 unread messages' }, [], false)] },
+    { badge: 0, markers: [element('', { 'aria-label': 'preview: 4 unread messages' })] },
+  ]) {
+    const f = fixture('Gate\n42', opts);
+    for (const page of [f.page(), f.visible()]) {
+      assert.equal(page.rows[0].badge, 0);
+      assert.equal(page.rows[0].whatsAppDirection, 'unknown');
+    }
+  }
+
 });
 
 test('self labels and exact send-state markers veto incoming even when unread', () => {
@@ -86,7 +101,7 @@ test('self labels and exact send-state markers veto incoming even when unread', 
 
 test('only incoming markers on the row or on the actual preview are accepted', () => {
   const body = 'Reminder: bring the spare key';
-  assert.equal(read(body, { badge: 0, markers: [element(body, {}, ['message-in'])] }).whatsAppDirection, 'incoming');
+  assert.equal(read(body, { badge: 0, markers: [element(body, {}, ['message-in'])] }).whatsAppDirection, 'incoming-badge-v2');
   assert.equal(read(body, { badge: 0, markers: [element('Another preview', {}, ['message-in'])] }).whatsAppDirection, 'unknown');
   assert.equal(read(body, { badge: 0, markers: [element(body, {}, ['message-in'], false)] }).whatsAppDirection, 'unknown');
   assert.equal(read(body, { direction: 'garbled', markers: [element(body, {}, ['message-in'])] }).whatsAppDirection, 'unknown');
@@ -97,7 +112,7 @@ test('the visible watch forwards direction and structured sender, not a name inf
   const group = fixture('Rae:\nYou: spelled correctly?', { direction: 'incoming', senders: ['Rae:'] });
   const live = group.visible().rows[0];
   assert.equal(live.preview, 'Rae: You: spelled correctly?');
-  assert.equal(live.whatsAppDirection, 'incoming');
+  assert.equal(live.whatsAppDirection, 'incoming-badge-v2');
   assert.equal(live.whatsAppSender, 'Rae');
   assert.equal(read('Rae: Hi', { senders: ['Rae:', 'Dev:'], direction: 'incoming' }).whatsAppDirection, 'unknown');
   assert.equal(read('Rae: Hi', { senders: ['Dev:'], direction: 'incoming' }).whatsAppDirection, 'unknown');
@@ -109,7 +124,7 @@ test('foreground snapshots keep explicit read/outgoing transitions and empty rev
   assert.equal(read.whatsAppListScope, 'active');
   assert.equal(read.rows[0].whatsAppListScope, 'active');
   assert.equal(read.rows[0].badge, 0);
-  assert.equal(read.rows[0].whatsAppDirection, 'incoming');
+  assert.equal(read.rows[0].whatsAppDirection, 'incoming-badge-v2');
   const outgoing = JSON.parse(JSON.stringify(fixture('You: Reviewed', { badge: 0 }).visible()));
   assert.equal(outgoing.rows[0].whatsAppDirection, 'outgoing');
   const empty = JSON.parse(JSON.stringify(fixture('Rae: Old', { overlay: true }).visible()));
@@ -141,7 +156,7 @@ test('archive hints apply to the chat or shortcut, not arbitrary body text or a 
   for (const page of [normal.page(), normal.visible()]) {
     assert.equal(page.whatsAppListScope, 'active');
     assert.equal(page.rows[0].whatsAppListScope, 'active');
-    assert.equal(page.rows[0].whatsAppDirection, 'incoming');
+    assert.equal(page.rows[0].whatsAppDirection, 'incoming-badge-v2');
   }
   for (const opts of [{ rowAttrs: { 'data-archived': 'true' } }, { icons: ['status-archived'] },
     { markers: [element('', { 'aria-label': 'Unarchive chat' })] }, { markers: [element('', { 'data-testid': 'archived-badge' })] }, { markers: [element('', { 'aria-label': 'Archived' })] }]) {
@@ -157,7 +172,7 @@ test('archive hints apply to the chat or shortcut, not arbitrary body text or a 
   }
   const real = fixture('Thanks', { title: 'Archived', direction: 'incoming', markers: [element('Archived', { role: 'gridcell' })] });
   assert.equal(real.page().rows[0].whatsAppListScope, 'active');
-  assert.equal(real.visible().rows[0].whatsAppDirection, 'incoming');
+  assert.equal(real.visible().rows[0].whatsAppDirection, 'incoming-badge-v2');
 });
 
 test('the same incoming row loses and regains membership as its rendered archive state changes', () => {

@@ -114,8 +114,8 @@
     }
     return best;
   };
-  // WhatsApp list preview evidence only. The chat list has no direction markup, so an unread badge is the incoming
-  // signal (WhatsApp counts only the other side's messages as unread); missing send ticks alone never are.
+  // WhatsApp list preview only. The supported layout can omit incoming markup; keep the narrowly
+  // recognized unread badge as a fallback, with explicit outgoing evidence taking precedence.
   const directionNodes = '[data-message-direction], .message-in, .message-out';
   const deliveryIcons = new Set(['status-check', 'status-dblcheck', 'status-dblcheck-ack', 'status-time', 'status-error',
     'msg-check', 'msg-dblcheck', 'msg-dblcheck-ack', 'msg-time', 'msg-error']);
@@ -161,7 +161,7 @@
     if (sender && (!clean.startsWith(sender) || !/^[:：·]\s*\S/.test(clean.slice(sender.length).trimStart()))) {
       return { whatsAppDirection: 'unknown' };
     }
-    return { whatsAppDirection: 'incoming', whatsAppSender: sender };
+    return { whatsAppDirection: 'incoming-badge-v2', whatsAppSender: sender };
   };
   const archiveTitle = /^(?:archived(?: chats)?|archive)$/i;
   const archivePane = '[aria-label="Archived" i], [aria-label="Archived chats" i], [data-testid="archived-chats"], [data-testid="archived-chat-list"], [data-testid="archived-drawer"]';
@@ -181,11 +181,21 @@
     const timeEl = row.querySelector('time[datetime]');
     const time = timeEl ? timeEl.getAttribute('datetime') : (lines.find((l) => clock.test(l)) || '');
     let badge = 0;
-    for (const el of row.querySelectorAll('[aria-label]')) {
-      const m = (el.getAttribute('aria-label') || '').match(/(\d+)\s+unread/i);
-      if (m) { badge = Number(m[1]); break; }
+    if (chatList) {
+      const counts = new Set();
+      for (const el of row.querySelectorAll('[aria-label]')) {
+        if (!presented(el)) continue;
+        const match = (el.getAttribute('aria-label') || '').trim().match(/^(\d{1,6})\s+unread\s+messages?$/i);
+        if (match) counts.add(Number(match[1]));
+      }
+      if (counts.size === 1) badge = counts.values().next().value;
+    } else {
+      for (const el of row.querySelectorAll('[aria-label]')) {
+        const m = (el.getAttribute('aria-label') || '').match(/(\d+)\s+unread/i);
+        if (m) { badge = Number(m[1]); break; }
+      }
+      if (!badge) { const n = lines.slice(1).find((l) => /^\d{1,4}$/.test(l)); if (n) badge = Number(n); }
     }
-    if (!badge) { const n = lines.slice(1).find((l) => /^\d{1,4}$/.test(l)); if (n) badge = Number(n); }
     const preview = previewOf(lines.filter((l) => l !== title && l !== time && !/^\d{1,4}$/.test(l)));
     const link = row.matches('a[href]') ? row : row.querySelector('a[href]');
     const evidence = chatList ? whatsappPreview(row, preview, badge) : {};

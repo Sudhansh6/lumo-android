@@ -20,7 +20,7 @@ class WebHomeFreshnessReplayTest {
 
     private fun files() = WebItemFiles(folder.root, codec)
     private fun snapshot(vararg rows: String) = """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"active","rows":[${rows.joinToString(",")}]}"""
-    private fun row(title: String, revision: String, time: String, badge: Int = 1, direction: String = "incoming") =
+    private fun row(title: String, revision: String, time: String, badge: Int = 1, direction: String = "incoming-badge-v2") =
         """{"title":"$title","preview":"$revision","time":"$time","badge":$badge,"whatsAppDirection":"$direction","whatsAppListScope":"active"}"""
 
     private fun persist(payload: String, observed: Long = now) {

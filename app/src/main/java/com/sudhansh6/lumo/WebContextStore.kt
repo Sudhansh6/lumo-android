@@ -6,12 +6,14 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class PreviewDirection {
     @SerialName("unknown") UNKNOWN,
-    @SerialName("incoming") INCOMING,
+    // Older readers could mistake message text for the unread count; retain those rows for Search only.
+    @SerialName("incoming") LEGACY_INFERRED,
+    @SerialName("incoming-badge-v2") INCOMING,
     @SerialName("outgoing") OUTGOING;
 
     companion object {
         internal fun fromReader(value: String) = when (value) {
-            "incoming" -> INCOMING
+            "incoming-badge-v2" -> INCOMING
             "outgoing" -> OUTGOING
             else -> UNKNOWN
         }
