@@ -17,14 +17,22 @@ internal object ChatAppOpen {
             else "Open ${app.title}.", cue = cue(), localOnly = true)
     }
 
-    private val explicit = Regex("""(?iu)(?:please\s+)?(?:open|launch)\s+([\p{L}\p{N}]+(?:[ ._-][\p{L}\p{N}]+){0,7})(?:\s+please)?[.!]?""")
+    private val explicit = Regex("""(?iu)(?:please\s+)?([a-z]{3,6})\s+([\p{L}\p{N}]+(?:[ ._-][\p{L}\p{N}]+){0,7})(?:\s+please)?[.!]?""")
     private val extraIntent = setOf("and", "or", "then", "if", "unless", "while", "when", "dont", "not", "without",
         "book", "reserve", "buy", "pay", "delete", "send", "call", "unlock", "share")
     private const val maxInput = 100
 
     fun resolve(text: String, apps: List<SearchHit>): Match? {
         val raw = text.trim().takeIf { it.length in 1..maxInput } ?: return null
-        val target = explicit.matchEntire(raw)?.groupValues?.get(1)?.removeSuffix(" please") ?: return null
+        val command = explicit.matchEntire(raw)?.groupValues ?: return null
+        val verb = AppMatcher.fold(command[1])
+        if (listOf("open", "launch").none { intended ->
+                verb == intended || verb.length == intended.length - 1 && AppMatcher.withinOneEdit(verb, intended) ||
+                    verb.length == intended.length && verb.indices.any { i ->
+                        i < verb.lastIndex && intended == verb.take(i) + verb[i + 1] + verb[i] + verb.drop(i + 2)
+                    }
+            }) return null
+        val target = command[2].replace(Regex("(?i) please$"), "")
         val query = AppMatcher.fold(target).split(' ')
         val available = apps.filter { it.source == "apps" && it.body.isNotBlank() && it.title.isNotBlank() }
         val full = pick(query, target, available)

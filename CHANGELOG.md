@@ -44,7 +44,6 @@
 - Chat can propose a local, reviewable evidence rule for Reply on a connected web messaging source. An applied rule is used on the next foreground or background scan without rebuilding the app. It narrows the existing reader; it does not author a new connector, discover browser structure, or send messages.
 - Submit once from the launcher or conversation to see local search results alongside the Agent reply. Typing stays a draft and no Search/Ask toggle is needed.
 - Mind shows recent runs for the shared opt-in native notification workflow. It records local timing and aggregate outcomes, not message text or raw source identifiers.
-- Keep Search results stable as you type. Search and Ask Agent remain explicit choices for longer drafts.
 - Show recent Past Chats closest to the bottom composer and restore supported app suggestion cards without running them.
 - Separate ride website sign-in, app handoffs, and web fare links. Ask for a missing destination instead of treating a vehicle category as a place.
 - Mind shows the active content of a skill: matching rules, classifier questions, schedules, prompts, and actions. Episodes describe completed memory changes and skill runs. Built-in, Agent-edited, and learned skills no longer look like one empty disk folder.
