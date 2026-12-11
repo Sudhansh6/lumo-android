@@ -53,6 +53,7 @@ import kotlinx.coroutines.withContext
 private sealed interface MindPage {
     data object Home : MindPage
     data object WorkflowRuns : MindPage
+    data object UsbCompanion : MindPage
     /** A file under files/mind (a bundled doc or SKILL.md), read on open. */
     data class Doc(val title: String, val path: String) : MindPage
     data class Memory(val id: String) : MindPage
@@ -102,6 +103,7 @@ fun MindScreen(onClose: () -> Unit) {
             MindPage.Home -> MindHome(model, sources, skills, onBack = onClose, open = push,
                 onUndoLearned = { learnedUndo = it }, workflowRuns = config.config.nativeNoticeWorkflows.isNotEmpty())
             MindPage.WorkflowRuns -> MindWorkflowRuns(config, pop)
+            MindPage.UsbCompanion -> MindUsbCompanionScreen(pop)
             is MindPage.Doc -> MindDoc(page.title, onBack = pop) {
                 val content = MindRuntime.readFile(context, page.path)
                 if (page.path.startsWith("episodes/")) {
@@ -215,6 +217,8 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
                 MindInfoRow(agent.title, agent.statusSentence, mark = agent.state == MindAgentState.WAITING_FOR_YOU)
             }
         }
+
+        MindNavRow("Pi Durable companion") { open(MindPage.UsbCompanion) }
 
         if (workflowRuns) MindSection("Workflows") {
             MindNavRow("Recent workflow runs") { open(MindPage.WorkflowRuns) }

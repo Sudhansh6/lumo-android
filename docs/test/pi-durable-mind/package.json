@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node smoke.mjs && node companion.test.mjs"
+    "test": "node smoke.mjs && node companion.test.mjs && node host.test.mjs"
   },
   "engines": {
     "node": ">=22.19"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an opt-in USB pilot in Mind that connects to actual Pi Durable with a pinned HTTPS certificate and encrypted local pairing token. Only synthetic test events are supported; no access to notifications, profiles, or browser effects is granted.
+
 - Track an opted-in native notification workflow in the background without calling a model. Duplicate observations do not create another background receipt; Mind, Chat, and offline Voice can read the result. This is local groundwork, not a connected Pi Durable deployment.
 - Added the Mind acceptance plan covering process restart, client isolation, security gates, and device evidence.
 
