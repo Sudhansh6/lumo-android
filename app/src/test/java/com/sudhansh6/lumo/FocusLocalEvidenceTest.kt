@@ -113,6 +113,25 @@ class FocusLocalEvidenceTest {
         assertTrue(scan(true).isEmpty() && "unavailable" in coverage.last())
     }
 
+    @Test fun broadFocusUsesExplicitIncludesWithoutMatchingItsBroadTitle() = runBlocking {
+        val focus = Focus("work", "Work", 0L)
+        val base = FocusSources.terms(focus.title)
+        val profile = FocusProfiles.local(focus.title, base).editedFrom("Glass Slope")!!
+        val local = Local().apply {
+            note = page.copy(title = "Glass Slope", body = "Planning notes and map.")
+            message = mail.copy(subject = "Work schedule", text = "Unrelated plans.")
+        }
+        suspend fun scan(aliases: List<String>) = FocusLocalEvidence.collect(local, focus.title, emptySet(), true,
+            { _, _ -> "stay" }, ZoneOffset.UTC, aliases)
+        assertTrue(scan(emptyList()).isEmpty())
+        val rows = scan(profile.sharedAliases(base))
+        assertEquals(listOf(page.id), rows.map { it.id })
+        val ref = rows.single().citation!!
+        assertEquals(page.id, FocusLocalEvidence.resolve(local, focus.title, ref)?.id)
+        local.note = local.note!!.copy(title = "Work schedule")
+        assertNull(FocusLocalEvidence.resolve(local, focus.title, ref))
+    }
+
     @Test fun tapRequiresSameExcerptGrantAndUnlockedDevice() = runBlocking {
         val local = Local()
         val refs = collect(local).associate { it.source to it.citation!! }

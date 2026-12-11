@@ -88,7 +88,7 @@ adb install -r app/build/outputs/apk/release/*.apk
 ```
 
 Then set Lumo as the default home app and grant notification access when asked. For cloud AI, add your own
-OpenRouter key in Settings › AI. Optional permissions (calendar, microphone, accessibility for the side-key gesture,
+OpenRouter key in Settings › AI. Optional permissions (calendar, microphone, log access for the Samsung Bixby shortcut,
 display over other apps for web sources) and their `adb` shortcuts are in
 [docs/setup/DEVICE.md](docs/setup/DEVICE.md). Gmail setup is in [docs/setup/gmail-oauth.md](docs/setup/gmail-oauth.md).
 

@@ -31,8 +31,10 @@ time,.tabular{font-variant-numeric:tabular-nums}
 .page[hidden]{display:none}
 /* Home has one compositor track; nav and fixed launcher controls never translate. */
 [data-page-id=home]{animation:none;position:relative}
-[data-page-id=home]:not([hidden]){display:flex;flex-direction:column;min-height:calc(100vh - var(--space-small) - var(--section))}
-.focus-swipe-track{flex:1}
+/* Keep Home's bottom breathing room inside its touchable track, not on the outer body. */
+html:has(#surface > [data-page-id=home]:not([hidden])) body{padding-bottom:0}
+[data-page-id=home]:not([hidden]){display:flex;flex-direction:column;min-height:calc(100vh - var(--space-small));min-height:calc(100dvh - var(--space-small))}
+.focus-swipe-track{flex:1;padding-bottom:var(--section)}
 .focus-swipe-ready{touch-action:pan-y pinch-zoom}
 .focus-swipe-live{will-change:transform,opacity}
 .focus-swipe-peek{position:absolute;left:0;right:0;overflow:hidden;pointer-events:none;will-change:transform}

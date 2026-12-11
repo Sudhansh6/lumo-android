@@ -13,6 +13,31 @@ class AskTravelTest {
 
 
 
+    @Test fun genericVehicleTypesAskForDestinationBeforeUsingPickupOrGeocoder() {
+        listOf("", "cab", "a taxi", "rides", "Ride-share!").forEach { candidate ->
+            val plan = AskTravel.plan(AskTrip(candidate, "East Gate"), { error("Do not read GPS") },
+                { _, _ -> error("Do not geocode an unspecified destination") }) as AskTravel.Plan.Clarify
+            assertEquals(AskTrip("", "East Gate"), plan.question.trip)
+            assertFalse(plan.question.pickup)
+            assertTrue(plan.question.text.startsWith("Where are you going?"))
+        }
+    }
+
+    @Test fun correctingMissingDestinationPreservesNamedPickupAndAcceptsRealPlaceWithVehicleWord() {
+        val question = AskTravel.Question(AskTrip("", "East Gate"), false, "Where to?")
+        val retry = AskTravel.clarify(question, "a ride") as AskTravel.Clarification.Continue
+        assertEquals(question.trip, retry.trip)
+        val corrected = AskTravel.clarify(question, "Cab House Gallery") as AskTravel.Clarification.Continue
+        val asked = mutableListOf<String>()
+        val route = AskTravel.plan(corrected.trip, { error("Named pickup must not read GPS") }) { words, _ ->
+            asked += words
+            AskTravel.Match.One(if (words == "East Gate") RidePlace(words, start) else drop.copy(name = words))
+        } as AskTravel.Plan.Route
+        assertEquals(listOf("East Gate", "Cab House Gallery"), asked)
+        assertEquals("Cab House Gallery", route.drop?.name)
+        assertEquals(start, route.pickup)
+    }
+
     @Test fun explicitPickupNeverReadsPhoneAndMapsIsAHandoffNotAnEstimate() {
         val plan = AskTravel.plan(named, { error("don't read current location") }, { _, _ -> AskTravel.Match.Missing }) as AskTravel.Plan.Route
         assertEquals("East Gate", plan.pickupLabel)

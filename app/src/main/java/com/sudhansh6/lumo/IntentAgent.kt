@@ -16,6 +16,7 @@ internal object IntentAgent : AskPreview {
         When a question needs the phone's data, use phone_tool to read it, then answer from the result. Never infer that a preview was applied.
         ${Tools.catalogue.joinToString("\n") { "${it.id}: ${it.description} Params: ${it.params.map { p -> "${p.key}=${p.value.wire}" }.joinToString()}." }}
         Supply airport IATA codes, ISO dates, app package or exact installed label, exact saved contact name, place name, and integer percentages. A city's main passenger airport is not a guess (Las Vegas is LAS, Portland from California is PDX); ask only when several major airports fit equally, or an input is missing. Resolve weekdays like "next friday" to the coming date yourself.
+        ride: if the person hasn’t said where they’re going, pass to="" to ask for the destination. A vehicle type is not a place.
         search: args {query, sources?}, sources comma-separated from notes,calendar,contacts,apps,files,email,web. Results come back to you as the tool result (privacy-checked); answer from them, and call phone_tool again if you need more.
         note: args {destination:today|named|new, name?, body}. This only prepares the native Notes preview. It never saves. Do not copy personal phone results you have not actually read.
         focus: args {verb:add|rename|delete|merge, first, second?}. Uses the existing native review.
@@ -36,6 +37,9 @@ internal object IntentAgent : AskPreview {
         val args = request["args"] as? JsonObject ?: return null
         fun value(key: String) = (args[key] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         return when (id) {
+            "ride" -> if (args.keys == setOf("to") && (args["to"] as? JsonPrimitive)?.isString == true &&
+                AskTravel.missingRideDestination(value("to")))
+                AskLocalActionRegistry.PlanTrip(AskTrip("")) else null
             "note" -> {
                 val dest = when (value("destination")) {
                     "today" -> AskNoteIntent.Destination.Today

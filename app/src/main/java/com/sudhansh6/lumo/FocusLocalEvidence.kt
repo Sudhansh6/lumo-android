@@ -25,6 +25,10 @@ internal object FocusLocalEvidence {
     // A change outside the excerpt can change the mail understanding/OTP/bulk decision.
     private fun revision(m: EmailMessage) = MindLearning.digest("${m.subject.length}:${m.subject}${m.text}")
 
+    private fun lookupQuery(title: String, aliases: List<String>): AskEvidenceQuery =
+        if (FocusCollection.broadTitle(title)) AskEvidenceQuery("", "", aliases)
+        else AskEvidenceQuery(title, FocusCollection.expand(title, emptyList()).phrase, aliases)
+
     private fun byId(hit: SearchHit, source: String) = AskEvidenceItem(source, hit.title.take(120), hit.body.take(205), hit.copy(body = hit.body.take(205)))
 
     suspend fun collect(store: AskEvidenceStore, title: String, kept: Set<String>, discover: Boolean,
@@ -35,9 +39,9 @@ internal object FocusLocalEvidence {
         val phrase = FocusCollection.expand(title, emptyList()).phrase
         val names = FocusProfiles.bounded(aliases).map(FocusCollection::normalize)
             .filter { it.length >= 3 && FocusCollection.distinctiveAlias(it, phrase) }.take(4)
-        val query = AskEvidenceQuery(title, phrase, names)
-        // A broad Focus ("Work") is not a search term; only a distinctive one ("Grand Canyon trip") discovers by name.
-        val nominees = if (discover && !FocusCollection.broadTitle(title)) AskEvidenceSearch.findForFocus(store, title, query).also {
+        val query = lookupQuery(title, names)
+        // A broad Focus ("Work") discovers only from grounded Includes, not from matching its title.
+        val nominees = if (discover && (!FocusCollection.broadTitle(title) || names.isNotEmpty())) AskEvidenceSearch.findForFocus(store, title, query).also {
             // Coverage is produced by the scoped lookup: fixed source labels, availability and sync times, never row text.
             onCoverage(it.coverage)
         }.items.associateBy { it.hit.id } else emptyMap()
@@ -108,7 +112,7 @@ internal object FocusLocalEvidence {
             if (verified(store, title, support) == null) return null
         }
         val fresh = if (!ref.keptOnly) AskEvidenceSearch.resolve(store, title, item,
-            AskEvidenceQuery(title, FocusCollection.expand(title, emptyList()).phrase, ref.aliases)) else
+            lookupQuery(title, ref.aliases)) else
             store.rows(ref.grant, setOf(item.hit.id)).singleOrNull()?.let { byId(it, item.source) }?.takeIf { it == item }?.hit
         if (fresh == null) return null
         if (item.source == "email") {

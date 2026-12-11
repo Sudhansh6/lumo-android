@@ -252,7 +252,10 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     if (tabJump || swipe) return;
     // Android may hit the Home section itself (padding/gutter), rather than a child of the track.
     var page = target.closest('[data-page-id="home"]:not([hidden])');
-    if (!page || target.closest('.tabs-row, .tabs, article[data-skill], input, textarea, select, [role=slider], [contenteditable]:not([contenteditable=false])')) return;
+    if (!page || target.closest('article[data-skill], input, textarea, select, [role=slider], [contenteditable]:not([contenteditable=false])')) return;
+    // A quiet tab strip also behaves as a swipe lane. If it actually overflows, leave it
+    // to Chromium; add/options and the surrounding chrome keep their existing tap behavior.
+    if (target.closest('.tabs-row') && !target.closest('.tabs')) return;
     for (var el = target; el && el !== page; el = el.parentElement) {
       if (horizontallyScrollable(el)) return;
     }
@@ -347,7 +350,7 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     if (event.isPrimary !== false && !swipe) swallowClickUntil = 0;
   }, {capture:true, passive:true});
   surface.addEventListener('click', function(event){
-    if (event.isTrusted && event.detail > 0 && event.target.closest('.focus-swipe-track') &&
+    if (event.isTrusted && event.detail > 0 && event.target.closest('.focus-swipe-track, .tabs') &&
         (tabJump || (swipe && swipe.axis === 'x') || performance.now() < swallowClickUntil)) {
       event.preventDefault(); event.stopImmediatePropagation();
     }

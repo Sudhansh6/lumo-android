@@ -177,6 +177,15 @@ class IntentRoutingTest {
         assertEquals(null, IntentAgent.action(json("""{"id":"note","args":{"destination":"invented","body":"[Test]"}}""")))
     }
 
+    @Test fun openEndedRideRequestReachesLocalDestinationClarification() {
+        listOf("", "cab", "taxi", "ride").forEach { input ->
+            val request = json("""{"id":"ride","args":{"to":"$input"}}""")
+            assertEquals(AskLocalActionRegistry.PlanTrip(AskTrip("")), IntentAgent.action(request))
+        }
+        assertEquals(null, IntentAgent.action(json("""{"id":"ride","args":{"to":"Cab House Gallery"}}""")))
+        assertEquals(null, IntentAgent.action(json("""{"id":"ride","args":{"to":42}}""")))
+    }
+
     private val date = LocalDate.of(2026, 12, 12)
     private val fetchedAt = 1_000L
     private val flights = requireNotNull(SkillTools.get("flights"))

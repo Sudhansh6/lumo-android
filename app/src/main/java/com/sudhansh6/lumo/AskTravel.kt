@@ -8,6 +8,13 @@ internal data class AskTrip(val destination: String, val origin: String? = null,
 
 internal object AskTravel {
     private const val PLACE_REPLY = "Enter an address or coordinates, or type Cancel."
+    // A vehicle category is not a destination. Match whole values, not words inside place names.
+    private val vehicleKind = Regex("(?i)(?:(?:a|an|any|some|the)\\s+)?(?:cabs?|taxis?|rides?|ride[- ]?shares?)")
+    internal fun missingRideDestination(value: String): Boolean {
+        val words = value.trim().trimEnd('.', '!', '?', ',', ';', ':').trimEnd()
+        return words.isBlank() || vehicleKind.matches(words)
+    }
+
     data class Question(val trip: AskTrip, val pickup: Boolean, val text: String)
 
     sealed interface Clarification {
@@ -23,6 +30,8 @@ internal object AskTravel {
             raw.any { it.isISOControl() } || '?' in raw) return null
         val place = AskLocal.cleanPlace(raw) ?: return null
         if (place.none(Char::isLetterOrDigit)) return null
+        if (!pending.pickup && pending.trip.compareFares && missingRideDestination(place))
+            return Clarification.Continue(pending.trip.copy(destination = ""))
         return Clarification.Continue(if (pending.pickup) pending.trip.copy(origin = place) else pending.trip.copy(destination = place))
     }
 
@@ -47,7 +56,8 @@ internal object AskTravel {
     /** No physical-location guess: an explicit pickup never consults the phone, even if geocoding fails. */
     fun plan(trip: AskTrip, fix: () -> LatLng?, resolve: (String, LatLng?) -> Match): Plan {
         fun ask(pickup: Boolean, text: String) = Plan.Clarify(Question(trip, pickup, text))
-        if (trip.destination.isBlank()) return ask(false, "Where are you going?")
+        if (trip.destination.isBlank() || trip.compareFares && missingRideDestination(trip.destination))
+            return Plan.Clarify(Question(trip.copy(destination = ""), false, "Where are you going? $PLACE_REPLY"))
         val origin = trip.origin
         val pickup = if (origin == null) fix() ?: return ask(true, "Where are you starting from for the trip to ${trip.destination}? $PLACE_REPLY") else when (val m = resolve(origin, null)) {
             Match.Many -> return ask(true, "Which $origin is your pickup? Add the area or city, or type Cancel.")

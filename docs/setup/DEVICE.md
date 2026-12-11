@@ -42,7 +42,9 @@ The brain runs daily, scheduled for the next local 03:00 with network and batter
 
 The context includes recent notifications, calendar events, recent note transcripts, the current view and bounded memory. Configure an OpenAI-compatible endpoint; requests use `/chat/completions` and optional `/audio/transcriptions`.
 
-## Device setup (already applied to the S9)
+## Developer setup on a test phone
+
+Only grant permissions for the features you choose to use. A normal installation does not need all of these commands.
 
 ```sh
 adb install -r app/build/outputs/apk/release/app-release.apk
@@ -64,17 +66,7 @@ adb shell settings put global navigation_bar_gesture_hint 0
 
 The shell hides the status and navigation bars while Lumo is foreground. Android 10 Wi-Fi controls open the system Wi-Fi/Internet panel; Bluetooth and airplane mode open their Android settings surfaces.
 
-Side key (Bixby): double press = VoiceNoteActivity (another double press = Done; a tap above the sheet switches to VideoNoteActivity, already recording). While the camera is in front, a double press is its shutter. A single press does nothing. `KeyWatcherService` reads the key edges from logcat (`READ_LOGS`), the same with the screen on or off. On the current Samsung build, `adb shell input keyevent 1082` injects `KEYCODE_UNKNOWN` with scan code 0, so it does not verify the custom filter; verify with a physical side-key press while the device is unlocked.
-
-Debug builds include a synthetic edge broadcaster that feeds timed events to that same classifier and gesture router. It requires the accessibility service to be enabled. If microphone permission is granted, the single route starts recording; temporarily set the app-op to `ignore` (then restore its prior mode) to test without recording. Run one command at a time and wait for its route to finish before the next test. Add `--ez safe_preview true` to the double command to log the production `VideoNoteActivity` target without opening the camera or requesting keyguard dismissal.
-
-```sh
-adb shell appops set com.sudhansh6.lumo RECORD_AUDIO ignore
-adb shell am broadcast -n com.sudhansh6.lumo/.DebugSideKeyReceiver -a com.sudhansh6.lumo.DEBUG_SIDE_KEY --es gesture single
-adb shell appops set com.sudhansh6.lumo RECORD_AUDIO allow
-adb shell am broadcast -n com.sudhansh6.lumo/.DebugSideKeyReceiver -a com.sudhansh6.lumo.DEBUG_SIDE_KEY --es gesture double --ez safe_preview true
-adb shell am broadcast -n com.sudhansh6.lumo/.DebugSideKeyReceiver -a com.sudhansh6.lumo.DEBUG_SIDE_KEY --es gesture hold
-```
+On the Galaxy S9, the Bixby button is below the left volume rocker, not the right-side power button. Double-press it to open Voice Note; a second double press finishes the note. The Samsung key watcher needs optional developer-granted `READ_LOGS` because the system consumes the key before ordinary apps or accessibility services can see it. Android grants access to system logs, not just the Bixby key; Lumo filters the watcher to Samsung key-edge events. Leave this grant off unless you choose to use the shortcut. Use the physical Bixby button to test on the unlocked phone; `adb shell input keyevent 1082` does not reproduce the Samsung event. To test timing without the microphone or camera, run `./gradlew :app:testDebugUnitTest --tests '*BixbyGestureDetectorTest'`.
 
 With the phone unlocked, open the dialer UI with `adb shell am start -n com.sudhansh6.lumo/.DialerActivity`. Use `--ez debug_contacts_preview true` in a debug build to show the redacted contacts preview without querying personal contacts.
 
