@@ -86,6 +86,47 @@ class FocusControlsTest {
         assertEquals(listOf(glaze, kiln, loom), store.focuses)
     }
 
+    @Test fun typedTripProposalsKeepTwoOverlappingScopesSeparateAndInertUntilConfirmed() = runBlocking {
+        val first = FocusTripScope.validate("Pine Valley", "2030-06-02", "2030-06-06")!!
+        val second = FocusTripScope.validate("Cedar Valley", "2030-06-04", "2030-06-08")!!
+        assertNull(FocusTripScope.validate("Cedar Valley", "2030-06-08", "2030-06-04"))
+        assertNull(FocusTripScope.validate("https://not-a-place.test/", "2030-06-04", "2030-06-08"))
+        val store = object : AskFocus.Store by LocalStore(emptyList()) {
+            var focuses = emptyList<Focus>()
+            override fun addTrip(title: String, trip: FocusTripScope): Boolean {
+                val next = FocusRules.add(focuses, title, 0, tripScope = trip) ?: return false
+                focuses = next
+                return true
+            }
+        }
+        fun request(raw: String) = kotlinx.serialization.json.Json.parseToJsonElement(raw) as kotlinx.serialization.json.JsonObject
+        val payload = request("""{"id":"focus","args":{"verb":"add_trip","first":"Pine weekend","destination":"Pine Valley","start":"2030-06-02","end":"2030-06-06"}}""")
+        val unsafe = request("""{"id":"focus","args":{"verb":"add_trip","first":"Pine weekend","destination":"Pine Valley","start":"2030-06-02","end":"2030-06-06","grant":"calendar"}}""")
+        assertNull(IntentAgent.reply(unsafe, UiConfig()).request)
+        val typed = IntentAgent.action(requireNotNull(IntentAgent.reply(payload, UiConfig()).request)) as AskLocalActionRegistry.FocusEdit
+        val proposed = AskFocus.plan(typed.command, store.focuses)
+        val reviewed = AskFocus.apply(proposed, store) as AskFocus.Step.ConfirmTrip
+        assertEquals("Pine weekend", reviewed.title)
+        assertEquals(first, reviewed.scope)
+        assertTrue(store.focuses.isEmpty())
+        AskFocus.confirmTrip(reviewed, store)
+        val later = AskFocus.plan(AskFocus.Command(AskFocus.Verb.ADD_TRIP, "Cedar weekend", trip = second), store.focuses) as AskFocus.Step.ConfirmTrip
+        AskFocus.confirmTrip(later, store)
+        assertEquals(listOf(first, second), store.focuses.map { it.tripScope })
+        val pine = store.focuses.first()
+        val titleTerms = FocusSources.terms(pine.title)
+        val profile = FocusProfiles.local(pine, titleTerms)
+        assertEquals(FocusProfileKind.TRIP, profile.kind)
+        assertEquals(first.dates(), profile.dates())
+        val related = FocusItem("correct", FocusKind.STAY, pine.title, day = java.time.LocalDate.parse("2030-06-05"))
+        val laterBooking = related.copy(id = "wrong-date", day = java.time.LocalDate.parse("2030-06-07"))
+        val unknown = related.copy(id = "unknown-date", day = null)
+        val model = FocusSources.project(pine, titleTerms, FocusFeedback(profile = profile), first.dates(),
+            listOf(related, laterBooking, unknown), java.time.ZoneOffset.UTC)
+        assertEquals(listOf("correct"), model.items.map { it.id })
+        assertEquals(listOf("unknown-date"), model.maybe.map { it.id })
+    }
+
     @Test fun askAddsAFocusLocally() = runBlocking {
         val store = LocalStore(emptyList())
         val step = command(AskFocus.Command(AskFocus.Verb.ADD, loom.title), store)

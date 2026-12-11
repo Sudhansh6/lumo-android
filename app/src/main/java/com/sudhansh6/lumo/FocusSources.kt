@@ -85,7 +85,16 @@ internal object FocusSources {
 
     fun project(focus: Focus, terms: FocusTerms, feedback: FocusFeedback, dates: FocusDates?, rows: List<FocusItem>,
                 zone: ZoneId = ZoneId.systemDefault()): FocusModel {
-        val ranked = FocusCollection.rank(rows, terms, dates, feedback)
+        val scope = focus.tripScope?.dates()
+        val ranked = FocusCollection.rank(rows, terms, dates, feedback).mapNotNull { row ->
+            if (scope == null || !row.kind.booking || row.id in feedback.kept) return@mapNotNull row
+            val day = row.day ?: row.start?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            when {
+                day == null -> row.copy(score = minOf(row.score, FocusCollection.MATCH - .01f), evidence = "Trip date not confirmed")
+                day in scope -> row
+                else -> null
+            }
+        }.sortedByDescending { it.score }
         val main = dedupeBookings(ranked.filter { it.score >= FocusCollection.MATCH }).take(160)
         val tasks = main.filter { it.kind != FocusKind.PHOTO && it.citation == null }.flatMap(FocusCollection::tasks)
             .filterNot { it.id in feedback.removed }.distinctBy { it.id }.take(45)

@@ -14,7 +14,28 @@ import java.util.UUID
 
 /** A topic the user pinned to Home (Brain.ai FocusSpace card): a trip, a project, a person. */
 @Serializable
-data class Focus(val id: String, val title: String, val createdAt: Long, val pinned: Boolean = true)
+data class Focus(val id: String, val title: String, val createdAt: Long, val pinned: Boolean = true,
+                 val tripScope: FocusTripScope? = null)
+
+/** Structured, user-reviewed metadata, persisted atomically with the Focus; no source grants. */
+@Serializable
+data class FocusTripScope internal constructor(val destination: String, val start: String, val end: String) {
+    internal fun dates(): FocusDates? {
+        val first = runCatching { java.time.LocalDate.parse(start) }.getOrNull() ?: return null
+        val last = runCatching { java.time.LocalDate.parse(end) }.getOrNull() ?: return null
+        return FocusDates(first, last).takeIf { last in first..first.plusDays(45) }
+    }
+
+    internal companion object {
+        private val place = Regex("""[\p{L}][\p{L}\p{M} .,'’&-]{1,79}""")
+        private val iso = Regex("""20\d{2}-\d{2}-\d{2}""")
+        fun validate(destination: String, start: String, end: String): FocusTripScope? {
+            val clean = destination.trim()
+            if (!place.matches(clean) || !iso.matches(start) || !iso.matches(end)) return null
+            return FocusTripScope(clean, start, end).takeIf { it.dates() != null }
+        }
+    }
+}
 
 /** What a Focus collection says about itself on Home: one line (its summary) and an optional live chip. */
 data class FocusSummary(val line: String, val liveChip: String? = null, val travel: Boolean = false, val includes: String? = null)
@@ -42,10 +63,12 @@ internal object FocusRules {
 
     fun clean(title: String) = title.replace(Regex("\\s+"), " ").trim().take(MAX_TITLE)
 
-    fun add(list: List<Focus>, title: String, now: Long, id: String = UUID.randomUUID().toString()): List<Focus>? {
+    fun add(list: List<Focus>, title: String, now: Long, id: String = UUID.randomUUID().toString(),
+            tripScope: FocusTripScope? = null): List<Focus>? {
         val clean = clean(title)
         if (clean.isEmpty() || list.size >= MAX || list.any { FocusProfiles.sameIntent(it.title, clean) || it.title.equals(clean, ignoreCase = true) }) return null
-        return list + Focus(id, clean, now)
+        if (tripScope != null && FocusTripScope.validate(tripScope.destination, tripScope.start, tripScope.end) != tripScope) return null
+        return list + Focus(id, clean, now, tripScope = tripScope)
     }
 
     fun rename(list: List<Focus>, id: String, title: String): List<Focus>? {
@@ -145,6 +168,9 @@ object FocusStore {
 
     fun add(context: Context, title: String) = edit(context) { list ->
         if (list.any { FocusProfiles.sameIntent(it.title, title) }) null else FocusRules.add(list, title, System.currentTimeMillis())
+    }
+    internal fun addTrip(context: Context, title: String, trip: FocusTripScope) = edit(context) { list ->
+        FocusRules.add(list, title, System.currentTimeMillis(), tripScope = trip)
     }
     fun rename(context: Context, id: String, title: String, expectedTitle: String? = null) = edit(context) { list ->
         if (expectedTitle != null && list.none { it.id == id && it.title == expectedTitle }) null

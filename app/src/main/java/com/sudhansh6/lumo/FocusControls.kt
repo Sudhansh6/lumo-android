@@ -137,6 +137,13 @@ internal fun AskFocusCard(turnId: Long, session: AskSession) {
                 }
             }
         }
+        is AskFocus.Step.ConfirmTrip -> LumoComponents.InsetGroup(inset) {
+            Text("Create “${action.title}”?\n${action.scope.destination} · ${action.scope.start} to ${action.scope.end}",
+                Modifier.padding(LumoSpace.inset), style = LumoType.body, color = LumoPalette.Label)
+            LumoComponents.ListRow("Create trip focus", divider = true, enabled = !session.busy,
+                onClick = { session.confirmTripFocus(turnId) })
+            LumoComponents.ListRow("Cancel", onClick = { session.cancelFocusAction(turnId) })
+        }
         is AskFocus.Step.ConfirmDelete -> LumoComponents.InsetGroup(inset) {
             Text("Delete “${action.focus.title}”?", Modifier.padding(LumoSpace.inset), style = LumoType.body, color = LumoPalette.Label)
             LumoComponents.ListRow("Delete", titleColor = LumoPalette.Danger, divider = true, enabled = !session.busy,

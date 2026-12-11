@@ -485,6 +485,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         actOnFocus(turnId) { store -> AskFocus.apply(AskFocus.choose(step, FocusStore.list(app), id), store) }
     }
 
+    internal fun confirmTripFocus(turnId: Long) {
+        val step = focusAction(turnId) as? AskFocus.Step.ConfirmTrip ?: return
+        if (turns.lastOrNull()?.id != turnId) return
+        actOnFocus(turnId) { store -> AskFocus.confirmTrip(step, store) }
+    }
+
     internal fun confirmFocusDelete(turnId: Long) {
         val step = focusAction(turnId) as? AskFocus.Step.ConfirmDelete ?: return
         actOnFocus(turnId) { AskFocus.confirm(step, it) }
@@ -496,7 +502,11 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     }
 
     internal fun cancelFocusAction(turnId: Long) {
-        if (focusAction(turnId) is AskFocus.Step.ConfirmDelete) showFocusStep(turnId, AskFocus.Step.Message("Kept the focus."))
+        when (focusAction(turnId)) {
+            is AskFocus.Step.ConfirmDelete -> showFocusStep(turnId, AskFocus.Step.Message("Kept the focus."))
+            is AskFocus.Step.ConfirmTrip -> showFocusStep(turnId, AskFocus.Step.Message("Trip focus was not created."))
+            else -> Unit
+        }
     }
 
     private fun actOnFocus(turnId: Long, action: suspend (AskFocus.Store) -> AskFocus.Step) {

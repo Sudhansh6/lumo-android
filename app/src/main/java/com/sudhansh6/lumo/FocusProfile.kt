@@ -81,6 +81,14 @@ internal object FocusProfiles {
         return FocusProfile(kind, entities, includes, fields.firstOrNull(), fields.getOrNull(1))
     }
 
+    fun local(focus: Focus, terms: FocusTerms): FocusProfile {
+        val base = local(focus.title, terms)
+        val trip = focus.tripScope?.takeIf { it.dates() != null } ?: return base
+        // The reviewed destination is displayed as metadata, not used as a broad cross-trip alias.
+        return base.copy(kind = FocusProfileKind.TRIP, start = trip.start, end = trip.end,
+            includes = listOf("flights", "hotels", "car rentals", "tickets", "packing", "people going"))
+    }
+
     /** A new title recalculates kind/dates but does not overwrite a person's Includes edit. */
     fun current(title: String, local: FocusProfile, feedback: FocusFeedback): FocusProfile {
         val saved = feedback.profile ?: return local

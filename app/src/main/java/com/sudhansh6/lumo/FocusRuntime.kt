@@ -234,7 +234,7 @@ internal object FocusRuntime {
                 val current = FocusStore.list(app).firstOrNull { it.id == focus.id && it.title == focus.title } ?: return@withLock false
                 val feedback = FocusFiles.read(app.filesDir, current)
                 val model = state.value[current.id]?.takeIf { it.focus.title == current.title }
-                val local = FocusProfiles.local(current.title, FocusSources.terms(current.title))
+                val local = FocusProfiles.local(current, FocusSources.terms(current.title))
                 val profile = model?.profile ?: FocusProfiles.current(current.title, local, feedback)
                 val next = edit.applyTo(profile) ?: return@withLock false
                 if (!unlocked(app)) return@withLock false
@@ -305,7 +305,7 @@ internal object FocusRuntime {
         // Pin and publish the offline profile before native model startup or a cloud attempt.
         for (focus in focuses) {
             if (state.value[focus.id]?.focus?.title != focus.title) {
-                set(FocusModel(focus, gathering = true, profile = FocusProfiles.local(focus.title, FocusSources.terms(focus.title))))
+                set(FocusModel(focus, gathering = true, profile = FocusProfiles.local(focus, FocusSources.terms(focus.title))))
             }
         }
         val auto = UiConfigStore.shared(context.filesDir).load().config.focusAutoCollect
@@ -347,11 +347,12 @@ internal object FocusRuntime {
         val model = try {
             val base = FocusSources.terms(focus.title)
             val saved = FocusFiles.read(context.filesDir, focus)
-            val local = FocusProfiles.local(focus.title, base)
+            val local = FocusProfiles.local(focus, base)
             var profile = FocusProfiles.current(focus.title, local, saved)
+            if (focus.tripScope?.dates() != null) profile = profile.copy(kind = local.kind, start = local.start, end = local.end)
             val cloud = discover && allowCloud && FocusCloud.enabled(context)
             if (allowCloud && !cloud) cloudAttempted.remove(focus.id)
-            else if (cloud && !profile.edited && cloudAttempted[focus.id] != focus.title) {
+            else if (cloud && focus.tripScope == null && !profile.edited && cloudAttempted[focus.id] != focus.title) {
                 cloudAttempted[focus.id] = focus.title
                 stage("Checking what this focus includes")
                 profile = withContext(origin) { FocusCloud.profile(context, focus.title, local) }

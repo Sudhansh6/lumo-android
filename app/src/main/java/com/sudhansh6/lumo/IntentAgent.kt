@@ -20,6 +20,7 @@ internal object IntentAgent : AskPreview {
         search: args {query, sources?}, sources comma-separated from notes,calendar,contacts,apps,files,email,web. Results come back to you as the tool result (privacy-checked); answer from them, and call phone_tool again if you need more.
         note: args {destination:today|named|new, name?, body}. This only prepares the native Notes preview. It never saves. Do not copy personal phone results you have not actually read.
         focus: args {verb:add|rename|delete|merge, first, second?}. Uses the existing native review.
+        For an explicit trip Focus request use {verb:add_trip, first:<distinct working name>, destination, start:<YYYY-MM-DD>, end:<YYYY-MM-DD>}. Only use destination and dates the user explicitly supplied or confirmed. If missing, ask instead of guessing. This only prepares native review.
         import_work: args {}. Only when explicitly requested, use the existing exact-page Notion importer for its read-only local copy. Never takes credentials or destinations.
         Skill/config changes use the provided preview tools; do not model them as an immediate phone action.
     """.trimIndent()
@@ -27,6 +28,8 @@ internal object IntentAgent : AskPreview {
     override fun reply(args: JsonObject, config: UiConfig): AskProtocol.Reply {
         val id = (args["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val values = args["args"] as? JsonObject
+        if (id == "focus" && (values?.get("verb") as? JsonPrimitive)?.content?.equals("add_trip", true) == true && action(args) == null)
+            return AskProtocol.Reply("I need a focus name, a destination, and both dates to prepare that trip. Nothing changed.", null)
         return if (id in Tools.catalogue.map { it.id } + listOf("search", "note", "focus", "import_work") && values != null && values.values.all { it is JsonPrimitive && it.isString })
             AskProtocol.Reply("", null, request = args)
         else AskProtocol.Reply("I couldn't prepare that phone request. Nothing changed.", null)
@@ -51,7 +54,11 @@ internal object IntentAgent : AskPreview {
             }
             "focus" -> {
                 val verb = AskFocus.Verb.entries.firstOrNull { it.name.equals(value("verb"), true) } ?: return null
-                AskLocalActionRegistry.FocusEdit(AskFocus.Command(verb, value("first"), value("second")))
+                val trip = if (verb == AskFocus.Verb.ADD_TRIP) {
+                    if (args.keys != setOf("verb", "first", "destination", "start", "end")) return null
+                    FocusTripScope.validate(value("destination"), value("start"), value("end")) ?: return null
+                } else null
+                AskLocalActionRegistry.FocusEdit(AskFocus.Command(verb, value("first"), value("second"), trip))
             }
             "import_work" -> AskLocalActionRegistry.ImportWork
             else -> null

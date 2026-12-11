@@ -3,13 +3,14 @@ package com.sudhansh6.lumo
 import android.content.Context
 
 internal object AskFocus {
-    enum class Verb { ADD, RENAME, DELETE, MERGE }
+    enum class Verb { ADD, ADD_TRIP, RENAME, DELETE, MERGE }
 
-    data class Command(val verb: Verb, val first: String, val second: String = "")
+    data class Command(val verb: Verb, val first: String, val second: String = "", val trip: FocusTripScope? = null)
 
     sealed interface Step {
         data class Choose(val command: Command, val candidates: List<Focus>, val first: Focus? = null) : Step
         data class ConfirmDelete(val focus: Focus) : Step
+        data class ConfirmTrip(val title: String, val scope: FocusTripScope) : Step
         data class Apply(val command: Command, val first: Focus? = null, val second: Focus? = null) : Step
         data class Undo(val removal: FocusRemoval) : Step
         data class Message(val text: String) : Step
@@ -48,6 +49,15 @@ internal object AskFocus {
 
     fun plan(command: Command, focuses: List<Focus>): Step = when (command.verb) {
         Verb.ADD -> Step.Apply(command)
+        Verb.ADD_TRIP -> {
+            val title = command.first.trim()
+            val trip = command.trip
+            val validTitle = title.matches(Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N} .,'’&-]{1,47}"""))
+            if (!validTitle || trip == null || FocusTripScope.validate(trip.destination, trip.start, trip.end) != trip ||
+                FocusRules.add(focuses, title, 0L, "trip-preview", trip) == null)
+                Step.Message("Use a distinct focus name, a destination, and both dates (up to 45 days apart). Nothing changed.")
+            else Step.ConfirmTrip(title, trip)
+        }
         else -> pick(command, focuses, command.first)
     }
 
@@ -75,6 +85,7 @@ internal object AskFocus {
     /** Keep the planning and confirmation rules testable without Android or cloud. */
     interface Store {
         fun add(title: String): Boolean
+        fun addTrip(title: String, trip: FocusTripScope): Boolean = false
         fun rename(focus: Focus, title: String): Boolean
         suspend fun merge(keep: Focus, other: Focus): Boolean
         fun delete(focus: Focus): FocusRemoval?
@@ -86,6 +97,7 @@ internal object AskFocus {
             val (verb, first, second) = step.command
             val message = when (verb) {
                 Verb.ADD -> if (store.add(first)) "Added “${FocusRules.clean(first)}” to Home." else "Couldn't add that focus. Check for a duplicate or a full list."
+                Verb.ADD_TRIP -> "Review the trip before creating its focus."
                 Verb.RENAME -> if (step.first != null && store.rename(step.first, second)) "Renamed “${step.first.title}” to “${FocusRules.clean(second)}”." else "Couldn't rename that focus. It may have changed, or that name is already in use."
                 Verb.MERGE -> if (step.first != null && step.second != null && store.merge(step.first, step.second)) "Merged “${step.second.title}” into “${step.first.title}”." else "Those focuses changed. Ask again."
                 Verb.DELETE -> "Confirm which focus to delete first."
@@ -95,6 +107,11 @@ internal object AskFocus {
         else -> step
     }
 
+    fun confirmTrip(step: Step.ConfirmTrip, store: Store): Step = Step.Message(
+        if (store.addTrip(step.title, step.scope)) "Added “${step.title}”. Lumo can check eligible saved copies without refreshing connected accounts."
+        else "Couldn't add that trip focus. It may duplicate a name or the focus list may be full."
+    )
+
     fun confirm(step: Step.ConfirmDelete, store: Store): Step = store.delete(step.focus)?.let(Step::Undo)
         ?: Step.Message("That focus changed. Ask again.")
 
@@ -103,6 +120,7 @@ internal object AskFocus {
 
     fun deviceStore(context: Context): Store = object : Store {
         override fun add(title: String) = FocusStore.add(context, title)
+        override fun addTrip(title: String, trip: FocusTripScope) = FocusStore.addTrip(context, title, trip)
         override fun rename(focus: Focus, title: String) = FocusStore.rename(context, focus.id, title, expectedTitle = focus.title)
         override suspend fun merge(keep: Focus, other: Focus) = FocusRuntime.resolveRelated(context, keep.id, other.id, combine = true, manual = true, expected = keep to other)
         override fun delete(focus: Focus) = FocusStore.removeWithUndo(context, focus.id, expectedTitle = focus.title)
