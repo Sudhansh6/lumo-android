@@ -274,8 +274,10 @@ object OrchestratorRuntime {
                     while (true) {
                         try {
                             if (!ledger.runNext(UiConfigStore.shared(app.filesDir)) { snapshot, reasons ->
-                                if (reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK })
+                                if (reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK }) {
                                     AuthoredConnectors.reconcile(app, snapshot.config)
+                                    MessageReaders.reconcile(app, snapshot.config)
+                                }
                                 HomeRefresh.reconcile(app, snapshot.config, reasons)
                             }) break
                         } catch (cancelled: CancellationException) {

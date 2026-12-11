@@ -22,12 +22,13 @@ class ConnectorEventReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra(EXTRA_ID)?.takeIf(WebSourceIds::isSafe) ?: return
                 val payload = intent.getStringExtra(EXTRA_WEB_SNAPSHOT)?.takeIf { it.length in 2..WebWatchSnapshot.MAX_PAYLOAD } ?: return
                 val app = context.applicationContext
+                val readerRevision = intent.getStringExtra(EXTRA_MESSAGE_READER_REVISION).orEmpty()
                 val pending = goAsync()
                 visibleReads.launch {
                     try {
                         withTimeoutOrNull(3_500) {
                             WebSyncLane.shared.run {
-                                withContext(Dispatchers.IO) { runCatching { WebSources.acceptVisibleSnapshot(app, id, payload) } }
+                                withContext(Dispatchers.IO) { runCatching { WebSources.acceptVisibleSnapshot(app, id, payload, readerRevision) } }
                             }
                         }
                     } finally { pending.finish() }
@@ -50,6 +51,7 @@ class ConnectorEventReceiver : BroadcastReceiver() {
         const val ACTION_SYNC_AFTER_LOGIN = "com.sudhansh6.lumo.CONNECTOR_SYNC_AFTER_LOGIN"
         const val ACTION_VISIBLE_WEB_SNAPSHOT = "com.sudhansh6.lumo.CONNECTOR_VISIBLE_WEB_SNAPSHOT"
         const val EXTRA_ID = "connector.id"
+        const val EXTRA_MESSAGE_READER_REVISION = "connector.message_reader_revision"
         const val EXTRA_WEB_SNAPSHOT = "connector.visible_snapshot"
     }
 }

@@ -43,6 +43,7 @@ class ConnectorWebSyncService : Service() {
         val ids = intent?.getStringArrayListExtra(EXTRA_IDS).orEmpty()
         val urls = intent?.getStringArrayListExtra(EXTRA_URLS).orEmpty()
         val readers = intent?.getStringArrayListExtra(EXTRA_READERS).orEmpty()
+        val messageReaders = intent?.getStringArrayListExtra(EXTRA_MESSAGE_READERS).orEmpty()
         if (acquired) {
             // A second start must not replace the active ResultReceiver or tear down its WebView.
             reply.sendResults(skippedWebTargets(ids))
@@ -69,7 +70,11 @@ class ConnectorWebSyncService : Service() {
             val reader = if (wire.isEmpty()) null else AuthoredConnectors.decode(wire)?.takeIf {
                 id == WebSourceIds.forUrl(exact) && AuthoredConnectors.eligible(exact, profile)
             } ?: return@mapIndexedNotNull null
-            ConnectorWebRunner.Target(id, exact, profile, reader)
+            val messageWire = messageReaders.getOrNull(index).orEmpty()
+            val messageReader = if (messageWire.isEmpty()) null else MessageReaders.decode(messageWire)?.takeIf {
+                id == WebSourceIds.forUrl(exact) && WebMessages.listUrl(exact)
+            } ?: return@mapIndexedNotNull null
+            ConnectorWebRunner.Target(id, exact, profile, reader, messageReader)
         }
         val active = ConnectorWebRunner(this, ::finish) { id, line ->
             receiver?.send(RESULT_STEP, Bundle().apply { putString(RESULT_STEP_ID, id); putString(RESULT_STEP_LINE, line) })
@@ -106,6 +111,7 @@ class ConnectorWebSyncService : Service() {
         const val EXTRA_IDS = "connector.ids"
         const val EXTRA_URLS = "connector.urls"
         const val EXTRA_READERS = "connector.readers"
+        const val EXTRA_MESSAGE_READERS = "connector.message_readers"
         const val EXTRA_RECEIVER = "connector.receiver"
         const val RESULT_LINES = "connector.results"
         const val RESULT_DONE = 1
@@ -133,7 +139,8 @@ class ConnectorWebRunner(
     private val onStep: (id: String, line: String) -> Unit = { _, _ -> },
 ) {
     private fun step(target: Target, line: String) = runCatching { onStep(target.id, line.take(120)) }
-    data class Target(val id: String, val url: String, val profile: WebSiteProfile, val reader: AuthoredConnector? = null)
+    data class Target(val id: String, val url: String, val profile: WebSiteProfile, val reader: AuthoredConnector? = null,
+                      val messageReader: MessageReader? = null)
 
     // The runner's own main-looper Handler. An off-screen WebView has no window, so WebView.getHandler() is null:
     // calling removeCallbacks on it crashed :connector_web in onPageFinished on every sync (19 Nov device logs).
@@ -253,7 +260,7 @@ class ConnectorWebRunner(
             val reader = target.reader
             if (reader != null && !AuthoredConnectors.atSourceOrigin(target.url, view.url.orEmpty()))
                 return record(at, WebSourceState.NEEDS_SIGN_IN, "", "The reader stayed on the approved origin.")
-            val hints = WebSites.hintsScript(target.profile, mode, scroll = scrollPass > 0) +
+            val hints = WebSites.hintsScript(target.profile, mode, scroll = scrollPass > 0) + MessageReaders.script(target.messageReader) +
                 if (reader == null) "" else "LUMO_HINTS.reader = ${AuthoredConnectors.encode(reader)};\n"
             view.evaluateJavascript(hints + script) { encoded ->
                 if (webView !== view || at != index || saving) return@evaluateJavascript
@@ -408,7 +415,12 @@ class ConnectorWebRunner(
                     check(current == target.reader && WebSources.get(context, target.id)?.url == target.url)
                     verified.records to page.title
                 } else if (target.profile.listMode) {
-                    val rows = WebLists.items(target.id, page.rows, pageUrl, now, ZoneId.systemDefault(), monthFirst)
+                    if (WebMessages.listUrl(target.url)) {
+                        val config = kotlinx.coroutines.runBlocking { UiConfigStore(context.filesDir).load().config }
+                        check(MessageReaders.forSource(config, target.id, target.url) == target.messageReader)
+                    }
+                    val rows = WebLists.items(target.id, page.rows, pageUrl, now, ZoneId.systemDefault(), monthFirst,
+                        MessageReaders.revision(target.messageReader))
                     // Followed pages replace their row's item with the page text (same thread) plus more chunks.
                     val pages = follows.flatMap { row -> followed[row.href]?.let { WebLists.followItems(target.id, row, it, now) }.orEmpty() }
                     (rows + pages).associateBy { it.thread }.values.toList() to target.profile.name.ifBlank { page.title }

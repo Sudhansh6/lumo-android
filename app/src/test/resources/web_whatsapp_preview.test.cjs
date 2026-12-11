@@ -198,3 +198,19 @@ test('the visible observer includes attribute-only changes to preview direction 
   changed();
   assert.equal(vm.runInContext(watch, context), true);
 });
+
+test('a saved reader rule narrows both reader lanes without replacing bundled safety checks', () => {
+  for (const [preview, markers, expected] of [
+    ['Confirmed incoming', [element('Confirmed incoming', { 'data-testid': 'incoming-surface' })], 'incoming-badge-v2'],
+    ['Unclear', [], 'unknown'],
+    ['Unclear', [element('Something else', { 'data-testid': 'incoming-surface' })], 'unknown'],
+    ['Unclear', [element('Unclear', { 'data-testid': 'incoming-surface' }, [], false)], 'unknown'],
+    ['Unclear', [element('Unclear', { 'data-testid': 'incoming-surface' }), element('Unclear', { 'data-testid': 'incoming-surface' })], 'unknown'],
+    ['Mislabelled', [element('Mislabelled', { 'data-testid': 'incoming-surface' }), element('', { 'data-icon': 'my-own-message' })], 'outgoing'],
+    ['You: Actually outgoing', [element('You: Actually outgoing', { 'data-testid': 'incoming-surface' })], 'outgoing'],
+  ]) {
+    const f = fixture(preview, { markers });
+    f.context.LUMO_HINTS.messageReader = { incomingMarker: '[data-testid="incoming-surface"]', outgoingMarker: '[data-icon="my-own-message"]' };
+    for (const p of [f.page(), f.visible()]) assert.equal(p.rows[0].whatsAppDirection, expected);
+  }
+});

@@ -142,7 +142,15 @@ class ConnectorLoginActivity : androidx.activity.ComponentActivity() {
             }
         }
         if (profile.watchesList) {
-            visibleWatch = VisibleWebWatch(this, view, sourceId, url, profile).also { if (resumed) it.resume() }
+            // This Activity runs in the connector process; use a fresh read of the atomically saved config.
+            Thread {
+                val cfg = kotlinx.coroutines.runBlocking { UiConfigStore(filesDir).load().config }
+                val reader = MessageReaders.forSource(cfg, sourceId, url)
+                runOnUiThread {
+                    if (view === webView && !isFinishing && !isDestroyed)
+                        visibleWatch = VisibleWebWatch(this, view, sourceId, url, profile, reader).also { if (resumed) it.resume() }
+                }
+            }.start()
         }
         val header = ComposeView(this).apply {
             setContent {

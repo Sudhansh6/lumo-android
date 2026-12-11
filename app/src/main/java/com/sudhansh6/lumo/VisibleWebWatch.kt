@@ -36,6 +36,7 @@ internal class VisibleWebWatch(
     private val sourceId: String,
     private val sourceUrl: String,
     private val profile: WebSiteProfile,
+    private val messageReader: MessageReader? = null,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var active = false
@@ -48,6 +49,7 @@ internal class VisibleWebWatch(
             """(() => {
                 if (!(${asset("watch")})) return null;
                 ${WebSites.hintsScript(profile.copy(extract = profile.extract.copy(maxRows = WebWatchSnapshot.MAX_ROWS)))}
+                ${MessageReaders.script(messageReader)}
                 const page = (${asset("generic")});
                 if (!page.ready || page.loggedOut || !page.rows || (!page.rows.length && !page.whatsAppListScope)) return null;
                 // Keep the bundled reader/parser wire names; these are not the Kotlin model properties.
@@ -96,7 +98,8 @@ internal class VisibleWebWatch(
     private fun publish(payload: String) = context.sendBroadcast(Intent(context, ConnectorEventReceiver::class.java)
         .setAction(ConnectorEventReceiver.ACTION_VISIBLE_WEB_SNAPSHOT)
         .putExtra(ConnectorEventReceiver.EXTRA_ID, sourceId)
-        .putExtra(ConnectorEventReceiver.EXTRA_WEB_SNAPSHOT, payload))
+        .putExtra(ConnectorEventReceiver.EXTRA_WEB_SNAPSHOT, payload)
+        .putExtra(ConnectorEventReceiver.EXTRA_MESSAGE_READER_REVISION, MessageReaders.revision(messageReader)))
 
     fun resume() {
         if (active) return

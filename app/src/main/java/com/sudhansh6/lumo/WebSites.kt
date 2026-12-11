@@ -195,7 +195,8 @@ internal data class WebRow(
 
 /** Pure: list rows → items. One item per row title (a chat, a thread); ts from the row's own time text. */
 internal object WebLists {
-    fun items(sourceId: String, rows: List<WebRow>, pageUrl: String, now: Long, zone: ZoneId, monthFirst: Boolean): List<WebContextItem> =
+    fun items(sourceId: String, rows: List<WebRow>, pageUrl: String, now: Long, zone: ZoneId, monthFirst: Boolean,
+              messageReaderRevision: String = ""): List<WebContextItem> =
         rows.filter { it.title.isNotBlank() }.groupBy { it.title.lowercase() }.values
             .map { sightings ->
                 val row = sightings.reduce(WebRow::withConsistentEvidence)
@@ -214,6 +215,7 @@ internal object WebLists {
                     previewSender = row.previewSender,
                     listScope = row.listScope.takeIf { messageList } ?: ChatListScope.UNKNOWN,
                     sourceMessageAt = messageAt,
+                    messageReaderRevision = messageReaderRevision,
                 )
             }
 
@@ -388,7 +390,9 @@ internal object WebMessages {
         val profile = WebSites.forUrl(context, source.url)
         if (!profile.messages) return emptyList()
         val icon = profile.iconPackage.takeIf { installed(context, it) } ?: context.packageName
-        val previews = ContextStore.webItems(context, source.id).filter { it.source == source.id }
+        val config = kotlinx.coroutines.runBlocking { UiConfigStore.shared(context.filesDir).load().config }
+        val reader = MessageReaders.forSource(config, source.id, source.url)
+        val previews = ContextStore.webItems(context, source.id).filter { it.source == source.id && MessageReaders.matches(it, reader) }
         return feed(previews, profile, now, hidden, icon)
     }
 

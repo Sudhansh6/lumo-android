@@ -24,6 +24,7 @@ data class UiConfig(
     val homeSignalPolicy: HomeSignalPolicy = HomeSignalPolicy(),
     val authoredConnectors: Map<String, AuthoredConnector> = emptyMap(),
     val sourcePresentation: Map<String, SourcePresentation> = emptyMap(),
+    val messageReaders: Map<String, MessageReader> = emptyMap(),
     val nativeNoticeWorkflows: Map<String, NativeNoticeWorkflow> = emptyMap()
 )
 
@@ -218,6 +219,8 @@ internal object UiConfigValidator {
         require(config.homePlace.length <= 240)
         require(config.authoredConnectors.size <= 16 && config.authoredConnectors.keys.all(WebSourceIds::isSafe))
         config.authoredConnectors.values.forEach(AuthoredConnector::validated)
+        require(config.messageReaders.size <= 16 && config.messageReaders.keys.all(WebSourceIds::isSafe))
+        config.messageReaders.values.forEach(MessageReader::validated)
         require(config.sourcePresentation.size <= SourcePresentation.LIMIT && config.sourcePresentation.keys.all { SourcePresentation.validKey(it) })
         config.sourcePresentation.values.forEach(SourcePresentation::validated)
         require(config.nativeNoticeWorkflows.size <= 16 && config.nativeNoticeWorkflows.keys.all(NativeNoticeWorkflow::validPackage))

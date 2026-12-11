@@ -161,6 +161,17 @@
     if (sender && (!clean.startsWith(sender) || !/^[:：·]\s*\S/.test(clean.slice(sender.length).trimStart()))) {
       return { whatsAppDirection: 'unknown' };
     }
+    if (hints.messageReader) {
+      const scoped = (selector) => selector
+        ? [row, ...row.querySelectorAll(selector)].filter((el) => el.matches(selector) && presented(el)) : [];
+      const rule = hints.messageReader;
+      if (scoped(rule.outgoingMarker).length) return { whatsAppDirection: 'outgoing' };
+      const content = (el) => cleanLabel(previewOf(text(el).split('\n').map((line) => line.trim()).filter(Boolean)));
+      // A marker elsewhere in the chat row cannot attest to this preview; ambiguity fails closed.
+      if (scoped(rule.incomingMarker).filter((el) => el !== row && content(el) === clean).length !== 1) {
+        return { whatsAppDirection: 'unknown' };
+      }
+    }
     return { whatsAppDirection: 'incoming-badge-v2', whatsAppSender: sender };
   };
   const archiveTitle = /^(?:archived(?: chats)?|archive)$/i;

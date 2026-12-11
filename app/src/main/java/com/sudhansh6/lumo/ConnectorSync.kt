@@ -187,7 +187,9 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             WebSchedule.pick(sources, { WebSites.match(profiles, it.url) }, scope ?: WebSchedule.UNMETERED, metered, System.currentTimeMillis())
         }.take(MAX_PER_RUN)
         if (targets.isEmpty()) return Result.success()
-        val readers = UiConfigStore.shared(context.filesDir).load().config.authoredConnectors.filterKeys { id ->
+        val readerConfig = UiConfigStore.shared(context.filesDir).load().config
+        val messageReaders = targets.associate { it.id to MessageReaders.forSource(readerConfig, it.id, it.url) }
+        val readers = readerConfig.authoredConnectors.filterKeys { id ->
             targets.any { it.id == id && AuthoredConnectors.eligible(it.url, WebSites.match(profiles, it.url)) }
         }
         val started = System.currentTimeMillis()
@@ -209,12 +211,12 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val timeout = targets.sumOf { target ->
             WebSites.match(profiles, target.url).let { WEB_PAGE_TIMEOUT_MS + it.keepAliveSeconds * 1000L + it.extract.followMax * ConnectorWebRunner.FOLLOW_TIMEOUT_MS }
         } + 30_000L
-        var (outcomes, problem) = runWebService(targets, timeout, readers)
+        var (outcomes, problem) = runWebService(targets, timeout, readers, messageReaders)
         if (problem.crashed) {
             // The reader process died (a Chromium crash): one retry of the unfinished sites after a pause.
             delay(ReaderCrash.BACKOFF_MS)
             val rest = targets.filter { outcomes[it.id] == null }
-            val (more, again) = runWebService(rest, timeout, readers)
+            val (more, again) = runWebService(rest, timeout, readers, messageReaders)
             outcomes = outcomes + more
             problem = again
         }
@@ -232,9 +234,14 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                 return@forEach
             }
             val outcome = outcomes[target.id]
-            val liveReader = UiConfigStore.shared(context.filesDir).state.value.config.authoredConnectors[target.id]
+            val liveConfig = UiConfigStore.shared(context.filesDir).state.value.config
+            val liveReader = liveConfig.authoredConnectors[target.id]
                 ?.takeIf { AuthoredConnectors.eligible(target.url, WebSites.match(profiles, target.url)) }
-            if (liveReader != readers[target.id]) return@forEach // A newer approved config wins; its next wake rereads.
+            if (liveReader != readers[target.id] || MessageReaders.forSource(liveConfig, target.id, target.url) != messageReaders[target.id]) {
+                // Do not promote observations from a prior rule or leave the source permanently Syncing.
+                WebSources.update(context, target.id) { it.copy(state = target.state, lastTriedAt = target.lastTriedAt) }
+                return@forEach
+            }
             if (outcome != null && outcome.state == null) {
                 // Not started (the user opened the site in Lumo meanwhile): keep its state; due again next check.
                 WebSources.update(context, target.id) { it.copy(state = target.state, lastTriedAt = target.lastTriedAt, error = target.error) }
@@ -257,6 +264,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                 it.copy(
                     state = state, title = outcome?.title?.takeIf(String::isNotBlank) ?: it.title, items = after.size, error = reason,
                     readerRevision = if (state == WebSourceState.WAITING_FOR_NETWORK) it.readerRevision else AuthoredConnectors.revision(readers[target.id]),
+                    messageReaderRevision = if (state == WebSourceState.SYNCED) MessageReaders.revision(messageReaders[target.id]) else it.messageReaderRevision,
                     repairedReader = if (state == WebSourceState.SYNCED) outcome?.reason == AuthoredConnectors.FALLBACK else it.repairedReader,
                     signInAvailable = when (state) {
                         WebSourceState.SYNCED -> outcome?.signInAvailable == true
@@ -295,7 +303,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         else ForegroundInfo(ConnectorNotification.WORKER_NOTIFICATION_ID, notification)
     }
 
-    private suspend fun runWebService(targets: List<WebSource>, timeout: Long, readers: Map<String, AuthoredConnector>): Pair<Map<String, Outcome>, RunProblem> {
+    private suspend fun runWebService(targets: List<WebSource>, timeout: Long, readers: Map<String, AuthoredConnector>,
+        messageReaders: Map<String, MessageReader?>): Pair<Map<String, Outcome>, RunProblem> {
         var startError: String? = null
         var crashed = false
         val outcomes = withTimeoutOrNull(timeout) {
@@ -324,6 +333,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     .putStringArrayListExtra(ConnectorWebSyncService.EXTRA_IDS, ArrayList(targets.map { it.id }))
                     .putStringArrayListExtra(ConnectorWebSyncService.EXTRA_URLS, ArrayList(targets.map { it.url }))
                     .putStringArrayListExtra(ConnectorWebSyncService.EXTRA_READERS, ArrayList(targets.map { AuthoredConnectors.encode(readers[it.id]) }))
+                    .putStringArrayListExtra(ConnectorWebSyncService.EXTRA_MESSAGE_READERS, ArrayList(targets.map { MessageReaders.encode(messageReaders[it.id]) }))
                     .putExtra(ConnectorWebSyncService.EXTRA_RECEIVER, receiver)
                 try {
                     SourceActivity.start(targets.map { it.id })

@@ -40,6 +40,7 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
+- Chat can propose a local, reviewable evidence rule for Reply on a connected web messaging source. An applied rule is used on the next foreground or background scan without rebuilding the app. It narrows the existing reader; it does not author a new connector, discover browser structure, or send messages.
 - Mind shows recent runs for the shared opt-in native notification workflow. It records local timing and aggregate outcomes, not message text or raw source identifiers.
 - Keep Search results stable as you type. Search and Ask Agent remain explicit choices for longer drafts.
 - Show recent Past Chats closest to the bottom composer and restore supported app suggestion cards without running them.

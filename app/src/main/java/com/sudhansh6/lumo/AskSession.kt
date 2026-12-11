@@ -752,7 +752,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 previews = if (mode == AskMode.REASONING) emptyList() else listOf(IntentAgent)
                 val canPreviewLauncher = !app.phoneLocked()
                 if (canPreviewLauncher) {
-                    previews += if (turnFocus == null) listOf(LauncherProjectAuthor, ControlEdits(::launcherApps), HomeSignalPreview.scoped(history.last().text) { HomeSignalPreview.sources(app) }, AuthoredConnectorPreview.forPhone(app), SourcePresentationPreview.forPhone(app, history.last().text), NativeNoticeWorkflowPreview(app, history.last().text))
+                    previews += if (turnFocus == null) listOf(LauncherProjectAuthor, ControlEdits(::launcherApps), HomeSignalPreview.scoped(history.last().text) { HomeSignalPreview.sources(app) }, AuthoredConnectorPreview.forPhone(app), MessageReaderPreview.forPhone(app), SourcePresentationPreview.forPhone(app, history.last().text), NativeNoticeWorkflowPreview(app, history.last().text))
                     else listOf(LauncherProjectAuthor.scoped(turnFocus.id))
                 }
                 val tools = listOf(AskTools.showUi) + previews.map { it.tool }
@@ -1173,6 +1173,8 @@ object AskInterface {
                 else -> "Read exact record links from the approved page"
             })
         }
+        if (old.messageReaders != new.messageReaders) row("Sources", "Message reader",
+            "Require a fresh scan under the approved Reply rule. No messages will be sent.")
         if (old.sourcePresentation != new.sourcePresentation) {
             val labels = homeSourceNames()
             (old.sourcePresentation.keys + new.sourcePresentation.keys).sorted().forEach { key ->

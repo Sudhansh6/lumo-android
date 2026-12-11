@@ -39,6 +39,7 @@ data class WebSource(
     /** When the page reader last crashed on this source (0 = not since the last good sync). */
     val crashedAt: Long = 0L,
     val readerRevision: String = "",
+    val messageReaderRevision: String = "",
     val repairedReader: Boolean = false,
     /** Latest successful read showed a public page with an account sign-in option. */
     val signInAvailable: Boolean = false,
@@ -168,7 +169,7 @@ internal object WebDiff {
             val sameMessage = prev != null && prev.from == item.from && prev.preview == item.preview && prev.url == item.url
             val sourceMessageAt = item.sourceMessageAt ?: prev?.sourceMessageAt?.takeIf { sameMessage }
             val same = sameContent && prev.sourceMessageAt == sourceMessageAt && prev.previewDirection == item.previewDirection && prev.previewSender == item.previewSender &&
-                prev.listScope == item.listScope
+                prev.listScope == item.listScope && prev.messageReaderRevision == item.messageReaderRevision
             // Direction and membership corrections must persist without making an old preview recent.
             val final = item.copy(ts = if (sameContent) prev.ts else if (item.ts > 0) item.ts else now,
                 sourceMessageAt = sourceMessageAt)
@@ -335,30 +336,32 @@ internal object WebSources {
     }
 
     /** Main-process write under the source lock so Unlink cannot leave items or index rows behind. */
-    fun acceptVisibleSnapshot(context: Context, id: String, payload: String) {
+    fun acceptVisibleSnapshot(context: Context, id: String, payload: String, readerRevision: String = "") {
+        val config = kotlinx.coroutines.runBlocking { UiConfigStore.shared(context.filesDir).load().config }
         val update = synchronized(lock) {
             if (!webWatchUnlocked(context)) return
             val store = file(context)
             val sources = store.all()
             val source = sources.firstOrNull { it.id == id } ?: return
             val profile = WebSites.forUrl(context, source.url)
+            if (readerRevision != MessageReaders.revision(MessageReaders.forSource(config, id, source.url))) return
             val page = WebWatchSnapshot.parse(profile, source.url, payload) ?: return
             val now = System.currentTimeMillis()
             val monthFirst = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT)
                 .let { (it as? java.text.SimpleDateFormat)?.toPattern()?.firstOrNull(Char::isLetter)?.lowercaseChar() == 'm' }
-            val fresh = WebLists.items(id, page.rows, source.url, now, java.time.ZoneId.systemDefault(), monthFirst)
+            val fresh = WebLists.items(id, page.rows, source.url, now, java.time.ZoneId.systemDefault(), monthFirst, readerRevision)
             val before = ContextStore.webItems(context, id)
             // A visible snapshot only includes the currently rendered rows. Absence doesn't mark a chat as read.
             val diff = WebDiff.apply(before, fresh, now, keepMissing = true, clearMissingUnread = false)
             val changed = diff.added.size + diff.changed.size + diff.removed.size
-            if (changed == 0 && (fresh.isEmpty() || source.state == WebSourceState.SYNCED)) return
+            if (changed == 0 && source.messageReaderRevision == readerRevision && (fresh.isEmpty() || source.state == WebSourceState.SYNCED)) return
             launcherCueGate.webChanged(id)
             if (changed > 0) {
                 ContextStore.replaceWebItems(context, id, diff.items)
                 WebSourceIndex.apply(diff, { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
             }
             val synced = source.copy(state = WebSourceState.SYNCED, title = profile.name.ifBlank { source.title }, items = diff.items.size,
-                error = "", crashedAt = 0L, lastSyncAt = now, lastTriedAt = now)
+                error = "", crashedAt = 0L, lastSyncAt = now, lastTriedAt = now, messageReaderRevision = readerRevision)
             store.save(sources.map { if (it.id == id) synced else it })
             if (WebMessages.listUrl(source.url)) FocusRuntime.invalidateEvidence("messages")
             changed to profile.messages

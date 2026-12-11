@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 internal object InterfacePatch {
     private val json = Json { encodeDefaults = true }
     private val sections = setOf("controlCenter", "homeSections", "notificationRules", "gestures", "accent", "statusRow",
-        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking", "homeSignalPolicy", "authoredConnectors", "sourcePresentation", "nativeNoticeWorkflows")
+        "pinnedShortcuts", "skills", "homePlace", "focusAutoCollect", "notificationDetailMode", "homePage", "launcherQueries", "searchRanking", "homeSignalPolicy", "authoredConnectors", "messageReaders", "sourcePresentation", "nativeNoticeWorkflows")
     private val itemFields = mapOf(
         "controlCenter" to setOf("id", "kind", "size", "package", "url", "actionId", "seconds"),
         "homeSections" to setOf("id", "visible"),
