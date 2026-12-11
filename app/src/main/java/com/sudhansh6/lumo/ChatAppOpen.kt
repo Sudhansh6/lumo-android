@@ -20,6 +20,7 @@ internal object ChatAppOpen {
     private val explicit = Regex("""(?iu)(?:please\s+)?([a-z]{3,6})\s+([\p{L}\p{N}]+(?:[ ._-][\p{L}\p{N}]+){0,7})(?:\s+please)?[.!]?""")
     private val extraIntent = setOf("and", "or", "then", "if", "unless", "while", "when", "dont", "not", "without",
         "book", "reserve", "buy", "pay", "delete", "send", "call", "unlock", "share")
+    private val internalWordBoundary = Regex("""(?<=\p{Ll})(?=\p{Lu})""")
     private const val maxInput = 100
 
     fun resolve(text: String, apps: List<SearchHit>): Match? {
@@ -62,8 +63,12 @@ internal object ChatAppOpen {
                 }) return 1
                 if (name.size > 1 && name.zip(query).all { (a, b) -> b.length >= 2 && a.startsWith(b) }) return 2
             }
-            if (initialisms && query.size == 1 && name.size > 1 &&
-                name.joinToString("") { it.take(1) } == query.single()) return 2
+            if (initialisms && query.size == 1 && query.single().length >= 2) {
+                val displayWords = AppMatcher.fold(app.title.replace(internalWordBoundary, " ")).split(' ')
+                if (listOf(name, displayWords).any { words ->
+                        words.size > 1 && words.joinToString("") { it.take(1) } == query.single()
+                    }) return 2
+            }
             return null
         }
         val ranked = apps.mapNotNull { app -> score(app)?.let { app to it } }
