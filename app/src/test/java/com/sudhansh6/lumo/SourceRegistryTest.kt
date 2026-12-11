@@ -160,8 +160,8 @@ class SourceRegistryTest {
         assertEquals(SourceAction.ALLOW_GOOGLE, row.primary)
         assertEquals("Google access expired. Allow it again.", row.reason)
         assertTrue(row.detail.contains("Inbox"))
-        // A Google account is linked: no second "Gmail" offer; IMAP stays.
-        assertFalse(rows.any { it.key == "new:google" })
+        // Re-authorizing an existing account and adding another account remain distinct.
+        assertEquals(SourceAction.GOOGLE_ACCOUNT, rows.single { it.key == "new:google" }.primary)
         assertTrue(rows.any { it.key == "new:imap" })
         val chat = rows.first { it.key == "import:chatgpt-export" }
         assertTrue(chat.connected)

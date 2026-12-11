@@ -28,6 +28,26 @@ class ModelAnalyticsTest {
         assertNull(c.usage.outputTokens); assertEquals(tag, c.tag)
     }
 
+    @Test fun ratesRequireKnownOutcomesAndExcludeStopsAndRecoveredStarts() {
+        val book = CallBook()
+        val orphan = ModelCall(1, 0, UsageProvider.OPENROUTER, "gpt-4o", tag)
+        book.restore(listOf(orphan))
+        book.end(book.begin(UsageProvider.OPENAI, "gpt-4o", tag), CallOutcome.STOPPED)
+        book.begin(UsageProvider.OPENAI, "gpt-4o", tag)
+        assertNull(CallSummary(book.state.value.calls).failureRate)
+        listOf(CallOutcome.OK, CallOutcome.OK, CallOutcome.ERROR).forEach {
+            book.end(book.begin(UsageProvider.OPENAI, "gpt-4o", tag), it)
+        }
+        val summary = CallSummary(book.state.value.calls)
+        assertEquals(5, summary.count)
+        assertEquals(3, summary.knownOutcomes)
+        assertEquals(2, summary.completed)
+        assertEquals(1, summary.failures)
+        assertEquals(1, summary.stopped)
+        assertEquals(1, summary.interrupted)
+        assertEquals(1.0 / 3, checkNotNull(summary.failureRate), 0.001)
+    }
+
     @Test fun partialReportsHavePerFieldCoverageAndNeverAddReasoningTwice() {
         val b = CallBook()
         val counts = listOf(AiUsage.openAi(obj("""{"input_tokens":4,"output_tokens":9,"total_tokens":13,"output_tokens_details":{"reasoning_tokens":7}}""")),

@@ -1,5 +1,6 @@
 package com.sudhansh6.lumo
 
+import android.accounts.AccountManager
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -25,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,36 +49,79 @@ import kotlinx.coroutines.withContext
 internal fun rememberGoogleConnect(onMessage: (String) -> Unit, onChanged: () -> Unit): (String?) -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val message by rememberUpdatedState(onMessage)
+    val changed by rememberUpdatedState(onChanged)
+    var expected by rememberSaveable { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun finishAttempt(error: String = "") {
+        busy = false
+        expected = null
+        if (error.isNotEmpty()) message(error)
+    }
     suspend fun finish(result: AuthorizationResult) {
-        val token = result.accessToken ?: return onMessage("Google didn't grant access to Gmail.")
-        val added = withContext(Dispatchers.IO) { runCatching { GmailApiSync.profileEmail(token) }.getOrNull()?.let { EmailAccounts.addGoogle(context, it) } }
-        if (added == null) onMessage("Lumo couldn't read the Gmail address. Try again.")
-        else { ConnectorScheduler.syncNow(context, added.id); onMessage("Linked ${added.email}. Reading the last 30 days.") }
-        onChanged()
+        val requested = expected ?: return finishAttempt(GmailFailure.NO_AUTH_RESULT)
+        val token = result.accessToken ?: return finishAttempt("Google didn't grant access to Gmail.")
+        try {
+            val added = withContext(Dispatchers.IO) {
+                val address = GmailApiSync.profileEmail(token)
+                if (!GmailParse.belongsToAccount(requested, address)) return@withContext null
+                EmailAccounts.addGoogle(context, requested)
+            }
+            if (added == null) {
+                finishAttempt("Couldn't link that Gmail account. Check the selected account or keep using its existing IMAP connection.")
+                return
+            }
+            ConnectorScheduler.syncNow(context, added.id)
+            finishAttempt("Gmail linked. Reading the last 30 days.")
+            changed()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            finishAttempt(GmailFailure.accountSetup(error))
+        }
     }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { response ->
         scope.launch {
-            val data = response.data ?: return@launch onMessage(GmailFailure.NO_AUTH_RESULT)
+            val data = response.data ?: return@launch finishAttempt(if (response.resultCode == Activity.RESULT_CANCELED)
+                "Gmail access wasn't granted." else GmailFailure.NO_AUTH_RESULT)
             val result = try {
                 Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                return@launch onMessage(GmailFailure.token(error))
+                return@launch finishAttempt(GmailFailure.token(error))
             }
-            finish(result)
+            if (response.resultCode == Activity.RESULT_OK) finish(result)
+            else finishAttempt("Gmail access wasn't granted.")
         }
     }
-    return remember(context) {
-        { email ->
-            val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
-            if (activity != null) scope.launch {
-                val result = runCatching { Identity.getAuthorizationClient(activity).authorize(GoogleAccountAuth.request(email)).awaitResult() }.getOrElse { error ->
-                    if (error is CancellationException) throw error
-                    onMessage(GmailFailure.token(error))
-                    return@launch
-                }
+    fun authorize(email: String) {
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull() ?: return finishAttempt(GmailFailure.NO_AUTH_RESULT)
+        expected = email
+        scope.launch {
+            try {
+                val result = Identity.getAuthorizationClient(activity).authorize(GoogleAccountAuth.request(email)).awaitResult()
                 val pending = result.pendingIntent
-                if (result.hasResolution() && pending != null) consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) else finish(result)
+                if (result.hasResolution() && pending != null) consent.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                else finish(result)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                finishAttempt(GmailFailure.token(error))
+            }
+        }
+    }
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
+        val address = response.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)
+        val type = response.data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE)
+        if (response.resultCode == Activity.RESULT_OK && type == "com.google" && !address.isNullOrBlank()) authorize(address)
+        else finishAttempt(if (response.resultCode == Activity.RESULT_CANCELED) "" else "No Google account was selected.")
+    }
+    return { email ->
+        if (!busy) {
+            busy = true
+            if (email != null) authorize(email)
+            else {
+                runCatching { chooser.launch(AccountManager.newChooseAccountIntent(null, null, arrayOf("com.google"), null, null, null, null)) }
+                    .onFailure { finishAttempt("Couldn't open the Google account picker. Check your phone's account settings.") }
             }
         }
     }

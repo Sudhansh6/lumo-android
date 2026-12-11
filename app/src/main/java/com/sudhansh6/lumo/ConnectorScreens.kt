@@ -229,6 +229,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
                 val ordered = connected.sortedBy { it.status !in setOf(SourceStatus.ERROR, SourceStatus.NOT_LINKED) }
                 SourceGroup("Connections", ordered, time, expanded, editing, toggle, ::act) { row -> SourceForm(row, closeForm) { message = it } }
             }
+            CalendarSourcesGroup()
             PhoneSourcesGroup()
         }
     } }
@@ -275,7 +276,6 @@ private fun PhoneSourcesGroup() {
                 onClick = { settings(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")) })
         }
     }
-    if (open) CalendarSourcesGroup()
 }
 
 /** The phone's calendar accounts Lumo may read (CalendarSources). */
@@ -283,47 +283,78 @@ private fun PhoneSourcesGroup() {
 private fun CalendarSourcesGroup() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var accounts by remember { mutableStateOf(emptyList<CalendarSources.Account>()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var discovery by remember { mutableStateOf<CalendarSources.Discovery?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
-        val (rows, keys) = withContext(Dispatchers.IO) { CalendarSources.accounts(context) to CalendarSources.selected(context) }
-        accounts = rows
+    suspend fun refresh() {
+        val (status, keys) = withContext(Dispatchers.IO) { CalendarSources.discover(context) to CalendarSources.selected(context) }
+        discovery = status
         selected = keys
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scope.launch { refresh() } }
+    LaunchedEffect(lifecycle, context) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            refresh()
+            LumoBus.events.collect { if (it.type == "calendar.changed") refresh() }
+        }
+    }
+    fun openSettings(intent: Intent) {
+        runCatching { context.startActivity(intent) }.onFailure { error = true }
     }
     Column(verticalArrangement = Arrangement.spacedBy(LumoSpace.headerToGroup)) {
         LumoComponents.SectionHeader("Calendar")
-        if (accounts.isEmpty()) {
+        val status = discovery
+        if (status?.availability != CalendarSources.Availability.READY) {
             LumoComponents.InsetGroup {
-                LumoComponents.ListRow("Calendar access", chevron = true, onClick = {
-                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:${context.packageName}"))) }
-                })
-            }
-            return@Column
-        }
-        LumoComponents.InsetGroup {
-            accounts.forEachIndexed { index, account ->
-                if (index > 0) HorizontalDivider(Modifier.padding(start = LumoSpace.inset), thickness = LumoSpace.hairline, color = LumoPalette.Separator)
-                val allowed = account.key in selected
-                Row(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small), verticalAlignment = Alignment.CenterVertically) {
-                    Text(account.label, Modifier.weight(1f), style = LumoType.body, color = LumoPalette.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    LumoComponents.PillButton(if (allowed) "Stop using" else "Use", LumoComponents.PillVariant.Quiet, enabled = !saving, onClick = {
-                        saving = true
-                        scope.launch {
-                            val (saved, keys) = withContext(Dispatchers.IO) {
-                                CalendarSources.setAllowed(context, account.key, !allowed) to CalendarSources.selected(context)
-                            }
-                            error = !saved
-                            selected = keys
-                            saving = false
-                        }
-                    })
+                when (status?.availability) {
+                    null -> LumoComponents.ListRow("Checking phone calendars…")
+                    CalendarSources.Availability.PERMISSION_NEEDED -> {
+                        LumoComponents.ListRow("Allow calendar access", subtitle = "Choose which synced accounts Lumo can read next.", chevron = true,
+                            divider = true, onClick = { permission.launch(android.Manifest.permission.READ_CALENDAR) })
+                        LumoComponents.ListRow("App permissions", chevron = true, onClick = { openSettings(Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) })
+                    }
+                    CalendarSources.Availability.NO_SYNCED_CALENDARS -> {
+                        LumoComponents.ListRow("No calendars synced to this phone",
+                            subtitle = "Add a phone account or turn on its Calendar sync.", chevron = true, divider = true,
+                            onClick = { openSettings(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) })
+                        LumoComponents.ListRow("Check again", onClick = { scope.launch { refresh() } })
+                    }
+                    CalendarSources.Availability.PROVIDER_UNAVAILABLE -> LumoComponents.ListRow("Couldn't read phone calendars",
+                        subtitle = "Tap to check again.", chevron = true, onClick = { scope.launch { refresh() } })
+                    CalendarSources.Availability.READY -> Unit
                 }
             }
+        } else {
+            val accounts = status.accounts
+            LumoComponents.InsetGroup {
+                accounts.forEachIndexed { index, account ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(start = LumoSpace.inset), thickness = LumoSpace.hairline, color = LumoPalette.Separator)
+                    val allowed = account.key in selected
+                    Row(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small), verticalAlignment = Alignment.CenterVertically) {
+                        Text(account.label, Modifier.weight(1f), style = LumoType.body, color = LumoPalette.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        LumoComponents.PillButton(if (allowed) "Stop using" else "Use", LumoComponents.PillVariant.Quiet, enabled = !saving, onClick = {
+                            saving = true
+                            scope.launch {
+                                val (saved, keys) = withContext(Dispatchers.IO) {
+                                    CalendarSources.setAllowed(context, account.key, !allowed) to CalendarSources.selected(context)
+                                }
+                                error = !saved
+                                selected = keys
+                                saving = false
+                            }
+                        })
+                    }
+                }
+            }
+            LumoComponents.InsetGroup {
+                LumoComponents.ListRow("Manage phone accounts", subtitle = "Add another account or check Calendar sync.", chevron = true,
+                    onClick = { openSettings(Intent(android.provider.Settings.ACTION_SYNC_SETTINGS)) })
+            }
         }
-        if (error) Text("Couldn’t save the account change.", style = LumoType.footnote, color = LumoPalette.Label2)
+        if (error) Text("That calendar change didn’t go through. Try again.", style = LumoType.footnote, color = LumoPalette.Label2)
     }
 }
 

@@ -143,8 +143,12 @@ internal data class ReportedCount(val amount: Long?, val reports: Int)
 internal class CallSummary(rows: List<ModelCall>) {
     val finished = rows.filter { it.outcome != CallOutcome.RUNNING }
     val count = finished.size
+    val completed = finished.count { it.outcome == CallOutcome.OK }
     val failures = finished.count { it.outcome == CallOutcome.ERROR }
-    val stopped = finished.count { it.outcome == CallOutcome.STOPPED || it.outcome == CallOutcome.INTERRUPTED }
+    val stopped = finished.count { it.outcome == CallOutcome.STOPPED }
+    val interrupted = finished.count { it.outcome == CallOutcome.INTERRUPTED }
+    val knownOutcomes = completed + failures
+    val failureRate = if (knownOutcomes == 0) null else failures.toDouble() / knownOutcomes
     val meanMs = finished.mapNotNull { it.ms }.let { if (it.isEmpty()) null else it.sum() / it.size }
     fun count(field: (AiUsage) -> Int?): ReportedCount = finished.mapNotNull { field(it.usage) }.let { values ->
         ReportedCount(values.takeIf { it.isNotEmpty() }?.sumOf { it.toLong() }, values.size)

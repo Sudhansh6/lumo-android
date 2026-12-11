@@ -17,6 +17,12 @@ private fun number(value: Long): String = NumberFormat.getIntegerInstance().form
 private val clock = DateTimeFormatter.ofPattern("d MMM, HH:mm:ss")
 private fun timeOf(at: Long) = clock.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 private fun duration(ms: Long) = if (ms < 1_000) "$ms ms" else "${NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(ms / 1000.0)} s"
+private fun CallSummary.failureLabel(): String =
+    failureRate?.let {
+        val rate = NumberFormat.getPercentInstance().apply { maximumFractionDigits = 1 }.format(it)
+        "${number(failures.toLong())} of ${number(knownOutcomes.toLong())} failed ($rate)"
+    } ?: "No completed or failed calls"
+
 private fun ReportedCount.line(n: Int): String = amount?.let {
     number(it) + if (reports < n) " · $reports of $n calls" else ""
 } ?: "Not reported"
@@ -32,7 +38,7 @@ internal fun ModelAnalyticsPage() {
     if (home.phase.running && running.none { it.tag.feature == UsageFeature.HOME }) {
         SettingsFootnote("Home is refreshing on this phone. No Home provider call is running.")
     }
-    if (view.storageIssue) SettingsFootnote("Saved history is unavailable. This session is still shown.")
+    if (view.storageIssue) SettingsFootnote("Saved history is unavailable or may be incomplete.", LumoPalette.Label2)
     if (running.isNotEmpty()) SettingsSection("Running now") {
         running.forEachIndexed { i, call ->
             LumoComponents.ListRow(call.tag.feature.label, subtitle = "${call.provider.label} · ${call.model} · ${call.tag.origin.label} · Started ${timeOf(call.at)}", divider = i < running.lastIndex)
@@ -41,18 +47,14 @@ internal fun ModelAnalyticsPage() {
     if (totals.count == 0) {
         SettingsFootnote(if (view.loaded) "No finished calls recorded yet." else "Reading usage history…")
     } else {
-        SettingsSection("Recorded calls") {
-            SettingActionRow("Finished", number(totals.count.toLong()))
-            SettingDivider(); SettingActionRow("Failed", number(totals.failures.toLong()))
-            SettingDivider(); SettingActionRow("Stopped or interrupted", number(totals.stopped.toLong()))
-            SettingDivider(); SettingActionRow("Average duration", totals.meanMs?.let(::duration) ?: "Not recorded")
+        SettingsSection("Cloud call outcomes") {
+            LumoComponents.ListRow("Failure rate", subtitle = totals.failureLabel(), divider = true)
+            SettingActionRow("Completed", number(totals.completed.toLong()))
+            SettingDivider(); SettingActionRow("Stopped", number(totals.stopped.toLong()))
+            SettingDivider(); SettingActionRow("Interrupted by restart", number(totals.interrupted.toLong()))
+            SettingDivider(); SettingActionRow("Average measured duration", totals.meanMs?.let(::duration) ?: "Not recorded")
         }
-        SettingsSection("Reported usage") {
-            SettingActionRow("Input", totals.count(AiUsage::promptTokens).line(totals.count))
-            SettingDivider(); SettingActionRow("Output", totals.count(AiUsage::outputTokens).line(totals.count))
-            SettingDivider(); SettingActionRow("Reasoning", totals.count(AiUsage::thoughtTokens).line(totals.count))
-            SettingDivider(); SettingActionRow("Total", totals.count(AiUsage::totalTokens).line(totals.count))
-        }
+        SettingsFootnote("The failure rate uses only completed and failed calls. It excludes stopped and interrupted calls, and does not tell you whether Lumo finished the task.", LumoPalette.Label2)
         val groups = remember(totals, dimension) {
             totals.finished.groupBy { when (dimension) {
                 Breakdown.FEATURE -> it.tag.feature.label
@@ -67,12 +69,18 @@ internal fun ModelAnalyticsPage() {
                 val g = CallSummary(rows)
                 SettingDivider()
                 LumoComponents.ListRow(name, subtitle = buildList {
-                    add(UsageText.calls(g.count)); if (g.failures != 0) add("${g.failures} failed")
+                    add(g.failureLabel())
                     if (g.stopped != 0) add("${g.stopped} stopped")
-                    g.meanMs?.let { add("${duration(it)} average") }
-                    add("Input: ${g.count(AiUsage::promptTokens).line(g.count)}"); add("output: ${g.count(AiUsage::outputTokens).line(g.count)}")
+                    if (g.interrupted != 0) add("${g.interrupted} interrupted")
+                    g.meanMs?.let { add("${duration(it)} avg") }
                 }.joinToString(" · "))
             }
+        }
+        SettingsSection("Reported usage") {
+            SettingActionRow("Input", totals.count(AiUsage::promptTokens).line(totals.count))
+            SettingDivider(); SettingActionRow("Output", totals.count(AiUsage::outputTokens).line(totals.count))
+            SettingDivider(); SettingActionRow("Reasoning", totals.count(AiUsage::thoughtTokens).line(totals.count))
+            SettingDivider(); SettingActionRow("Total", totals.count(AiUsage::totalTokens).line(totals.count))
         }
         SettingsSection("Recent activity") {
             SettingActionRow("Last calls", if (details) "Hide" else "Show", onClick = { details = !details })
@@ -85,5 +93,5 @@ internal fun ModelAnalyticsPage() {
             }
         }
     }
-    SettingsFootnote("Up to ${CallBook.LIMIT} recent cloud attempts on this phone, including retries. Usage is measured in provider-reported tokens; missing counts are not zero. Live counts confirmed responses, timed from acknowledgement or first output. Local processing, voice transcription and model discovery are excluded.")
+    SettingsFootnote("Up to ${CallBook.LIMIT} recent finished cloud calls on this phone, including retries. Token totals include only provider reports; missing counts are not zero. Live counts observed responses, timed from acknowledgement or first output. Local processing, voice transcription and model discovery aren’t counted.", LumoPalette.Label2)
 }

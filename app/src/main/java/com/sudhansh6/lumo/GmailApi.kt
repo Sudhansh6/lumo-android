@@ -30,10 +30,10 @@ import kotlin.coroutines.resumeWithException
 object GoogleAccountAuth {
     const val SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 
-    /** [email] pins the account (background refresh); null lets the user pick one. */
-    fun request(email: String?): AuthorizationRequest = AuthorizationRequest.builder()
+    /** Pin the explicitly selected account for foreground consent and background refresh. */
+    fun request(email: String): AuthorizationRequest = AuthorizationRequest.builder()
         .setRequestedScopes(listOf(Scope(SCOPE)))
-        .apply { if (email != null) setAccount(Account(email, "com.google")) }
+        .setAccount(Account(email, "com.google"))
         .build()
 
     /** Background (worker thread): a fresh access token without UI, or null when the user must allow access again. */
@@ -252,6 +252,11 @@ internal object GmailFailure {
         code == 7 -> "Google couldn't connect; check your internet connection and try again."
         code == 15 -> "Google Play services didn't answer in time."
         else -> NO_AUTH_RESULT
+    }
+
+    fun accountSetup(error: Throwable): String = when (error) {
+        is GmailApiSync.HttpError -> http(error.code, error.reason)
+        else -> network(error)
     }
 
     fun network(error: Throwable): String {

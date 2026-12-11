@@ -37,6 +37,16 @@ internal enum class FocusFailureReason(val label: String) {
 internal data class DiagnosticEntry(val at: Long, val component: String, val reason: String)
 internal data class DiagnosticView(val rows: List<DiagnosticEntry>, val durable: Boolean)
 
+internal data class DiagnosticIssue(val component: String, val reason: String)
+internal data class DiagnosticIssueCount(val issue: DiagnosticIssue, val count: Int, val lastAt: Long)
+
+internal fun summarizeIssues(rows: List<DiagnosticEntry>): List<DiagnosticIssueCount> =
+    rows.groupBy { DiagnosticIssue(it.component, it.reason) }.map { (issue, entries) ->
+        DiagnosticIssueCount(issue, entries.size, entries.maxOf { it.at })
+    }.sortedWith(compareByDescending<DiagnosticIssueCount> { it.count }.thenByDescending { it.lastAt }
+        .thenBy { it.issue.component }.thenBy { it.issue.reason })
+
+
 private enum class CommonFailure(val label: String? = null) {
     DEFAULT, PROVIDER_ACCESS("The provider denied access."), MODEL_NOT_FOUND("The requested model or endpoint was not found."),
     PROVIDER_TIMEOUT("The provider request timed out."), RATE_LIMIT("The provider's request limit was reached."),

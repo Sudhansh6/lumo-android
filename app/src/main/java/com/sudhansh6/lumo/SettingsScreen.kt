@@ -299,10 +299,12 @@ private fun DisplayPage(editor: SettingsEditor, onMessage: (String) -> Unit) {
 private fun DiagnosticsPage(settings: AiSettings, onRunBrain: () -> Unit, onActivity: () -> Unit, onClear: () -> Unit) {
     val context = LocalContext.current
     var showDeveloperCommands by remember { mutableStateOf(false) }
-    SettingsSection("Home refresh") { BrainRunRow("Run Home now", onRunBrain) }
-    // The background log (what Lumo ran and finished); its one entry point.
-    SettingsSection("Background") { SettingActionRow("Activity", "Done recently", onClick = onActivity) }
     DiagnosticRows()
+    SettingsSection("Troubleshooting tools") {
+        BrainRunRow("Run Home now", onRunBrain)
+        SettingDivider()
+        SettingActionRow("Background activity", "View", onClick = onActivity)
+    }
     DeveloperSettingsSection(modelKeySet = listOf(settings.apiKey, settings.openAiKey, settings.openRouterKey).any { it.isNotBlank() }, decisionsKeySet = settings.openRouterKey.isNotBlank())
     SettingsSection("Advanced") {
         SettingActionRow("Developer access commands", if (showDeveloperCommands) "Hide" else "Show", onClick = { showDeveloperCommands = !showDeveloperCommands })

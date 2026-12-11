@@ -14,22 +14,36 @@ internal object CalendarSources {
     fun key(type: String, name: String): String = MessageDigest.getInstance("SHA-256")
         .digest("$type\u0000$name".toByteArray()).joinToString("") { "%02x".format(it) }
 
-    fun accounts(context: Context): List<Account> {
-        if (!ContextStore.canReadCalendar(context)) return emptyList()
+    enum class Availability { PERMISSION_NEEDED, NO_SYNCED_CALENDARS, PROVIDER_UNAVAILABLE, READY }
+    data class Discovery(val availability: Availability, val accounts: List<Account> = emptyList())
+
+    fun accounts(context: Context): List<Account> = discover(context).accounts
+
+    fun discover(context: Context): Discovery = discover(ContextStore.canReadCalendar(context)) { readAccounts(context) }
+
+    internal fun discover(granted: Boolean, read: () -> List<Account>): Discovery {
+        if (!granted) return Discovery(Availability.PERMISSION_NEEDED)
+        val rows = runCatching { read() }.getOrElse { return Discovery(Availability.PROVIDER_UNAVAILABLE) }
+        return if (rows.isEmpty()) Discovery(Availability.NO_SYNCED_CALENDARS)
+            else Discovery(Availability.READY, rows)
+    }
+
+    private fun readAccounts(context: Context): List<Account> {
         val columns = arrayOf(CalendarContract.Calendars._ID, CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars.ACCOUNT_NAME)
-        return runCatching {
-            val rows = mutableMapOf<String, Pair<String, MutableSet<Long>>>()
-            context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, null, null, null)?.use { cursor ->
-                repeat(minOf(cursor.count, MAX_IDS)) {
-                    if (!cursor.moveToNext()) return@use
-                    val type = cursor.getString(1).orEmpty()
-                    val name = cursor.getString(2).orEmpty()
-                    val identity = key(type, name)
-                    rows.getOrPut(identity) { name.ifBlank { "On this phone" } to mutableSetOf() }.second.add(cursor.getLong(0))
-                }
+        val rows = mutableMapOf<String, Pair<String, MutableSet<Long>>>()
+        val cursor = context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, null, null, null)
+            ?: error("Calendar provider returned no cursor")
+        cursor.use {
+            var count = 0
+            while (count < MAX_IDS && it.moveToNext()) {
+                count++
+                val type = it.getString(1).orEmpty()
+                val name = it.getString(2).orEmpty()
+                val identity = key(type, name)
+                rows.getOrPut(identity) { name.ifBlank { "On this phone" } to mutableSetOf() }.second.add(it.getLong(0))
             }
-            rows.map { (identity, row) -> Account(identity, row.first, row.second.toSet()) }.sortedBy { it.label }
-        }.getOrDefault(emptyList())
+        }
+        return rows.map { (identity, row) -> Account(identity, row.first, row.second.toSet()) }.sortedBy { it.label }
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("calendar_sources", Context.MODE_PRIVATE)

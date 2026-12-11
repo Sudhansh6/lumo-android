@@ -32,24 +32,45 @@ private fun diagnosticTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.sy
 internal fun DiagnosticRows() {
     val history by LumoLog.diagnostics.view.collectAsStateWithLifecycle(initialValue = null)
     val errors = history?.rows.orEmpty()
+    val issues = remember(errors) { summarizeIssues(errors) }
     var showErrors by remember { mutableStateOf(false) }
+    var selectedIssue by remember { mutableStateOf<DiagnosticIssue?>(null) }
     var showDevice by remember { mutableStateOf(false) }
-    SettingsSection("Lumo errors") {
-        SettingActionRow("Last hour", history?.rows?.size?.toString() ?: "—", onClick = { showErrors = true })
-        SettingsFootnote(if (history?.durable == false) "Saved history is unavailable. Only unsaved errors from this process are shown."
-            else "Up to ${DiagnosticHistory.LIMIT} recent Lumo errors, saved on this device across app restarts.")
+    val status = when {
+        history == null -> "Reading saved errors…"
+        history?.durable == false -> "Saved history is unavailable. Only unsaved errors from this process are shown."
+        errors.isEmpty() -> "No Lumo errors recorded in the last hour."
+        else -> null
     }
+    SettingsSection("Lumo errors · last hour") {
+        if (errors.isEmpty()) SettingsFootnote(status.orEmpty(), LumoPalette.Label2)
+        else {
+            issues.take(3).forEach { row ->
+                val issue = row.issue
+                LumoComponents.ListRow("${issue.component} · ${row.count} recorded",
+                    subtitle = issue.reason, chevron = true, divider = true, onClick = {
+                        selectedIssue = issue
+                        showErrors = true
+                    })
+            }
+            SettingActionRow("All recorded errors", errors.size.toString(), onClick = {
+                selectedIssue = null
+                showErrors = true
+            })
+        }
+    }
+    if (errors.isNotEmpty() && status != null) SettingsFootnote(status, LumoPalette.Label2)
+    SettingsFootnote("This log keeps up to ${DiagnosticHistory.LIMIT} recent error records on this phone. It doesn’t count successful operations, so it can’t give a failure rate.", LumoPalette.Label2)
     SettingsSection("Android log") {
         SettingActionRow("Device log snapshot", "View", onClick = { showDevice = true })
     }
-    if (showErrors) DiagnosticDialog("Errors in the last hour", errors,
-        when {
-            history == null -> "Reading saved errors…"
-            history?.durable == false -> "Saved history is unavailable. Only unsaved errors from this process are shown."
-            errors.isEmpty() -> "No Lumo errors recorded in the last hour."
-            else -> null
-        },
-        onDismiss = { showErrors = false })
+    if (showErrors) {
+        val issue = selectedIssue
+        val rows = if (issue == null) errors else errors.filter { it.component == issue.component && it.reason == issue.reason }
+        DiagnosticDialog(issue?.component ?: "Errors in the last hour", rows,
+            status ?: if (rows.isEmpty()) "No matching errors remain in the last hour." else null,
+            onDismiss = { showErrors = false })
+    }
     if (showDevice) DeviceLogDialog { showDevice = false }
 }
 

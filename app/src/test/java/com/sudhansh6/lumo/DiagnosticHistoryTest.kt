@@ -18,6 +18,17 @@ import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DiagnosticHistoryTest {
+    @Test fun summariesSeparateReasonsAndSurfacesAndPutFrequentEventsFirst() {
+        val a = DiagnosticIssue("Sources", "Source unavailable")
+        val b = DiagnosticIssue("Home", "Source unavailable")
+        val c = DiagnosticIssue("Sources", "Timed out")
+        val events = listOf(DiagnosticEntry(1, a.component, a.reason), DiagnosticEntry(8, b.component, b.reason),
+            DiagnosticEntry(9, c.component, c.reason), DiagnosticEntry(3, a.component, a.reason))
+        assertEquals(listOf(DiagnosticIssueCount(a, 2, 3), DiagnosticIssueCount(c, 1, 9), DiagnosticIssueCount(b, 1, 8)),
+            summarizeIssues(events))
+        assertTrue(summarizeIssues(emptyList()).isEmpty())
+    }
+
     @Test fun updatesWhileOpenAndExpiresAtTheBoundaryWithoutAnotherWrite() = runTest {
         val history = DiagnosticHistory { testScheduler.currentTime }
         val emissions = mutableListOf<List<DiagnosticEntry>>()

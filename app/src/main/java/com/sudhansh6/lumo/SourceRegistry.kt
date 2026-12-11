@@ -85,7 +85,7 @@ internal object SourceRegistry {
         val connected = sources.map { web(it, WebSites.match(profiles, it.url), now) } + accounts.map { email(it, now) }
         val suggested = profiles.filter { p -> p.suggest && sources.none { WebSites.match(listOf(p), it.url) == p } }.map(::site)
         val addEmail = buildList {
-            if (accounts.none { it.google }) add(SourceRow("new:google", "Gmail", "Read-only, with the Google account already on this phone. No password.",
+            add(SourceRow("new:google", "Gmail", "Choose a Google account on this phone. Read-only; no Gmail password.",
                 SourceStatus.NOT_LINKED, "Not linked", "", null, "messages", 0L, SourceAction.GOOGLE_ACCOUNT, emptyList(), SourceTarget.NewEmail, false))
             add(SourceRow("new:imap", "Other email (IMAP)", "Outlook, Yahoo, iCloud or any IMAP server, read-only, with an app password.",
                 SourceStatus.NOT_LINKED, "Not linked", "", null, "messages", 0L, SourceAction.ADD_EMAIL, emptyList(), SourceTarget.NewEmail, false))

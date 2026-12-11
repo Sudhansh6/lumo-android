@@ -11,6 +11,17 @@ class CalendarSourcesTest {
     private val work = CalendarSources.Account(CalendarSources.key("example.account", "two@example.test"), "[Test] Two", setOf(20))
     private val accounts = listOf(personal, work)
 
+    @Test fun discoverySeparatesPermissionSyncAndProviderFailure() {
+        with(CalendarSources) {
+            assertEquals(CalendarSources.Availability.PERMISSION_NEEDED, discover(false) { error("must not query without permission") }.availability)
+            assertEquals(CalendarSources.Availability.NO_SYNCED_CALENDARS, discover(true) { emptyList() }.availability)
+            assertEquals(CalendarSources.Availability.PROVIDER_UNAVAILABLE, discover(true) { error("[Test] provider unavailable") }.availability)
+            val loaded = discover(true) { accounts }
+            assertEquals(CalendarSources.Availability.READY, loaded.availability)
+            assertEquals(accounts, loaded.accounts)
+        }
+    }
+
     @Test fun grantsNeverFollowAnotherAccountOrDefaultToAll() {
         assertEquals("1=0", CalendarSources.scope(accounts, emptySet()).where)
         assertEquals("1=0", CalendarSources.scope(accounts, setOf("stale")).where)

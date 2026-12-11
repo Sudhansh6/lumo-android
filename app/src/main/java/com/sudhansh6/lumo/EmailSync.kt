@@ -220,18 +220,22 @@ object EmailAccounts {
         save(context, accounts.map { if (it.id == id) change(it) else it })
     }
 
-    /** This phone's Google account (Gmail API); replaces an IMAP account for the same address (its messages too). */
+    /** This phone's Google account (Gmail API). Never replace an IMAP account or discard its mail. */
     @Synchronized
     fun addGoogle(context: Context, email: String): EmailAccount? {
         val address = email.trim()
         if (!address.contains('@')) return null
         val id = EmailIds.forEmail(address)
-        val previous = get(context, id)
-        if (previous != null && !previous.google) remove(context, id)
-        val account = (previous?.takeIf { it.google } ?: EmailAccount(id, address, "gmail.googleapis.com", 443, addedAt = System.currentTimeMillis(), provider = EmailAccount.GMAIL))
-            .copy(state = EmailState.NEW)
-        save(context, all(context).filterNot { it.id == id } + account)
+        val existing = all(context)
+        val account = googleAccount(address, existing.firstOrNull { it.id == id }, System.currentTimeMillis()) ?: return null
+        save(context, existing.filterNot { it.id == id } + account)
         return account
+    }
+
+    internal fun googleAccount(address: String, previous: EmailAccount?, now: Long): EmailAccount? {
+        if (previous != null && !previous.google) return null
+        return (previous ?: EmailAccount(EmailIds.forEmail(address), address, "gmail.googleapis.com", 443,
+            addedAt = now, provider = EmailAccount.GMAIL)).copy(state = EmailState.NEW, error = "")
     }
 
     /** Folders (IMAP) or labels (Gmail: id to name); a changed Gmail label set reads the last 30 days for it. */

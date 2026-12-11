@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Show phone calendars directly in Sources. Distinguish permission, sync, and provider problems and refresh the list after coming back from Android settings. Each account still needs an explicit opt-in.
+
+- Keep Add Gmail available for additional accounts. Android chooses the account, Lumo verifies the mailbox before linking, and any existing IMAP connection is preserved. Show actionable errors when the Gmail profile request fails.
+
+- Analytics shows cloud-call failure rates with sample counts and separates stopped calls from restart interruptions. Diagnostics surfaces frequent recorded errors and keeps the Android snapshot separate. No new data collection.
+
 - Lumo’s Mind now opens to Activity, Learning, and Skills instead of internal folders. Activity shows recent memory changes and completed skills without their contents. Existing data and controls are preserved. The Pi Durable USB pilot controls are developer-only.
 
 - Added a synthetic browser acceptance probe for thread identity, private-attachment placeholders, layout drift, and reviewed send previews. No change to live messaging.

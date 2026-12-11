@@ -45,6 +45,23 @@ class GmailApiTest {
     }
 
     @Test
+    fun connectingGmailCannotReplaceImapAndReauthorizationKeepsLabelsAndCursor() {
+        val address = "test@example.test"
+        val imap = EmailAccount(EmailIds.forEmail(address), address, "imap.example.test", 993)
+        assertNull(EmailAccounts.googleAccount(address, imap, 2))
+        val gmail = EmailAccounts.googleAccount(address, null, 2)!!
+        val saved = gmail.copy(folders = listOf(EmailFolder("INBOX")), historyId = 14, messages = 7,
+            state = EmailState.FAILED, error = "[Test] old error")
+        assertEquals(saved.copy(state = EmailState.NEW, error = ""), EmailAccounts.googleAccount(address, saved, 10))
+    }
+
+    @Test
+    fun profileSetupFailuresSurfaceTheCorrectRecovery() {
+        assertTrue(GmailFailure.accountSetup(GmailApiSync.HttpError(403, "SERVICE_DISABLED")).contains("Gmail API"))
+        assertTrue(GmailFailure.accountSetup(java.net.UnknownHostException()).contains("No internet"))
+    }
+
+    @Test
     fun messageBecomesTheSameEmailRowAsImap() {
         val m = GmailParse.message(message, listOf("INBOX"), 0L)!!
         assertEquals("INBOX", m.folder)
