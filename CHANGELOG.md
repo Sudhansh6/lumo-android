@@ -5,6 +5,7 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Keep live read and reply evidence intact when the web reader is visible. Home no longer restores cached live message cards before it can check the source again. This does not delete any source history.
 - Home ranks fresh, actionable messages instead of treating an unread count or a busy group as a priority. Confirmed replies and changes to a chat’s read state remove the corresponding suggestion without deleting already indexed history from Inbox or Search.
 - Message importance is an editable skill, informed by intentional actions and explicit preferences. Recent direct messages can still surface offline. Agent can tune Home freshness by source without changing what is stored.
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.

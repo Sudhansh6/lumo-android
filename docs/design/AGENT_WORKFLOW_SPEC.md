@@ -27,7 +27,22 @@ The available stage families should include scoped reading, normalization, local
 | **5. Person + topic → two drafts** | With synthetic names, match a specific sender and topic, check time/place evidence, then compose a calendar draft and a supported ride prefill. Show independent review steps. Gracefully hand off ambiguities. | No event creation, invite, ride booking, or new permission merely because a rule matched. No fabricated time, pickup, or destination. |
 | **6. Self-maintenance and restart** | Feed duplicate event + poll results, kill/restart midway, then use a trace to diagnose a bad matcher. Agent replays and previews a cheaper revision, applies only if approved, and can undo it. | No duplicate effect, silent schedule or permission change, or developer hand-writing a new flow to pass. |
 
+| **7. Leave home → bike scanner** | Agent detects an installed app and inspects its public app links or publisher shortcuts. Given an authorized local departure signal, it previews a short-lived Home card. A tap opens the scanner only if the target has been verified to land there; otherwise label the action “Open app.” Use Lyft Bike for live validation. | No provider-specific workflow code, new location grant, reading private app storage, sending a QR payload, automatic camera launch on departure, unlocking a bike, or starting a ride. |
+| **8. Arrive home → door app** | Reuse the same discovery, preview, apply, expiry, and tap-to-open tools with a second app. Verify an exact opening-only route if available. Otherwise show “Open DOOR” and distinguish the provider's separately configured Android widget from a Lumo action. | No direct unlock test, access-code capture, invocation of widget unlock intents, passing device or location details to a cloud model, or treating a travel arrival signal as arrival at home. |
+
 Pass in a deterministic fixture with fake providers first. Then use one real signed-in source with user-approved access and verify counts and outcomes without exposing private records. A second source must work by configuration alone before calling the framework generalized.
+
+### Native capability verification
+
+Use the OS's visible packages, public HTTPS links, and publisher-provided shortcut or widget metadata. A route that resolves to a package
+is only a **candidate** until an interaction check confirms the specific screen. An installed app is not proof that its account is linked.
+Invalid or stale bindings degrade to an honestly labeled app-only handoff or go away when the app is removed. Fixture replay should cover
+no location permission, still at home, departure, arrival, an expired signal, an unavailable route, a removed app, and restart/duplicate events.
+No app should open on a trigger alone.
+
+On the S9, Android resolved the regional Lyft Bike scan link to the installed app. Camera landing remains unverified. DOOR exposed its
+[Android widget](https://support.door.com/hc/en-us/articles/39996925411735-Setting-up-the-DOOR-widget-on-Android), but no direct door-opening
+screen link was verified; the safe fallback is opening the app. Neither is a pass for Agent authoring or a location trigger.
 
 ## Observability is an acceptance requirement
 

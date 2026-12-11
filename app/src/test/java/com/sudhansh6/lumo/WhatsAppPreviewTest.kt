@@ -54,6 +54,36 @@ class WhatsAppPreviewTest {
         }
     }
 
+    @Test fun foregroundReadAndOutgoingWithdrawLiveProjectionAcrossStoreReopen() {
+        val dir = tmp.newFolder()
+        val codec = WebCodec({ it }, { it })
+        val files = WebItemFiles(dir, codec)
+        fun snapshot(preview: String, badge: Int, direction: String) =
+            """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"active","rows":[
+                {"title":"${item.from}","preview":"$preview","time":"Today","badge":$badge,
+                 "whatsAppDirection":"$direction","whatsAppListScope":"active"}]}"""
+        fun merge(payload: String): List<WebContextItem> {
+            val parsed = requireNotNull(WebWatchSnapshot.parse(profile, url, payload))
+            val rows = WebLists.items(source.id, parsed.rows, url, now, ZoneOffset.UTC, true)
+            val diff = WebDiff.apply(files.read(source.id), rows, now, keepMissing = true, clearMissingUnread = false)
+            files.write(source.id, diff.items)
+            return WebItemFiles(dir, codec).read(source.id)
+        }
+        assertEquals(1, feed(merge(snapshot("Can you review this?", 3, "incoming"))).size)
+        val read = merge(snapshot("Can you review this?", 0, "incoming"))
+        assertTrue(feed(read).isEmpty())
+        assertEquals("Can you review this?", WebSourceIndex.hit(read.single()).body)
+        val outgoing = merge(snapshot("You: Already reviewed", 7, "outgoing"))
+        assertTrue(feed(outgoing).isEmpty())
+        assertEquals(PreviewDirection.OUTGOING, outgoing.single().previewDirection)
+        // The next incoming message in the same minute is still eligible.
+        assertEquals("One more item to review", feed(merge(snapshot("One more item to review", 1, "incoming"))).single().text)
+        val empty = """{"ready":true,"url":"$url","listLabel":"Chat list","whatsAppListScope":"active","rows":[]}"""
+        val retained = merge(empty)
+        assertTrue(feed(retained).isEmpty())
+        assertEquals("One more item to review", WebSourceIndex.hit(retained.single()).body)
+    }
+
     @Test fun outboundAndAmbiguousRowsStaySearchableAsWebButNeverProject() {
         val outbound = item.copy(previewDirection = PreviewDirection.OUTGOING)
         val conflicting = listOf(incoming.copy(preview = "\u200eYou\u00a0：Thanks"), incoming.copy(previewSender = "You"),

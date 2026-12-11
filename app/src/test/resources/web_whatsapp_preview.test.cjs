@@ -10,7 +10,7 @@ const generic = readFileSync(join(dir, 'generic.js'), 'utf8');
 const watch = readFileSync(join(dir, 'watch.js'), 'utf8');
 const bridge = readFileSync(join(__dirname, '../../main/java/com/sudhansh6/lumo/VisibleWebWatch.kt'), 'utf8');
 // Run the watch's actual payload mapping against an invented page to detect fields lost in transit.
-const visiblePayload = bridge.match(/return \{ ready: true, url: page\.url,[\s\S]*?\}\)\) \};/)[0];
+const visiblePayload = bridge.match(/if \(!page\.ready[\s\S]*?\}\)\) \};/)[0];
 const whatsapp = 'https://web.whatsapp.com';
 
 // Minimal selector model for the bundled reader's roles, ids and exact attributes. No browser or account.
@@ -50,7 +50,7 @@ function fixture(preview, opts = {}) {
   const context = vm.createContext({
     window: {}, location: { origin, href: `${origin}${route}` },
     LUMO_HINTS: { mode: 'list', listLabel: 'Chat list', maxRows: 30 },
-    document: { body, readyState: 'complete', title: '[Test] chats', querySelectorAll: (s) => body.querySelectorAll(s) },
+    document: { body, readyState: 'complete', title: '[Test] chats', querySelectorAll: (s) => body.querySelectorAll(s), querySelector: (s) => body.querySelector(s) },
   });
   return { context, row, page: () => vm.runInContext(generic, context), visible: () =>
     vm.runInContext(`(() => { const page = (${generic}); ${visiblePayload} })()`, context) };
@@ -102,6 +102,19 @@ test('the visible watch forwards direction and structured sender, not a name inf
   assert.equal(read('Rae: Hi', { senders: ['Rae:', 'Dev:'], direction: 'incoming' }).whatsAppDirection, 'unknown');
   assert.equal(read('Rae: Hi', { senders: ['Dev:'], direction: 'incoming' }).whatsAppDirection, 'unknown');
   assert.equal(fixture('Thanks', { icons: ['status-check'] }).visible().rows[0].whatsAppDirection, 'outgoing');
+});
+
+test('foreground snapshots keep explicit read/outgoing transitions and empty revocations', () => {
+  const read = JSON.parse(JSON.stringify(fixture('Rae: Can you review?', { badge: 0, direction: 'incoming', senders: ['Rae'] }).visible()));
+  assert.equal(read.whatsAppListScope, 'active');
+  assert.equal(read.rows[0].whatsAppListScope, 'active');
+  assert.equal(read.rows[0].badge, 0);
+  assert.equal(read.rows[0].whatsAppDirection, 'incoming');
+  const outgoing = JSON.parse(JSON.stringify(fixture('You: Reviewed', { badge: 0 }).visible()));
+  assert.equal(outgoing.rows[0].whatsAppDirection, 'outgoing');
+  const empty = JSON.parse(JSON.stringify(fixture('Rae: Old', { overlay: true }).visible()));
+  assert.equal(empty.whatsAppListScope, 'archived');
+  assert.deepEqual(empty.rows, []);
 });
 
 test('both readers require active-list chrome; archive panes, overlays, routes and ambiguous lists withdraw evidence', () => {

@@ -14,6 +14,7 @@ import java.time.ZonedDateTime
 
 /** Builds and retains complete GenUI pages. Disk, crypto, source reads and rendering run off main. */
 internal object GenUiPage {
+    private const val CACHE_REVISION = "home-freshness-v5-no-saved-live-messages"
     private const val BASE_URL = "https://lumo.local/"
     @Volatile private var template: String? = null
     @Volatile private var activeHome: HomePage? = null
@@ -28,6 +29,12 @@ internal object GenUiPage {
                         @kotlinx.serialization.Transient val diskHtml: String? = null) {
         fun beforeBoundary(now: Long = System.currentTimeMillis()): HomePage? = takeIf { next == null || now < next }
         fun forScope(current: String): HomePage? = takeIf { scope == current }?.beforeBoundary()
+
+        // A live message can be read or answered after this paint, including from a different app.
+        // The disk frame cannot prove that such a row is still actionable on the next launch.
+        fun diskFrame(): HomePage? = diskHtml?.let { staticHtml ->
+            if (skills.any { hit -> hit.items.any { "home_message" in it.facts } }) null else copy(html = staticHtml)
+        }
     }
 
     fun activate(page: HomePage) { HomeCueTokens.replace(page.cues); CardActions.activateSkills(page.skills); activeHome = page }
@@ -35,7 +42,7 @@ internal object GenUiPage {
 
     // The display cache must not cross a build, grant, account selection, source removal or Notes deletion.
     private suspend fun scope(context: Context): String = WebHash.short(listOf(
-        "home-freshness-v4-neighbor-swipe", BuildConfig.VERSION_CODE, UiConfigStore.shared(context.filesDir).load().revision, TestData.shown(context),
+        CACHE_REVISION, BuildConfig.VERSION_CODE, UiConfigStore.shared(context.filesDir).load().revision, TestData.shown(context),
         ActionPolicy.decide(ActionPolicy.READ_CONTEXT), ContextStore.canReadCalendar(context),
         CalendarSources.selected(context).sorted().joinToString(","),
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
@@ -59,7 +66,7 @@ internal object GenUiPage {
         } finally { restored.complete(lastHome) }
         for (page in commits) {
             try {
-                val bytes = SettingsStore.encryptContextRecord(Json.encodeToString(HomePage.serializer(), page.copy(html = page.diskHtml ?: page.html))).encodeToByteArray()
+                val bytes = SettingsStore.encryptContextRecord(Json.encodeToString(HomePage.serializer(), page)).encodeToByteArray()
                 val stream = file.startWrite()
                 try { stream.write(bytes); file.finishWrite(stream) }
                 catch (failure: Exception) { file.failWrite(stream); throw failure }
@@ -71,7 +78,7 @@ internal object GenUiPage {
         val page = activeHome?.takeIf { it.html == html } ?: return
         if (lastHome === page) return
         lastHome = page
-        commits.trySend(page)
+        page.diskFrame()?.let { commits.trySend(it) }
     }
 
     /** The local HomeFloor, in sections or in the declarative, locally rendered launcher feed. */

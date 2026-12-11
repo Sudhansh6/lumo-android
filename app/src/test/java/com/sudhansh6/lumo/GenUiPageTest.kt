@@ -25,4 +25,18 @@ class GenUiPageTest {
         assertTrue(restored.skills.isEmpty())
         assertEquals(page.copy(skills = emptyList()), restored)
     }
+    @Test fun `restart cache accepts a static frame but never saves visible live message rows`() {
+        val first = Item("static", "calendar", title = "[Test] Meeting", at = 123L)
+        val message = Item("live", "web", title = "[Test] Live message", at = 124L, facts = setOf("home_message"))
+        val rule = Skill("test-mixed", "[Test] Mixed row", listOf(SkillMatch()), SkillShow("needs"))
+        val shell = "<main>[Test] Static layout</main>"
+        val static = GenUiPage.HomePage("<main>[Test] Live UI</main>", null, emptyMap(), "[Test] scope", listOf(
+            SkillHit(rule, listOf(first))), shell)
+        val disk = requireNotNull(static.diskFrame())
+        val restored = Json.decodeFromString(GenUiPage.HomePage.serializer(),
+            Json.encodeToString(GenUiPage.HomePage.serializer(), disk))
+        assertEquals(shell, restored.forScope("[Test] scope")?.html)
+        assertNull(static.copy(skills = listOf(SkillHit(rule, listOf(first, message)))).diskFrame())
+        assertNull(static.copy(diskHtml = null).diskFrame())
+    }
 }

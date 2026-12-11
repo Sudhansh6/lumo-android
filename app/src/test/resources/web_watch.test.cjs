@@ -13,7 +13,7 @@ const sample = `if (${watch}) { ${generic} }`;
 test('an open named list produces a changed snapshot and idle ticks do not re-read', () => {
   const observers = [];
   let extractionCount = 0;
-  const body = { innerText: '[Test] chats' };
+  const body = { innerText: '[Test] chats', querySelectorAll: () => [] };
   const list = {
     offsetWidth: 1,
     tagName: 'DIV',
@@ -28,7 +28,7 @@ test('an open named list produces a changed snapshot and idle ticks do not re-re
   const box = vm.createContext({
     window: {}, location: { href: 'https://chat.example.test/inbox' },
     LUMO_HINTS: { mode: 'list', listLabel: 'Chat list', maxRows: 30 },
-    document: { body, readyState: 'interactive', title: '[Test] chats', querySelectorAll(selector) {
+    document: { body, readyState: 'interactive', title: '[Test] chats', querySelector: () => null, querySelectorAll(selector) {
       if (selector.includes('[role="grid"]')) { extractionCount++; return [list]; }
       return selector === '[aria-label]' ? [list] : [];
     } },

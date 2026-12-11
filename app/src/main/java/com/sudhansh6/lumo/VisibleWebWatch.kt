@@ -49,10 +49,11 @@ internal class VisibleWebWatch(
                 if (!(${asset("watch")})) return null;
                 ${WebSites.hintsScript(profile.copy(extract = profile.extract.copy(maxRows = WebWatchSnapshot.MAX_ROWS)))}
                 const page = (${asset("generic")});
-                if (!page.ready || page.loggedOut || !page.rows || (!page.rows.length && !page.listScope)) return null;
-                return { ready: true, url: page.url, listLabel: page.listLabel, listScope: page.listScope, rows: page.rows.map(row => ({
+                if (!page.ready || page.loggedOut || !page.rows || (!page.rows.length && !page.whatsAppListScope)) return null;
+                // Keep the bundled reader/parser wire names; these are not the Kotlin model properties.
+                return { ready: true, url: page.url, listLabel: page.listLabel, whatsAppListScope: page.whatsAppListScope, rows: page.rows.map(row => ({
                     title: row.title, preview: row.preview, time: row.time, badge: row.badge,
-                    previewDirection: row.previewDirection, previewSender: row.previewSender, listScope: row.listScope
+                    whatsAppDirection: row.whatsAppDirection, whatsAppSender: row.whatsAppSender, whatsAppListScope: row.whatsAppListScope
                 })) };
             })()""".trimIndent()
         }.getOrNull()
