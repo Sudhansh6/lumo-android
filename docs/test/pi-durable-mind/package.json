@@ -1,1 +1,17 @@
-{"name":"lumo-pi-durable-mind-replay","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node smoke.mjs"},"engines":{"node":">=22.19"},"dependencies":{"@earendil-works/chord":"1.9.1","@earendil-works/pi-ai":"1.9.1","@earendil-works/pi-durable":"1.9.1"}}
+{
+  "name": "lumo-pi-durable-mind-replay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node smoke.mjs && node companion.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1"
+  }
+}

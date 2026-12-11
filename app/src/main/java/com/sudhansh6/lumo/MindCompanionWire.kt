@@ -1,0 +1,53 @@
+package com.sudhansh6.lumo
+
+/** P0 metadata contract. Neither parser authorizes a network connection, provider access, or phone effect. */
+internal object MindCompanionWire {
+    const val MAX_TTL_MS = 600_000L
+    private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+    private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW }
+    enum class Kind { NOTICE, NONE }
+    enum class Freshness { FRESH, UNKNOWN }
+    enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE }
+
+    data class Scope(val generation: Long, val revision: Long)
+    data class Wake(val occurrence: String, val scope: Scope, val expiry: Long, val purpose: Purpose, val kind: Kind, val freshness: Freshness)
+    data class Receipt(val occurrence: String, val scope: Scope, val expiry: Long, val outcome: Outcome)
+
+    private fun parts(raw: String, type: String, count: Int): List<String>? {
+        if (raw.length !in 1..128 || raw.any { it.code !in 33..126 }) return null
+        return raw.split('|').takeIf { it.size == count && it[0] == "LM1" && it[1] == type && uuid.matches(it[2]) }
+    }
+
+    private fun number(text: String): Long? = text.toLongOrNull()?.takeIf { it in 1..MAX_SAFE_INTEGER && it.toString() == text }
+    private fun scope(row: List<String>): Scope? {
+        return Scope(number(row[3]) ?: return null, number(row[4]) ?: return null)
+    }
+    private inline fun <reified T : Enum<T>> enumCode(text: String): T? = enumValues<T>().firstOrNull { it.name == text }
+
+    fun wake(raw: String): Wake? {
+        val row = parts(raw, "W", 9) ?: return null
+        val purpose = enumCode<Purpose>(row[6]) ?: return null
+        val kind = enumCode<Kind>(row[7]) ?: return null
+        val freshness = enumCode<Freshness>(row[8]) ?: return null
+        if (purpose == Purpose.NATIVE_NOTICE_REVIEW && (kind != Kind.NOTICE || freshness != Freshness.FRESH)) return null
+        if (purpose == Purpose.RECIPE_HEALTH_REVIEW && (kind != Kind.NONE || freshness != Freshness.UNKNOWN)) return null
+        return Wake(row[2], scope(row) ?: return null, number(row[5]) ?: return null, purpose, kind, freshness)
+    }
+
+    fun receipt(raw: String): Receipt? {
+        val row = parts(raw, "R", 7) ?: return null
+        return Receipt(row[2], scope(row) ?: return null, number(row[5]) ?: return null, enumCode<Outcome>(row[6]) ?: return null)
+    }
+
+    fun renderWake(event: Wake): String? = listOf("LM1", "W", event.occurrence, event.scope.generation,
+        event.scope.revision, event.expiry, event.purpose, event.kind, event.freshness).joinToString("|").takeIf { wake(it) == event }
+
+    /** Check against a persisted pending wake in an authenticated pairing transaction.
+     * The same transaction must mark it consumed. This predicate does not consume or perform actions. */
+    fun matches(reply: Receipt, pending: Wake, current: Scope, createdAt: Long, now: Long, alreadyConsumed: Boolean): Boolean =
+        !alreadyConsumed && current == pending.scope && reply.scope == pending.scope &&
+            reply.occurrence == pending.occurrence && reply.expiry == pending.expiry &&
+            createdAt > 0 && now >= createdAt && now < pending.expiry && pending.expiry - createdAt in 1..MAX_TTL_MS
+}
