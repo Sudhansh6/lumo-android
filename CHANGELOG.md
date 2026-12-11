@@ -24,5 +24,5 @@
 - Replaced the flying dot with a subtle amber light at the edge of Needs you. The light is absent on a quiet Home; it never promotes an item or starts another model call.
 
 ### Not yet supported
-- The generic Amazon website reader is not an authenticated Your Orders parser; a login prompt was not verified on the live public-page smoke test. Amazon order and return suggestions are currently based on other available evidence, such as email or notifications.
+- The generic Amazon website reader is not an authenticated Your Orders parser. Amazon order and return suggestions are currently based on other available evidence, such as email or notifications.
 - Android still controls the true top-edge gesture and can temporarily reveal its native status bar.
