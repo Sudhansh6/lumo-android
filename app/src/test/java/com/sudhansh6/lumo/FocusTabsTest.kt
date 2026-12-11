@@ -35,4 +35,13 @@ class FocusTabsTest {
         assertEquals(FocusTabs.Settled("project"), FocusTabs.settle(tabs, tabs, 2, 1))
         assertEquals(FocusTabs.Settled(null), FocusTabs.settle(tabs, tabs, 1, 0))
     }
+    @Test fun rapidReplayMustMatchTheCurrentSelectionAndLatestAdjacency() {
+        val latest = FocusTabs.snapshot(listOf(trip, work, unpinned), work.id)
+        assertEquals(FocusTabs.Settled("trip"), FocusTabs.neighbor(latest, work.id, -1))
+        assertNull(FocusTabs.neighbor(latest, work.id, 1))
+        assertNull(FocusTabs.neighbor(latest, trip.id, -1))
+        assertNull(FocusTabs.neighbor(latest, work.id, -2))
+        assertNull(FocusTabs.neighbor(FocusTabs.snapshot(listOf(work), work.id), trip.id, -1))
+        assertEquals(FocusTabs.Settled(null), FocusTabs.neighbor(FocusTabs.snapshot(listOf(work), work.id), work.id, -1))
+    }
 }

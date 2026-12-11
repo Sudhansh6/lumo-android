@@ -85,6 +85,7 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   }
 
   function show(id){
+    if (id !== 'home') clearQueuedSwipe();
     var pages = document.querySelectorAll('.page');
     if (id !== 'home' && document.querySelector('[data-page-id="home"]:not([hidden])')) {
       homeScroll = window.scrollY;
@@ -248,11 +249,46 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     var ox = getComputedStyle(el).overflowX;
     return ox === 'auto' || ox === 'scroll';
   }
+  var focusTouchOwners = 'article[data-skill], input, textarea, select, [role=slider], [contenteditable]:not([contenteditable=false])';
+  function containsPoint(box, x, y){
+    return x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+  }
+  function canQueueSwipe(jump, target, x, y){
+    if (!jump.settled || !jump.peek || !jump.peek.isConnected || document.hidden ||
+        performance.now() >= jump.expires || !containsPoint(jump.peek.getBoundingClientRect(), x, y) ||
+        target.closest('[data-page-id="home"]:not([hidden])') !== jump.track.parentElement) return false;
+    // The preview remains inert. Geometry alone rejects rows and controls that own this gesture.
+    return !Array.from(jump.peek.querySelectorAll('*')).some(function(el){
+      return (el.matches(focusTouchOwners) || horizontallyScrollable(el)) &&
+        containsPoint(el.getBoundingClientRect(), x, y);
+    });
+  }
+  function clearQueuedSwipe(){
+    if (tabJump) tabJump.intent = 0;
+    if (swipe && swipe.waiting) swipe = null;
+  }
+  function replayQueuedSwipe(jump){
+    var step = jump.intent;
+    jump.intent = 0;
+    if (!step || !jump.committed || document.hidden || tabJump || performance.now() >= jump.expires) return;
+    var tabs = homeTabs(), index = tabs.findIndex(function(tab){ return tab.classList.contains('on'); });
+    if (index < 0 || tabKey(tabs[index]) !== jump.key || !tabs[index + step]) return;
+    // Resolve against the live pin order in native code; never dispatch preview content or a cached target.
+    if (window.Lumo) Lumo.action('focus.replay_swipe', JSON.stringify({from:jump.key, step:step}));
+  }
   function startSwipe(target, id, x, y, source){
-    if (tabJump || swipe) return;
+    if (swipe) return;
+    if (tabJump) {
+      tabJump.intent = 0; // New touch replaces, rather than accumulates, any pending direction.
+      if (canQueueSwipe(tabJump, target, x, y)) {
+        swipe = {id:id, source:source, x:x, y:y, at:performance.now(), width:tabJump.track.parentElement.clientWidth,
+          waiting:tabJump, dx:0,dy:0,axis:null};
+      }
+      return;
+    }
     // Android may hit the Home section itself (padding/gutter), rather than a child of the track.
     var page = target.closest('[data-page-id="home"]:not([hidden])');
-    if (!page || target.closest('article[data-skill], input, textarea, select, [role=slider], [contenteditable]:not([contenteditable=false])')) return;
+    if (!page || target.closest(focusTouchOwners)) return;
     // A quiet tab strip also behaves as a swipe lane. If it actually overflows, leave it
     // to Chromium; add/options and the surrounding chrome keep their existing tap behavior.
     if (target.closest('.tabs-row') && !target.closest('.tabs')) return;
@@ -272,10 +308,10 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     if (!swipe.axis && Math.max(Math.abs(swipe.dx), Math.abs(swipe.dy)) >= 8) {
       if (Math.abs(swipe.dx) > 1.35 * Math.abs(swipe.dy)) {
         swipe.axis = 'x';
-        if (!motion.matches) swipe.track.classList.add('focus-swipe-live');
+        if (!swipe.waiting && !motion.matches) swipe.track.classList.add('focus-swipe-live');
       } else { swipe = null; return; }
     }
-    if (swipe.axis !== 'x' || motion.matches) return;
+    if (swipe.waiting || swipe.axis !== 'x' || motion.matches) return;
     // Android already coalesces physical events to one packet per frame.
     if (source === 'native') { applySwipeFrame(swipe); return; }
     if (!swipeFrame) swipeFrame = requestAnimationFrame(function(){
@@ -347,7 +383,10 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   }
   // A fresh press is a separate interaction, even during the short synthesized-click guard.
   surface.addEventListener('pointerdown', function(event){
-    if (event.isPrimary !== false && !swipe) swallowClickUntil = 0;
+    if (event.isPrimary !== false && !swipe) {
+      swallowClickUntil = 0;
+      if (tabJump) tabJump.intent = 0;
+    }
   }, {capture:true, passive:true});
   surface.addEventListener('click', function(event){
     if (event.isTrusted && event.detail > 0 && event.target.closest('.focus-swipe-track, .tabs') &&
@@ -363,10 +402,19 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     var dx = event ? event.clientX-start.x : start.dx;
     var dy = event ? event.clientY-start.y : start.dy;
     var swift = performance.now()-start.at < 300;
+    var threshold = swift ? boundedWidth(start.width, .10, 28, 68) : boundedWidth(start.width, .17, 44, 108);
+    var eligible = event && Math.abs(dx) >= threshold && Math.abs(dx) >= 1.4*Math.abs(dy);
+    if (start.waiting) {
+      var waiting = start.waiting;
+      if (eligible && performance.now() < waiting.expires && (tabJump === waiting || waiting.committed)) {
+        waiting.intent = dx < 0 ? 1 : -1;
+        if (waiting.committed) replayQueuedSwipe(waiting);
+      }
+      return;
+    }
     var next = start.tabs[start.selected + (dx < 0 ? 1 : -1)];
     var offset = dragOffset(start);
-    var threshold = swift ? boundedWidth(start.width, .10, 28, 68) : boundedWidth(start.width, .17, 44, 108);
-    if (!event || Math.abs(dx) < threshold || Math.abs(dx) < 1.4*Math.abs(dy) || !next || !next.isConnected) {
+    if (!eligible || !next || !next.isConnected) {
       var bounce = settleTrack(start.track, offset, 0, 1, 150);
       if (start.peek && bounce) {
         var back = settleTrack(start.peek, offset - start.sign * start.width, -start.sign * start.width, 1, 150);
@@ -380,6 +428,7 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
     var peek = start.peek && start.peekKey === tabKey(next) && !motion.matches ? start.peek : null;
     if (!peek) removeNeighbor(start);
     var jump = {key:tabKey(next), sign:sign, track:start.track, peek:peek, originY:window.scrollY,
+      expires:performance.now() + (peek ? 1400 : 700),
       exit:settleTrack(start.track, offset, sign * (peek ? start.width : trackTravel(start.width)), peek ? 1 : .72, peek ? 210 : 115)};
     tabJump = jump;
     if (peek) {
@@ -391,7 +440,9 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
       };
     }
     setTimeout(function(){
+      if (swipe && swipe.waiting === jump) swipe = null;
       if (tabJump !== jump) return;
+      clearQueuedSwipe();
       tabJump = null;
       finishAnimation(jump.track, jump.exit);
       removeNeighbor(start);
@@ -600,9 +651,9 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   // user has open, the scroll position and each row's horizontal position stay: data never navigates (ShellNav).
   window.lumoPatch = function(html){
     // A background refresh cannot tear a finger-led drag out from under the user.
-    if (swipe && swipe.axis === 'x') { deferredHome = html; return 1; }
-    swipe = null;
-    var staged = null;
+    if (swipe && !swipe.waiting && swipe.axis === 'x') { deferredHome = html; return 1; }
+    if (swipe && !swipe.waiting) swipe = null;
+    var staged = null, committedJump = null;
     if (tabJump) {
       // A same-tab notification refresh during bridge latency must not cancel the exit glide.
       // Stage only during the handoff and reuse the parsed nodes for the matching render.
@@ -655,6 +706,8 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
           nav.scrollLeft += (tabRect.left + tabRect.right - navRect.left - navRect.right) / 2;
       }
       if (jump && jump.key === afterTab && track) {
+        jump.committed = true;
+        committedJump = jump;
         finishAnimation(jump.track, jump.exit);
         // The neighbor has already arrived at x=0. Do not animate that page a second time.
         if (!jump.peek) {
@@ -663,8 +716,11 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
         }
       }
     }
+    if (afterTab === null || (swipe && swipe.waiting && swipe.waiting.key !== afterTab && swipe.waiting !== tabJump))
+      clearQueuedSwipe();
     tick();
     queueRows(true);
+    if (committedJump) replayQueuedSwipe(committedJump);
     return 1;
   };
   setFeedMode();
@@ -672,7 +728,10 @@ window.lumoTheme(window.Lumo&&Lumo.theme?Lumo.theme():'dark');
   layoutChanged();
   tick();
   setInterval(tick, 30000);
-  document.addEventListener('visibilitychange', function(){ if (!document.hidden) tick(); });
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) clearQueuedSwipe();
+    else tick();
+  });
 })();
 </script>
 <script>{{OPENUI}}</script>

@@ -15,6 +15,13 @@ internal object FocusTabs {
     fun snapshot(saved: List<Focus>, selected: String?): Snapshot =
         Snapshot(ordered(saved, selected, Focus::id, Focus::pinned), selected?.takeIf { id -> saved.any { it.id == id } })
 
+    /** Revalidate a queued directional gesture against the latest real scope and pin order. */
+    fun neighbor(snapshot: Snapshot, from: String?, step: Int): Settled? {
+        if (snapshot.selected != from || step !in listOf(-1, 1)) return null
+        val index = snapshot.stops.indexOf(from)
+        return settle(snapshot.stops, snapshot.stops, index, index + step)
+    }
+
     data class Settled(val selected: String?)
 
     /** Do not commit a no-op drag or an index made stale by a Focus edit/revocation. */

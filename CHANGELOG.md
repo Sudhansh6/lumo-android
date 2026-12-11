@@ -5,6 +5,7 @@
 - Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
 
 ### Home and messages
+- Keep one fast return swipe when a Focus preview lands before the new tab finishes loading, and apply it only if the current Home tab still matches.
 - Focus shows whether it is checking saved sources, found no eligible items, or is paused. It does not start a new connector sync just because a Focus was created.
 - Apps → Official widgets shows installed Android widget providers and uses Android’s bind/configure flow only after you tap Add. Placements are scoped to Home or the selected Focus; ordinary Home does not embed them yet.
 - Share Focus tab order and selection between Home and Notes. Empty Focus backgrounds and compact tab strips accept swipes; the Notes composer and scrolling strips keep their own gestures.

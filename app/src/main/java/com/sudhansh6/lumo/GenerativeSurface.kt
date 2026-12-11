@@ -89,6 +89,10 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
     val store = remember(context) { UiConfigStore.shared(context.applicationContext.filesDir) }
     val config by store.state.collectAsState()
     val floorVisible = card == null && visible && pageActive && unlockedScreen && resumed == Lifecycle.State.RESUMED
+    val mayReplayFocusSwipe by rememberUpdatedState<() -> Boolean>({
+        card == null && pageActive && homeVisible() && !GenerativeState.pageOpen &&
+            HookRuntime.homeScreenAvailable.value && lifecycle.currentState == Lifecycle.State.RESUMED
+    })
     var clockRevision by remember { mutableIntStateOf(0) }
     var built by remember { mutableIntStateOf(-1) }
     var rideRevision by remember { mutableIntStateOf(0) }
@@ -188,7 +192,8 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
             AndroidView(
                 modifier = Modifier.weight(1f).fillMaxSize(),
                 factory = {
-                    createLockedWebView(it, nativeFocusSwipes = card == null, onGone = { webViews++ }).also { view ->
+                    createLockedWebView(it, nativeFocusSwipes = card == null, mayReplayFocusSwipe = { mayReplayFocusSwipe() },
+                        onGone = { webViews++ }).also { view ->
                         holder.view = view
                         view.onReturn = { view.post { view.ensurePainted() } }
                     }
@@ -225,7 +230,7 @@ internal fun LauncherPreviewSurface(config: UiConfig, modifier: Modifier = Modif
 
 internal fun createLockedWebView(
     context: Context, preview: Boolean = false, ui: OpenUiBridge? = null,
-    nativeFocusSwipes: Boolean = false, onGone: () -> Unit,
+    nativeFocusSwipes: Boolean = false, mayReplayFocusSwipe: () -> Boolean = { false }, onGone: () -> Unit,
 ): HomeWebView = HomeWebView(context, nativeFocusSwipes).apply {
     // Debug builds only: lets phone checks measure one element (e.g. a hero card) instead of screenshotting all of Home.
     if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
@@ -241,7 +246,7 @@ internal fun createLockedWebView(
     webChromeClient = object : WebChromeClient() {
         override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
     }
-    if (!preview) addJavascriptInterface(GenUiBridge(context.applicationContext, ui, nativeFocusSwipes) { report -> hRows = NestedHorizontal.parse(report) }, "Lumo")
+    if (!preview) addJavascriptInterface(GenUiBridge(context.applicationContext, ui, nativeFocusSwipes, mayReplayFocusSwipe) { report -> hRows = NestedHorizontal.parse(report) }, "Lumo")
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -281,7 +286,8 @@ private fun blockedResponse() = WebResourceResponse("text/plain", "UTF-8", 403, 
 /** JS bridge. Methods run on the WebView's binder thread, never the main thread. */
 private class GenUiBridge(
     private val context: Context, private val ui: OpenUiBridge? = null,
-    private val nativeFocusSwipes: Boolean = false, private val onRows: (String) -> Unit = {},
+    private val nativeFocusSwipes: Boolean = false, private val mayReplayFocusSwipe: () -> Boolean = { false },
+    private val onRows: (String) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -320,6 +326,16 @@ private class GenUiBridge(
             // C·2's Focus page once FocusRuntime registers with FocusLink; until then, Search for the title.
             "focus.open" -> payload.optString("id").let { id ->
                 if (FocusLink.provider?.open(context, id) != true) FocusStore.list(context).firstOrNull { it.id == id }?.let { search(it.title) }
+            }
+            "focus.replay_swipe" -> {
+                val from = payload.optString("from").takeIf(String::isNotEmpty)
+                val step = payload.optInt("step")
+                main.post {
+                    if (nativeFocusSwipes && mayReplayFocusSwipe() && FocusRuntime.unlocked(context)) {
+                        val current = FocusTabs.snapshot(FocusStore.list(context), FocusRuntime.active.value)
+                        FocusTabs.neighbor(current, from, step)?.let { FocusRuntime.select(context, it.selected) }
+                    }
+                }
             }
             "home.shortcut" -> LumoBus.publish("home.shortcut", "id" to payload.optString("id").take(48))
             "home.capture" -> LumoBus.publish("home.capture")
