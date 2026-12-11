@@ -1,5 +1,11 @@
 package com.sudhansh6.lumo
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.add
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -124,7 +130,8 @@ fun DockedInput(
     focusRequester: FocusRequester? = null,
     maxLines: Int = 5,
     inputLabel: String? = null,
-    onImeComposition: ((Boolean) -> Unit)? = null
+    onImeComposition: ((Boolean) -> Unit)? = null,
+    enterSubmits: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -183,6 +190,13 @@ fun DockedInput(
                 .then(if (inputLabel != null) Modifier.semantics { contentDescription = inputLabel } else Modifier)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .onFocusChanged { state.focused = it.isFocused }
+                .then(if (enterSubmits) Modifier.onPreviewKeyEvent { event ->
+                    if (event.key != Key.Enter || event.isShiftPressed || field.composition != null) false
+                    else {
+                        if (event.type == KeyEventType.KeyUp) onSubmit()
+                        true
+                    }
+                } else Modifier)
                 // Pills use unscrolled text positions: draw them only while the text isn't scrolled sideways.
                 .drawBehind { layout?.takeIf { it.size.width <= size.width + 1f }?.let { chips.forEach { chip -> drawChip(it, chip) } } },
             visualTransformation = if (chips.isEmpty()) VisualTransformation.None else ChipText(chips),

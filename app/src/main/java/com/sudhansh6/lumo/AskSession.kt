@@ -105,9 +105,20 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                                       private val travel: AskTravelClient = PhoneTravel(context.applicationContext),
                                       private val workReader: AskWorkReader = PhoneWorkReader(context.applicationContext),
                                       private val phone: AskPhone = AskPhone(LocalAskPhone(context.applicationContext)),
-                                      private val decide: IntentDecide = IntentRuntime.decide(context.applicationContext)) {
+                                      private val decide: IntentDecide = IntentRuntime.decide(context.applicationContext),
+                                      private val prepareSubmittedSearch: suspend (Context, Long, String, String?) -> SubmittedSearch.Result? = SubmittedSearch::prepare,
+                                      private val canShowSubmittedSearch: () -> Boolean = { !context.applicationContext.phoneLocked() }) {
 
     private val app = context.applicationContext
+    internal var submittedSearch by mutableStateOf<SubmittedSearch.Result?>(null)
+        private set
+    private var searchPaint: Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>? = null
+    internal fun searchShown(turnId: Long) {
+        searchPaint?.takeIf { it.first == turnId }?.second?.complete(Unit)
+    }
+    internal fun hideSubmittedSearch() { submittedSearch = null }
+    internal fun openCurrentSearchFocus(id: String) { openFocus(id) }
+
     private val interfaceStore by lazy { UiConfigStore.shared(app.filesDir) }
     internal val noteWrites = AskNoteWrites()
     private var currentWork by mutableStateOf<Pair<Long, WorkReply>?>(null)
@@ -225,10 +236,10 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         private set
 
     internal fun openFocus(id: String, available: () -> List<Focus> = { FocusStore.list(app) }) {
-        if (focusScope?.id != id) available().firstOrNull { it.id == id }?.let { supersedeNote(); focusScope = it }
+        if (focusScope?.id != id) available().firstOrNull { it.id == id }?.let { supersedeNote(); submittedSearch = null; focusScope = it }
     }
 
-    internal fun detachFocus() { if (focusScope != null) supersedeNote(); focusScope = null }
+    internal fun detachFocus() { if (focusScope != null) { supersedeNote(); submittedSearch = null }; focusScope = null }
 
     /** Set by a long-press on a card item ("ask.follow"); AskScreen moves it into the field and clears it. */
     var followUp by mutableStateOf<String?>(null)
@@ -272,6 +283,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         followUp = null
         focusAction = null
         // Keep turn IDs monotonic so no old callback can write into a new chat.
+        submittedSearch = null
         turns = emptyList()
     }
 
@@ -320,9 +332,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     fun send(question: String) = submit(question, explicitlyTyped = true, fromField = true)
 
-    internal fun sendDraft(draft: AskDraft) = submit(draft.text, explicitlyTyped = true, fromField = true, privateDraft = draft.privatePhone)
+    internal fun sendDraft(draft: AskDraft) = submit(draft.text, explicitlyTyped = true, fromField = true, privateDraft = draft.privatePhone, runSearch = true)
 
-    private fun submit(question: String, explicitlyTyped: Boolean, fromField: Boolean = false, privateDraft: Boolean = false) {
+    private fun submit(question: String, explicitlyTyped: Boolean, fromField: Boolean = false, privateDraft: Boolean = false, runSearch: Boolean = false) {
         val text = question.trim()
         if (text.isEmpty() || busy || saving) return
         saveError = null
@@ -359,7 +371,10 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             text.startsWith(TestData.TEST_PREFIX) -> AskPhoneBlock.TEST_REQUEST
             else -> phone.blocked()
         } else null
-        answer(action, directFieldAction = fromField && explicitlyTyped, phoneBlock = phoneBlock)
+        if (runSearch) submittedSearch = null
+        answer(action, directFieldAction = fromField && explicitlyTyped, phoneBlock = phoneBlock,
+            searchFirst = runSearch && !privatePhone && action == null && !AskPhoneParser.privateText(text))
+
     }
 
     /** Re-asks the question before a failed reply. */
@@ -565,7 +580,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         }
     }
 
-    private fun answer(presetAction: AskLocalActionRegistry.Call? = null, directFieldAction: Boolean = false, phoneBlock: AskPhoneBlock? = AskPhoneBlock.HANDOFF, mode: AskMode = AskMode.STANDARD) {
+    private fun answer(presetAction: AskLocalActionRegistry.Call? = null, directFieldAction: Boolean = false, phoneBlock: AskPhoneBlock? = AskPhoneBlock.HANDOFF, mode: AskMode = AskMode.STANDARD, searchFirst: Boolean = false) {
         val history = turns
         val pending = AskTurn(nextId++, AskRole.LUMO, "", state = AskTurnState.PENDING, phonePrivate = history.last().phonePrivate, localOnly = history.last().phonePrivate)
         turns = history + pending
@@ -573,6 +588,21 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val turnFocus = focusScope
         val question = history.last()
         job = scope.launch {
+            if (searchFirst && !MindDeviceRuntime.accepts(question.text) &&
+                !MindLocalCheckpoint.receiptQuery(question.text)) {
+                val results = prepareSubmittedSearch(app, question.id, question.text, turnFocus?.id)
+                if (results != null && focusScope?.id == turnFocus?.id && canShowSubmittedSearch()) {
+                    val painted = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    searchPaint = question.id to painted
+                    try {
+                        submittedSearch = results
+                        // If the user closes the screen during search, a missing view must not strand the turn.
+                        kotlinx.coroutines.withTimeoutOrNull(800) { painted.await() }
+                    } finally {
+                        if (searchPaint?.first == question.id) searchPaint = null
+                    }
+                }
+            }
             if (presetAction == null && question.directlySubmitted && MindDeviceRuntime.accepts(question.text)) {
                 val result = MindDeviceRuntime.check(app)
                 replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }

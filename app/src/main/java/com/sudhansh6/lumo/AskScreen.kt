@@ -39,6 +39,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -92,6 +97,9 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
     val list = rememberLazyListState()
     val lastCardId = turns.lastOrNull { it.card != null }?.id
     val input = rememberDockedInputState()
+    val search = session.submittedSearch?.takeIf { it.focusId == focus?.id }
+    var composing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var draft by rememberSaveable(stateSaver = listSaver<AskDraft, Any>(
         save = { draft -> listOf(draft.savable().text) }, restore = { AskDraft(it[0] as String) }
     )) { mutableStateOf(AskDraft()) }
@@ -99,6 +107,12 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
     val active = LocalPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
+    LaunchedEffect(active, search?.turnId) {
+        if (active && search != null && !session.historyOpen) {
+            withFrameNanos { }
+            session.searchShown(search.turnId)
+        }
+    }
     val shield = active && (draft.privatePhone || turns.any { it.phonePrivate })
     // Like the keypad, do not leave an Android task snapshot of a contact/number. Respect existing window policy.
     DisposableEffect(context, shield) {
@@ -114,7 +128,9 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) leave() }
         lifecycle.addObserver(observer)
         val screenOff = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) { if (intent.action == Intent.ACTION_SCREEN_OFF) leave() }
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) { session.hideSubmittedSearch(); leave() }
+            }
         }
         if (active) ContextCompat.registerReceiver(context, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose {
@@ -131,7 +147,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         runCatching { fieldFocus.requestFocus() }
     }
     val submit = {
-        if (draft.text.isNotBlank() && !session.busy && !session.saving) {
+        if (active && draft.text.isNotBlank() && !composing && !session.busy && !session.saving) {
             input.dismiss()
             session.historyOpen = false
             session.sendDraft(draft)
@@ -175,7 +191,32 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 ) {
                     items(turns, key = { it.id }) { turn ->
                         when (turn.role) {
-                            AskRole.USER -> UserTurn(turn.text)
+                            AskRole.USER -> Column {
+                                UserTurn(turn.text)
+                                if (search?.turnId == turn.id) SubmittedSearchView(search, turn.text) { hit ->
+                                    input.dismiss()
+                                    scope.launch {
+                                        if (context.phoneLocked() || session.submittedSearch !== search ||
+                                            session.focusScope?.id != search.focusId) return@launch
+                                        val allowed = search.focusId?.let { id -> withContext(Dispatchers.IO) {
+                                            hit.id in FocusSearch.indexIds(FocusSearch.items(context, id))
+                                        } } ?: true
+                                        if (!allowed || context.phoneLocked() || session.submittedSearch !== search ||
+                                            session.focusScope?.id != search.focusId) return@launch
+                                        when {
+                                            SearchOpen.isPage(hit) -> NotesRoute.open(hit.id)
+                                            SearchOpen.isJournal(hit) -> {
+                                                val day = withContext(Dispatchers.IO) {
+                                                    SearchOpen.day(hit, { id -> NoteStore.loadBlock(context, id)?.createdAt })
+                                                }
+                                                if (!context.phoneLocked() && session.submittedSearch === search &&
+                                                    session.focusScope?.id == search.focusId) NotesRoute.openDay(day ?: LocalDate.now())
+                                            }
+                                            else -> SearchRepository.launch(context, hit)
+                                        }
+                                    }
+                                }
+                            }
                             AskRole.LUMO -> LumoTurn(turn, showCard = turn.id == lastCardId || turn.card?.typed == null && turn.edit == null, session = session)
                         }
                     }
@@ -190,14 +231,17 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 draft = draft.edited(it, phoneReview = turns.lastOrNull()?.let { t -> session.phoneAction(t.id) } != null)
             },
             onSubmit = submit,
-            placeholder = if (focus == null) "Ask anything" else "Ask about this focus",
+            placeholder = if (focus == null) "Search or ask" else "Search or ask about this Focus",
+            inputLabel = "Search or ask",
+            onImeComposition = { composing = it },
+            enterSubmits = true,
             state = input,
             focusRequester = fieldFocus,
             trailing = {
                 when {
                     session.saving -> Unit
                     session.busy -> DockedInputButton(AskIcons.stop, "Stop", LumoPalette.TintFill, LumoPalette.Tint, session::stop)
-                    draft.text.isNotBlank() -> DockedInputButton(AskIcons.send, "Send", LumoPalette.Tint, LumoPalette.Canvas, submit)
+                    draft.text.isNotBlank() && !composing -> DockedInputButton(AskIcons.send, "Send", LumoPalette.Tint, LumoPalette.Canvas, submit)
                     focus == null -> DockedInputButton(LumoIcons.mic, "Talk to Lumo", Color.Transparent, LumoPalette.Label2) {
                         input.dismiss()
                         session.historyOpen = false
@@ -207,6 +251,18 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun SubmittedSearchView(result: SubmittedSearch.Result, query: String, onOpen: (SearchHit) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset, vertical = LumoSpace.small)) {
+        LumoComponents.SectionHeader("Search results")
+        if (result.hits.isEmpty()) Text(if (result.unavailable) "Local search wasn’t available." else "No local matches.",
+            style = LumoType.footnote, color = LumoPalette.Label2)
+        else LumoComponents.InsetGroup {
+            result.hits.forEach { hit -> SearchResultRow(hit, query) { onOpen(hit) } }
+        }
     }
 }
 

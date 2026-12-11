@@ -301,12 +301,14 @@ fun ShellScaffold(
                         onNewNote = { navigate(ShellIntent.NoteFromSearch) },
                         onPastChats = { ask.historyOpen = true; navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK))) },
                         initialFocus = searchByTap,
-                        // "New note: '<text>'": the line goes to the end of today, then Notes opens there to keep writing.
-                        onNoteWith = { text ->
-                            scope.launch {
-                                withContext(Dispatchers.IO) { runCatching { QuickNote.append(context.applicationContext, text) } }
-                                notes.openToWrite()
-                                navigate(ShellIntent.NoteFromSearch)
+                        onSubmitQuery = { draft, acrossSources ->
+                            if (ask.busy || ask.saving) false else {
+                                if (acrossSources) ask.detachFocus()
+                                else FocusRuntime.active.value?.let(ask::openCurrentSearchFocus)
+                                ask.historyOpen = false
+                                navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK)))
+                                ask.sendDraft(draft)
+                                true
                             }
                         }
                     )
