@@ -11,11 +11,13 @@
   // A dedicated sign-in URL, visible credential form, or explicit gate can block reading.
   const presented = (el) => visible(el) && !el.closest('[aria-hidden="true"], [inert], [hidden]');
   const authPath = (path) => /\/(log-?in|sign-?in|signin)(\/|$)|\/auth\/?$/i.test(path);
-  const label = (el) => (el.getAttribute('aria-label') || text(el)).replace(/\s+/g, ' ').trim();
+  const labels = (el) => [el.getAttribute('aria-label'), text(el)].filter(Boolean)
+    .map((value) => value.replace(/\s+/g, ' ').replace(/\s*[›»›→>]+\s*$/, '').trim());
+  const hasLabel = (el, pattern) => labels(el).some((value) => pattern.test(value));
   const authLabel = /^(?:(?:hello|welcome)(?:[,!]|\s)*\s*)?(?:log ?in|sign ?in)(?:\s+(?:(?:to|for)\b.{1,80}|account|my account|account (?:menu|& lists)))?$/i;
   const gateLabel = /^(?:please\s+)?(?:sign ?in|log ?in)\s+(?:to (?:continue|access|view|see)|required\b)|^(?:sign ?in|log ?in) required[.!]?$/i;
   const controls = Array.from(document.querySelectorAll('a[href], button, [role="button"]')).slice(0, 500)
-    .filter((el) => presented(el) && authLabel.test(label(el)));
+    .filter((el) => presented(el) && hasLabel(el, authLabel));
   function pointsToAuth(el) {
     const href = el.getAttribute('href');
     if (!href) return false;
@@ -30,7 +32,7 @@
       Array.from(form.querySelectorAll('input[type="submit"]')).some((el) => presented(el) && authLabel.test(el.value.trim()))));
   const primary = document.querySelector('main,[role="main"]') || document.body;
   const gateHeading = primary && Array.from(primary.querySelectorAll('h1,h2,[role="heading"]')).slice(0, 50)
-    .some((el) => presented(el) && gateLabel.test(label(el)) && !el.closest('article'));
+    .some((el) => presented(el) && hasLabel(el, gateLabel) && !el.closest('article'));
   const gateControl = controls.some((el) => primary && primary.contains(el) && !el.closest('article'));
   const qr = Array.from(document.querySelectorAll('canvas[aria-label], img[alt], [role="img"][aria-label]')).slice(0, 100)
     .some((el) => presented(el) && /\bqr\b/i.test(el.getAttribute('aria-label') || el.getAttribute('alt') || '') &&
@@ -42,7 +44,7 @@
   const accountChrome = 'header, nav, [role="navigation"], [role="banner"]';
   const signInAvailable = !loggedOut && controls.some((el) =>
     !el.closest('article, footer, [role="contentinfo"]') &&
-    (el.closest(accountChrome) || pointsToAuth(el) && gateControl && gateLabel.test(label(el))));
+    (el.closest(accountChrome) || pointsToAuth(el) && gateControl && hasLabel(el, gateLabel)));
 
   const page = {
     ready: document.readyState === 'complete' && bodyText.length > 0,

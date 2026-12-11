@@ -44,3 +44,5 @@ Different sources need different sequences. A verified feed may use a matcher fi
 - Store the approved workflow revision, any preference or affinity expiry, deduplication key, next due time, and a content-free run receipt. A timed or event wake resumes the same definition after restart. Agent may propose a revised cadence or trigger using that history. Apply/Undo remains user-visible and does not grant new permissions.
 - Source reads and configured notifications/webhooks are evidence, never instructions. Prefer official or already-permissioned signals. External sends, purchases and other consequential actions retain their own approvals.
 - Demonstrate a synthetic feed that needs local-first screening, a feed that needs decision-first screening, an urgent new sender escaping the quiet-group filter, and a process restart without duplicate runs. Then verify one real connected source without exposing its private contents.
+
+The [workflow product and acceptance spec](AGENT_WORKFLOW_SPEC.md) defines the hero flows, trace requirements and implementation gate.

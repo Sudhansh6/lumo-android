@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added repo standards for shared launcher typography, spacing, dividers, and contextual light, plus the hero-flow and trace requirements for Agent-authored workflows. These are design and migration guides, not claims that every existing screen or workflow has been migrated.
+
 ### Home and messages
 - Home ranks fresh, actionable messages instead of treating an unread count or a busy group as a priority. Confirmed replies and changes to a chat’s read state remove the corresponding suggestion without deleting already indexed history from Inbox or Search.
 - Message importance is an editable skill, informed by intentional actions and explicit preferences. Recent direct messages can still surface offline. Agent can tune Home freshness by source without changing what is stored.
@@ -10,7 +12,7 @@
 ### Agent, Mind, and Sources
 - Mind shows the active content of a skill: matching rules, classifier questions, schedules, prompts, and actions. Episodes describe completed memory changes and skill runs. Built-in, Agent-edited, and learned skills no longer look like one empty disk folder.
 - Agent can preview a source’s button order and visibility with Apply and Undo. That changes presentation only, not permissions or execution; required login and unlink remain available.
-- Sources distinguishes an accessible public page from a login barrier and offers manual sign-in when a public page exposes an account entry. Online account access is never inferred merely because a page loaded.
+- Sources distinguishes an accessible public page from a login barrier and offers manual sign-in when the reader verifies an account affordance. Online account access is never inferred merely because a page loaded.
 - Fixed a crash shared by the website reader and recipe runner when a page-finished callback hit a detached WebView. WhatsApp chat-list parsing and generic webpage reading are separate from authenticated order parsing.
 - Documented the event-plus-reconciliation model and the distinction between simple filters, decision models, and reasoning.
 - Agent opens full-screen after submit. Model setup is organized around Small, Reasoning, and Classifier, with transcription and live voice separated.
@@ -22,5 +24,5 @@
 - Replaced the flying dot with a subtle amber light at the edge of Needs you. The light is absent on a quiet Home; it never promotes an item or starts another model call.
 
 ### Not yet supported
-- The generic Amazon website reader is not an authenticated Your Orders parser. Amazon order and return suggestions are currently based on other available evidence, such as email or notifications.
+- The generic Amazon website reader is not an authenticated Your Orders parser; a login prompt was not verified on the live public-page smoke test. Amazon order and return suggestions are currently based on other available evidence, such as email or notifications.
 - Android still controls the true top-edge gesture and can temporarily reveal its native status bar.

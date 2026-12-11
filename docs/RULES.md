@@ -72,6 +72,8 @@ Consequential actions (send, pay, book, change a source's data, delete) always s
 
 ## 7. Design
 
+Use [the visual system standard](design/LUMO_VISUAL_SYSTEM.md) and the shared tokens for any new or changed screen. Verify type roles, text-rail dividers, semantic groups, contrast, reduced motion, hit targets, and keyboard behavior before publishing.
+
 - One scheme, from `docs/DESIGN_TOKENS.md` through `LumoTheme`: no hard-coded colours, sizes or durations. Light and dark both supported.
 - Home answers "what needs me?" in about four rows. Every row can be dismissed (swipe or ⋯ → Not now). One primary action per row.
 - Gestures: top pull on Home → Notifications/Controls; pull a sheet down → back to Home; bottom pill → Notes; side edges → system back.

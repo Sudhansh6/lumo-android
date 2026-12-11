@@ -1,5 +1,7 @@
 # Lumo design language v2 (supervisor-owned; implement exactly)
 
+Use the [visual system standard](design/LUMO_VISUAL_SYSTEM.md) for semantic roles, hierarchy, group/divider ownership, accessible contrast, and motion. This file defines the token values. Where an older screen example conflicts with the visual system, use the newer standard for changes.
+
 > **Binding:** before any UI work, read `docs/research/PATTERNS.md` §12 (pattern language P1–P18 + cross-cutting don'ts) and the source sections for your surface. Pattern names are the shared vocabulary; ready notes list the patterns applied, and review checks them.
 
 This is THE design language: principles, tokens, components, motion, copy and the review checklist. Every chat that touches UI reads it (skill `lumo-design`). Visual references: docs/research/PATTERNS.md.

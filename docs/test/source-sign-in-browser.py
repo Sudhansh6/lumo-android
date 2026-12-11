@@ -14,6 +14,8 @@ host = "https://fixture.example.test"
 auth_link = '<a href="/auth/signin">Hello, sign in</a>'
 cases = [
     ("public storefront", "/", f"<header>{auth_link}</header><main><h1>Club shop</h1><p>Public catalog.</p></main>", {}, False, True),
+    ("navigation name can mask visible sign-in copy", "/", '<nav><a href="/account/signin" aria-label="Account menu">Sign in ›</a></nav><main>Public catalog.</main>', {}, False, True),
+    ("generic account affordance alone is not sign-in", "/", '<nav><a href="/account" aria-label="Account menu">Your account ›</a></nav><main>Public catalog.</main>', {}, False, False),
     ("public store with a sign-in-looking article", "/news", "<article><h1>Sign in to continue reading</h1><a href='/signin'>Sign in</a><p>Sample text.</p></article>", {}, False, False),
     ("authenticated account omits login control", "/account/orders", '<header><a href="/signout">Sign out</a></header><main><h1>Your items</h1><p>Test delivery.</p></main>', {}, False, False),
     ("sign-in route", "/ap/signin", '<main><h1>Welcome</h1><form><input type="email"><button>Continue</button></form></main>', {}, True, False),
@@ -29,7 +31,7 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch(executable_path=args.chromium, args=["--no-sandbox"])
     page = browser.new_page()
     for name, path, html, hints, blocked, optional in cases:
-        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=html))
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
         page.goto(host + path)
         output = page.evaluate("var LUMO_HINTS = " + json.dumps(hints) + ";\n" + script)
         assert output["loggedOut"] == blocked, (name, "blocked", output.get("loggedOut"))
