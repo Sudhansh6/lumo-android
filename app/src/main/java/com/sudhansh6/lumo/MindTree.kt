@@ -1,87 +1,39 @@
 package com.sudhansh6.lumo
 
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 
 /** One row of Lumo's mind → Skills. [kind] picks the editor; [suggested] gets the lilac dot and sorts first. */
 internal data class MindSkillRow(val kind: Kind, val id: String, val title: String, val detail: String, val suggested: Boolean) {
     enum class Kind { HOME, LEARNED, RECIPE }
 }
 
-/** Display helpers for Settings → Lumo's mind over C·2's [MindReadModel]. Pure, so they're unit-tested on the JVM. */
+/** A local receipt contains the time and action kind, never memory text or skill inputs. */
+internal data class MindActivityReceipt(val at: Instant, val action: String, val source: MindSource?)
+
+/** Display helpers for Settings → Lumo’s mind over [MindReadModel]. */
 internal object MindTree {
-    fun depth(file: MindFile): Int = file.relativePath.count { it == '/' }
-    fun name(file: MindFile): String = file.relativePath.substringAfterLast('/')
+    private val dayFile = Regex("""episodes/\d{4}-\d{2}-\d{2}\.md""")
 
-    /** Rows visible when only [expanded] folders are open; a closed folder hides everything beneath it. */
-    fun visible(files: List<MindFile>, expanded: Set<String>): List<MindFile> {
-        val out = mutableListOf<MindFile>()
-        var hiddenBelow = Int.MAX_VALUE
-        for (file in files) {
-            val depth = depth(file)
-            if (depth > hiddenBelow) continue
-            hiddenBelow = Int.MAX_VALUE
-            out += file
-            if (file.isDirectory && file.relativePath !in expanded) hiddenBelow = depth
+    fun activityDays(files: List<MindFile>): List<String> = files.asSequence()
+        .filter { !it.isDirectory && dayFile.matches(it.relativePath) }
+        .map { it.relativePath }.distinct().sortedDescending().take(7).toList()
+
+    fun activityReceipts(text: String): List<MindActivityReceipt> = text.lineSequence().mapNotNull { line ->
+        if (!line.startsWith("- ")) return@mapNotNull null
+        val fields = line.removePrefix("- ").split(" | ")
+        if (fields.size != 5 || fields[1] != "action" || fields[4] != "completed") return@mapNotNull null
+        val at = runCatching { Instant.parse(fields[0]) }.getOrNull() ?: return@mapNotNull null
+        val action = when (fields[2]) {
+            "memory_added" -> "Memory added"
+            "memory_updated" -> "Memory updated"
+            "memory_forgotten" -> "Memory forgotten"
+            "skill_run" -> "Skill completed"
+            else -> return@mapNotNull null
         }
-        return out
-    }
-
-    fun size(bytes: Long): String = when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-        else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-    }
-
-    const val EPISODES_DESCRIPTION = "A local log of requested memory changes and successful skill runs. It saves the event and time, not what was remembered or what a skill did."
-    const val SKILL_FILES_DESCRIPTION = "The Skills list includes built-in and Agent-authored skills. This folder only holds files for learned routines saved on this phone."
-
-    fun fileMeta(file: MindFile, all: List<MindFile>): String {
-        if (!file.isDirectory) return size(file.sizeBytes)
-        val children = all.filter { it.relativePath.substringBeforeLast('/', "") == file.relativePath }
-        return when (file.relativePath) {
-            "skills" -> {
-                val count = children.count { it.isDirectory }
-                if (count == 0) "No learned files" else if (count == 1) "1 local folder" else "$count local folders"
-            }
-            "episodes" -> {
-                val count = children.count { !it.isDirectory && it.relativePath.endsWith(".md") }
-                if (count == 0) "No activity yet" else if (count == 1) "1 day" else "$count days"
-            }
-            else -> if (children.size == 1) "1 item" else "${children.size} items"
-        }
-    }
-
-    fun episodeBody(text: String, zone: ZoneId = ZoneId.systemDefault()): String {
-        val formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withZone(zone)
-        val entries = text.lineSequence().mapNotNull { line ->
-            if (!line.startsWith("- ")) return@mapNotNull null
-            val fields = line.removePrefix("- ").split(" | ")
-            if (fields.size != 5 || fields[1] != "action" || fields[4] != "completed") return@mapNotNull null
-            val time = runCatching { Instant.parse(fields[0]) }.getOrNull() ?: return@mapNotNull null
-            val action = when (fields[2]) {
-                "memory_added" -> "Memory added"
-                "memory_updated" -> "Memory updated"
-                "memory_forgotten" -> "Memory forgotten"
-                "skill_run" -> "Skill completed"
-                else -> return@mapNotNull null
-            }
-            val source = MindSource.entries.firstOrNull { it.name == fields[3] }?.let(::sourceLabel)
-            "- ${formatter.format(time)} · $action" + (source?.let { " · $it" } ?: "")
-        }.joinToString("\n")
-        return if (entries.isBlank()) "No recorded activity on this day." else "$EPISODES_DESCRIPTION\n\n$entries"
-    }
-
-    /** Markdown body without a leading `---` front-matter block. */
-    fun body(text: String): String {
-        if (!text.startsWith("---")) return text
-        val end = text.indexOf("\n---", 3).takeIf { it > 0 } ?: return text
-        val next = text.indexOf('\n', end + 1)
-        return if (next < 0) "" else text.substring(next + 1)
-    }
+        val source = MindSource.entries.firstOrNull { it.name == fields[3] }
+        if (source == null && (fields[3] != "NONE" || fields[2] != "skill_run")) return@mapNotNull null
+        MindActivityReceipt(at, action, source)
+    }.toList()
 
     /** Hand-backs first, then the fixed role order. */
     fun agents(agents: List<MindAgent>): List<MindAgent> =

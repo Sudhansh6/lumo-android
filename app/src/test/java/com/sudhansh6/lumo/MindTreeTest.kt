@@ -7,64 +7,29 @@ class MindTreeTest {
     private fun dir(path: String, bytes: Long = 0) = MindFile(path, bytes, isDirectory = true, readOnly = false)
     private fun file(path: String, bytes: Long = 1) = MindFile(path, bytes, isDirectory = false, readOnly = false)
 
-    private val tree = listOf(
-        dir("docs", 8), file("docs/RULES.md", 5), dir("docs/tasks", 3), file("docs/tasks/L.md", 3),
-        dir("memories"), dir("memories/people"), dir("skills")
-    )
-
     @Test
-    fun closedFoldersHideEverythingBeneath() {
-        assertEquals(listOf("docs", "memories", "skills"), MindTree.visible(tree, emptySet()).map { it.relativePath })
-        assertEquals(listOf("docs", "docs/RULES.md", "docs/tasks", "memories", "skills"), MindTree.visible(tree, setOf("docs")).map { it.relativePath })
-        assertEquals(listOf("docs", "memories", "skills"), MindTree.visible(tree, setOf("docs/tasks")).map { it.relativePath })
-        assertEquals(tree.map { it.relativePath }, MindTree.visible(tree, setOf("docs", "docs/tasks", "memories")).map { it.relativePath })
+    fun activityFindsOnlyRecentReceiptDaysNotFilesFromOtherSections() {
+        val days = (1..9).map { file("episodes/2026-12-0$it.md") }
+        val inputs = days + listOf(dir("episodes/2026-12-10.md"), file("skills/2026-12-11.md"),
+            file("episodes/folder/2026-12-12.md"), file("episodes/private.md"), days.last())
+        assertEquals((9 downTo 3).map { "episodes/2026-12-0$it.md" }, MindTree.activityDays(inputs))
     }
 
     @Test
-    fun depthAndNameComeFromThePath() {
-        assertEquals(2, MindTree.depth(file("docs/tasks/L.md")))
-        assertEquals(0, MindTree.depth(dir("docs")))
-        assertEquals("L.md", MindTree.name(file("docs/tasks/L.md")))
-    }
-
-    @Test
-    fun sizesUseOneDecimal() {
-        assertEquals("512 B", MindTree.size(512))
-        assertEquals("3.4 KB", MindTree.size(3482))
-        assertEquals("1.5 MB", MindTree.size(1572864))
-    }
-
-    @Test
-    fun mindFoldersReportActualContentsNotTheSizeOfAnotherProjection() {
-        val skills = dir("skills")
-        val episodes = dir("episodes")
-        assertEquals("No learned files", MindTree.fileMeta(skills, listOf(skills)))
-        assertEquals("1 local folder", MindTree.fileMeta(skills, listOf(skills, dir("skills/routine"), file("skills/routine/SKILL.md", 20))))
-        assertEquals("No activity yet", MindTree.fileMeta(episodes, listOf(episodes)))
-        assertEquals("1 day", MindTree.fileMeta(episodes, listOf(episodes, file("episodes/2026-12-11.md", 70))))
-        assertEquals("2 items", MindTree.fileMeta(dir("docs"), tree))
-    }
-
-    @Test
-    fun episodeViewerOnlyPresentsKnownContentFreeReceipts() {
-        val zone = java.time.ZoneId.of("UTC")
-        val receipt = MindTree.episodeBody("""
+    fun activityPresentsOnlyKnownCompletedContentFreeReceipts() {
+        val receipt = MindTree.activityReceipts("""
             # Episodes
             - 2026-12-11T06:15:07Z | action | memory_added | ASK | completed
             - 2026-12-11T06:27:10Z | action | skill_run | NONE | completed
             - 2026-12-11T06:29:07Z | action | [Test] private content | NONE | completed
-        """.trimIndent(), zone)
-        org.junit.Assert.assertTrue(receipt.contains("Memory added · Agent"))
-        org.junit.Assert.assertTrue(receipt.contains("Skill completed"))
-        org.junit.Assert.assertFalse(receipt.contains("private content"))
-        assertEquals("No recorded activity on this day.", MindTree.episodeBody("# Episodes", zone))
-    }
-
-    @Test
-    fun bodyDropsFrontMatterOnly() {
-        assertEquals("Sister.\n", MindTree.body("---\ntitle: Asha\nstatus: suggested\n---\nSister.\n"))
-        assertEquals("# Plain\n", MindTree.body("# Plain\n"))
-        assertEquals("---\nunterminated", MindTree.body("---\nunterminated"))
+            - 2026-12-11T06:30:07Z | action | memory_added | [Test] private content | completed
+            - 2026-12-11T06:31:07Z | action | skill_run | NONE | failed
+            - 2026-12-11T06:32:07Z | action | skill_run | NONE | completed | [Test] private content
+        """.trimIndent())
+        assertEquals(listOf("Memory added", "Skill completed"), receipt.map { it.action })
+        assertEquals(listOf(MindSource.ASK, null), receipt.map { it.source })
+        assertEquals(java.time.Instant.parse("2026-12-11T06:15:07Z"), receipt.first().at)
+        assertEquals(emptyList<MindActivityReceipt>(), MindTree.activityReceipts("# Episodes"))
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.sudhansh6.lumo
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,14 +14,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -37,15 +32,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,8 +43,10 @@ private sealed interface MindPage {
     data object Home : MindPage
     data object WorkflowRuns : MindPage
     data object UsbCompanion : MindPage
-    /** A file under files/mind (a bundled doc or SKILL.md), read on open. */
-    data class Doc(val title: String, val path: String) : MindPage
+    data object Activity : MindPage
+    data object Learning : MindPage
+    data object Skills : MindPage
+    data object Diagnostics : MindPage
     data class Memory(val id: String) : MindPage
     data class Skill(val kind: MindSkillRow.Kind, val id: String, val suggested: Boolean, val title: String) : MindPage
     data class System(val path: String) : MindPage
@@ -65,7 +56,7 @@ private sealed interface MindPage {
 private data class SkillSources(val home: List<Skill> = emptyList(), val pending: List<Skill> = emptyList(),
     val recipes: List<Pair<Recipe, String>> = emptyList(), val homePlace: String = "", val learnedUndo: Boolean = false)
 
-/** Settings → Lumo's mind: Memories (what Lumo knows), Skills (what Lumo does), and Files (including the bundled docs). */
+/** Settings → Lumo’s mind: what it did, what it learned, and the skills it can use. */
 @Composable
 fun MindScreen(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -100,16 +91,29 @@ fun MindScreen(onClose: () -> Unit) {
         label = "mind"
     ) { page ->
         when (page) {
-            MindPage.Home -> MindHome(model, sources, skills, onBack = onClose, open = push,
-                onUndoLearned = { learnedUndo = it }, workflowRuns = config.config.nativeNoticeWorkflows.isNotEmpty())
-            MindPage.WorkflowRuns -> MindWorkflowRuns(config, pop)
-            MindPage.UsbCompanion -> MindUsbCompanionScreen(pop)
-            is MindPage.Doc -> MindDoc(page.title, onBack = pop) {
-                val content = MindRuntime.readFile(context, page.path)
-                if (page.path.startsWith("episodes/")) {
-                    if (content == null) "This activity log is unavailable." else MindTree.episodeBody(content)
-                } else MindTree.body(content.orEmpty())
+            MindPage.Home -> MindHome(model, skills, onBack = onClose, open = push)
+            MindPage.Activity -> MindActivity(model, config.config.nativeNoticeWorkflows.isNotEmpty(), pop, push)
+            MindPage.Learning -> MindLearning(model, sources, pop, push) { learnedUndo = it }
+            MindPage.Skills -> LumoPage("Skills", onBack = pop) {
+                MindSection("What Lumo can do") {
+                    if (skills.isEmpty()) MindEmpty(if (model == null) "Loading…" else "No skills available.")
+                    skills.forEachIndexed { i, row ->
+                        if (i > 0) MindDivider()
+                        MindEntryRow(row.title, row.detail, suggested = row.suggested) {
+                            openSkill(row, push)
+                        }
+                    }
+                }
             }
+            MindPage.WorkflowRuns -> MindWorkflowRuns(config, pop)
+            MindPage.Diagnostics -> if (BuildConfig.DEBUG) {
+                LumoPage("Developer diagnostics", onBack = pop) {
+                    MindSection("Test tools") {
+                        MindNavRow("Pi Durable USB pilot") { push(MindPage.UsbCompanion) }
+                    }
+                }
+            }
+            MindPage.UsbCompanion -> if (BuildConfig.DEBUG) MindUsbCompanionScreen(pop)
             is MindPage.Memory -> model?.memories?.firstOrNull { it.id == page.id }.let { memory ->
                 LumoPage(memory?.title.orEmpty(), onBack = pop) { memory?.let { MindMemoryEditor(it, pop) } }
             }
@@ -196,32 +200,91 @@ private fun MindWorkflowRuns(config: UiConfigSnapshot, onBack: () -> Unit) {
     }
 }
 
-@Composable
-private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<MindSkillRow>, onBack: () -> Unit, open: (MindPage) -> Unit,
-    onUndoLearned: (Boolean) -> Unit, workflowRuns: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(setOf<String>()) }
-    var note by remember { mutableStateOf<String?>(null) }
-    val files = model?.files.orEmpty()
-    val line = model?.let { if (it.learningPaused) "Learning is paused" else summary(it.memories.size, skills.size) }
-    LumoPage("Lumo's mind", onBack = onBack, subtitle = line) {
-        if (model?.advancedLearningEnabled == true && model.agents.isNotEmpty()) {
-            MindSection("Learning") { MindLearningControls(model) }
-        }
+private fun openSkill(row: MindSkillRow, open: (MindPage) -> Unit) =
+    open(MindPage.Skill(row.kind, row.id, row.suggested, row.title))
 
-        val agents = MindTree.agents(model?.agents.orEmpty())
-        if (agents.isNotEmpty()) MindSection("Working for you") {
-            agents.forEachIndexed { i, agent ->
+@Composable
+private fun MindHome(model: MindReadModel?, skills: List<MindSkillRow>, onBack: () -> Unit, open: (MindPage) -> Unit) {
+    val waiting = MindTree.agents(model?.agents.orEmpty()).filter { it.state == MindAgentState.WAITING_FOR_YOU }
+    val suggestions = skills.filter { it.suggested }
+    LumoPage("Lumo's mind", onBack = onBack) {
+        if (waiting.isNotEmpty() || suggestions.isNotEmpty()) MindSection("Needs your attention") {
+            waiting.forEachIndexed { i, agent ->
+                if (i > 0) MindDivider()
+                MindInfoRow(agent.title, agent.statusSentence, mark = true)
+            }
+            suggestions.forEachIndexed { i, row ->
+                if (i > 0 || waiting.isNotEmpty()) MindDivider()
+                MindEntryRow(row.title, row.detail, suggested = true) { openSkill(row, open) }
+            }
+        }
+        MindSection("Overview") {
+            MindEntryRow("Activity", "Recent work and what changed", false) { open(MindPage.Activity) }
+            MindDivider()
+            MindEntryRow("Learning", if (model?.learningPaused == true) "Paused" else "Saved memories and learning controls", false) {
+                open(MindPage.Learning)
+            }
+            MindDivider()
+            MindEntryRow("Skills", "Routines, Home behavior and source readers", false) { open(MindPage.Skills) }
+        }
+        if (BuildConfig.DEBUG) MindSection("Developer") {
+            MindNavRow("Developer diagnostics") { open(MindPage.Diagnostics) }
+        }
+    }
+}
+
+@Composable
+private fun MindActivity(model: MindReadModel?, workflowRuns: Boolean, onBack: () -> Unit, open: (MindPage) -> Unit) {
+    val context = LocalContext.current
+    val days = MindTree.activityDays(model?.files.orEmpty())
+    var receipts by remember(days) { mutableStateOf<List<MindActivityReceipt>?>(null) }
+    LaunchedEffect(model, days) {
+        receipts = withContext(Dispatchers.IO) {
+            if (context.phoneLocked()) emptyList() else days.flatMap { path ->
+                MindTree.activityReceipts(MindRuntime.readFile(context, path).orEmpty())
+            }.sortedByDescending { it.at }.take(24).takeUnless { context.phoneLocked() }.orEmpty()
+        }
+    }
+    val workers = MindTree.agents(model?.agents.orEmpty()).filter { it.state == MindAgentState.RUNNING || it.state == MindAgentState.WAITING_FOR_YOU }
+    LumoPage("Activity", onBack = onBack, subtitle = "On this phone") {
+        if (workers.isNotEmpty()) MindSection("In progress") {
+            workers.forEachIndexed { i, agent ->
                 if (i > 0) MindDivider()
                 MindInfoRow(agent.title, agent.statusSentence, mark = agent.state == MindAgentState.WAITING_FOR_YOU)
             }
         }
-
-        MindNavRow("Pi Durable companion") { open(MindPage.UsbCompanion) }
-
+        MindSection("Recent changes") {
+            when {
+                context.phoneLocked() -> MindEmpty("Unlock this phone to see activity.")
+                model == null || receipts == null -> MindEmpty("Loading…")
+                receipts.orEmpty().isEmpty() -> MindEmpty("No memory changes or completed skills recorded yet.")
+                else -> receipts.orEmpty().forEachIndexed { i, receipt ->
+                    if (i > 0) MindDivider()
+                    val detail = listOfNotNull(shortDate(receipt.at.toEpochMilli()), receipt.source?.let(MindTree::sourceLabel)).joinToString(" · ")
+                    MindInfoRow(receipt.action, detail, mark = false)
+                }
+            }
+        }
         if (workflowRuns) MindSection("Workflows") {
             MindNavRow("Recent workflow runs") { open(MindPage.WorkflowRuns) }
+        }
+    }
+}
+
+@Composable
+private fun MindLearning(model: MindReadModel?, sources: SkillSources, onBack: () -> Unit, open: (MindPage) -> Unit,
+    onUndoLearned: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var note by remember { mutableStateOf<String?>(null) }
+    LumoPage("Learning", onBack = onBack) {
+        if (model?.advancedLearningEnabled == true && model.agents.isNotEmpty()) {
+            MindSection("Learning controls") { MindLearningControls(model) }
+            MindSection("Your instructions") {
+                MindNavRow("Standing rules") { open(MindPage.System("system/rules.md")) }
+                MindDivider()
+                MindNavRow("Profile") { open(MindPage.System("system/profile.md")) }
+            }
         }
 
         MindSection("Memories") {
@@ -253,124 +316,12 @@ private fun MindHome(model: MindReadModel?, sources: SkillSources, skills: List<
         }
         note?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
 
-        MindSection("Skills") {
-            if (skills.isEmpty()) MindEmpty(if (model == null) "Loading…" else "No skills available.")
-            skills.forEachIndexed { i, row ->
-                if (i > 0) MindDivider()
-                MindEntryRow(row.title, row.detail, suggested = row.suggested) { open(MindPage.Skill(row.kind, row.id, row.suggested, row.title)) }
-            }
-        }
-
-        MindSection("Files") {
-            val rows = MindTree.visible(files, expanded)
-            if (rows.isEmpty()) MindEmpty(if (model == null) "Loading…" else "No files yet")
-            rows.forEachIndexed { i, file ->
-                if (i > 0) MindDivider()
-                MindFileRow(file, MindTree.fileMeta(file, files), open = file.relativePath in expanded) {
-                    if (file.isDirectory) expanded = if (file.relativePath in expanded) expanded - file.relativePath else expanded + file.relativePath
-                    else if (file.relativePath in setOf("system/profile.md", "system/rules.md")) open(MindPage.System(file.relativePath))
-                    else if (file.relativePath.endsWith(".md")) open(MindPage.Doc(MindTree.name(file), file.relativePath))
-                }
-                if (file.isDirectory && file.relativePath in expanded) {
-                    when (file.relativePath) {
-                        "skills" -> MindEmpty(MindTree.SKILL_FILES_DESCRIPTION)
-                        "episodes" -> MindEmpty(MindTree.EPISODES_DESCRIPTION)
-                    }
-                }
-            }
-        }
     }
 }
 
 private fun shortDate(millis: Long): String =
     java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.getDefault())
         .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()))
-
-/** Read-only Markdown: headings, bullets, to-dos, quotes, bold, and code/table lines in monospace. [load] runs on IO. */
-@Composable
-private fun MindDoc(title: String, onBack: () -> Unit, load: suspend () -> String) {
-    var lines by remember(title) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(title) { lines = withContext(Dispatchers.IO) { load().lines() } }
-    LumoPage(title, onBack = onBack, scroll = false) {
-        LazyColumn(Modifier.weight(1f), contentPadding = pageBottomPadding(), verticalArrangement = Arrangement.spacedBy(LumoSpace.tight)) {
-            val current = lines
-            when {
-                current == null -> item { Text("Loading…", style = LumoType.subhead, color = LumoPalette.Label2) }
-                current.all { it.isBlank() } -> item { Text("This file is empty.", style = LumoType.subhead, color = LumoPalette.Label2) }
-                else -> {
-                    val fenced = fencedLines(current)
-                    items(current.indices.toList()) { i -> MarkdownRow(current[i], fenced[i]) }
-                }
-            }
-        }
-    }
-}
-
-private fun fencedLines(lines: List<String>): BooleanArray {
-    val out = BooleanArray(lines.size)
-    var inFence = false
-    lines.forEachIndexed { i, line ->
-        val fence = line.trimStart().startsWith("```")
-        out[i] = inFence || fence
-        if (fence) inFence = !inFence
-    }
-    return out
-}
-
-@Composable
-private fun MarkdownRow(raw: String, fenced: Boolean) {
-    val trimmed = raw.trimStart()
-    when {
-        fenced || trimmed.startsWith("|") -> {
-            if (!trimmed.startsWith("```")) Text(raw, style = LumoType.footnote.copy(fontFamily = FontFamily.Monospace), color = LumoPalette.Label2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        raw.isBlank() -> Spacer(Modifier.heightIn(min = LumoSpace.compact))
-        trimmed.startsWith("#") -> {
-            val level = trimmed.takeWhile { it == '#' }.length
-            val style = when (level) { 1 -> LumoType.title2; 2 -> LumoType.headline; else -> LumoType.subhead.copy(fontWeight = FontWeight.SemiBold) }
-            Text(inline(trimmed.drop(level).trim()), style = style, color = LumoPalette.Label, modifier = Modifier.padding(top = LumoSpace.small))
-        }
-        else -> {
-            val line = MarkdownParser.parseLine(raw)
-            // MarkdownParser reads "- [x] " as a bullet whose content starts with "[x] ".
-            val done = line.kind == MarkdownBlockKind.BULLET && line.content.startsWith("[x] ", ignoreCase = true)
-            val prefix = when {
-                done -> "☑  "
-                line.kind == MarkdownBlockKind.BULLET -> "•  "
-                line.kind == MarkdownBlockKind.TODO -> "☐  "
-                else -> ""
-            }
-            val indent = (raw.length - trimmed.length) / 2
-            val color = if (line.kind == MarkdownBlockKind.QUOTE) LumoPalette.Label2 else LumoPalette.Label
-            Text(inline(prefix + if (done) line.content.drop(4) else line.content), style = LumoType.body, color = color, modifier = Modifier.padding(start = LumoSpace.inset * indent))
-        }
-    }
-}
-
-/** **bold** and `code`; markers are dropped. */
-private fun inline(text: String) = buildAnnotatedString {
-    var i = 0
-    while (i < text.length) {
-        when {
-            text.startsWith("**", i) && text.indexOf("**", i + 2) > i + 2 -> {
-                val end = text.indexOf("**", i + 2)
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(text.substring(i + 2, end)) }
-                i = end + 2
-            }
-            text[i] == '`' && text.indexOf('`', i + 1) > i + 1 -> {
-                val end = text.indexOf('`', i + 1)
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = LumoPalette.Label2)) { append(text.substring(i + 1, end)) }
-                i = end + 1
-            }
-            else -> append(text[i++])
-        }
-    }
-}
-
-private fun summary(memories: Int, skills: Int): String {
-    fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
-    return "${count(memories, "memory", "memories")} · ${count(skills, "skill", "skills")}"
-}
 
 @Composable
 private fun MindSection(title: String, content: @Composable () -> Unit) {
@@ -434,28 +385,5 @@ private fun MindNavRow(title: String, onClick: () -> Unit) {
     ) {
         Text(title, style = LumoType.body, color = LumoPalette.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow))
-    }
-}
-
-/** Folder rows toggle open/closed (chevron turns 90°); file rows open the viewer. Indent 16 dp per level. */
-@Composable
-private fun MindFileRow(node: MindFile, meta: String, open: Boolean, onClick: () -> Unit) {
-    val depth = MindTree.depth(node)
-    val turn by animateFloatAsState(if (open) 90f else 0f, GestureMotion.reveal(), label = "folder")
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = LumoSpace.rowHeight).clickable(onClick = onClick)
-            .padding(start = LumoSpace.inset + LumoSpace.inset * depth, end = LumoSpace.inset, top = LumoSpace.compact, bottom = LumoSpace.compact),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(LumoSpace.small)
-    ) {
-        Icon(
-            if (node.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description,
-            contentDescription = null,
-            tint = if (node.isDirectory) LumoPalette.Tint else LumoPalette.Label2,
-            modifier = Modifier.size(LumoSpace.iconRow)
-        )
-        Text(MindTree.name(node), style = LumoType.body, color = LumoPalette.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(meta, style = LumoType.footnote, color = LumoPalette.Label2)
-        if (node.isDirectory) Icon(Icons.Rounded.ChevronRight, contentDescription = if (open) "Collapse" else "Expand", tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow).rotate(turn))
     }
 }

@@ -41,16 +41,12 @@ internal fun MindLearningControls(model: MindReadModel) {
             Text("Pause learning", style = LumoType.body, color = LumoPalette.Label)
             Switch(checked = model.learningPaused, onCheckedChange = { paused -> scope.launch { MindRuntime.setLearningPaused(context, paused) } })
         }
-        Text("Agent saves a memory when you ask it to remember. Episodes record memory changes you request and skills you run successfully, without their contents.",
+        Text("Ask Lumo to remember something, or review what it has picked up here. Recent activity shows changes without their contents.",
             style = LumoType.footnote, color = LumoPalette.Label2)
         model.recentSignal?.let { signal ->
             val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(signal.atMillis))
             Text("Last seen this session: ${MindTree.sourceLabel(signal.source)} · $time today", style = LumoType.footnote, color = LumoPalette.Label2)
         }
-        Text(if (model.silentRoutineHidden) "You deleted the silent-mode routine. It won’t be suggested again."
-            else if (model.silentDays == 0) "Turning on silent mode in Control Center on three different days in a week suggests a routine."
-            else "Silent mode in Control Center: ${model.silentDays} of the last 7 days. Three days qualify for review.",
-            style = LumoType.footnote, color = LumoPalette.Label2)
         TextButton(enabled = !busy && !model.learningPaused, onClick = {
             scope.launch {
                 busy = true

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lumo’s Mind now opens to Activity, Learning, and Skills instead of internal folders. Activity shows recent memory changes and completed skills without their contents. Existing data and controls are preserved. The Pi Durable USB pilot controls are developer-only.
+
 - Added a synthetic browser acceptance probe for thread identity, private-attachment placeholders, layout drift, and reviewed send previews. No change to live messaging.
 
 - Added an opt-in USB pilot in Mind that connects to actual Pi Durable with a pinned HTTPS certificate and encrypted local pairing token. Only synthetic test events are supported; no access to notifications, profiles, or browser effects is granted.
