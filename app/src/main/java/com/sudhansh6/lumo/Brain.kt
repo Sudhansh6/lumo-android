@@ -261,16 +261,11 @@ object BrainRunner {
         append("ESCALATED SKILLS", SkillEngine.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Skill.serializer()), skills.filter { it.id in escalated }))
         data.append("Now: ").append(LumoTime.format(zoneNow)).append("\nITEMS:\n")
         var index = 0
-        for (item in items.asSequence().filter(config.homeSignalPolicy::admitsAutomaticModel).take(150)) {
-            val source = when (item.source) {
-                "calendar" -> CloudSource.CALENDAR
-                "notification" -> CloudSource.NOTIFICATIONS
-                "web" -> CloudSource.WEB_MESSAGES
-                "mail" -> CloudSource.MAIL
-                "note" -> CloudSource.NOTES
-                else -> CloudSource.COARSE_PLACE
-            }
-            if (source !in selected) continue
+        val at = zoneNow.toInstant().toEpochMilli()
+        val eligible = items.asSequence().mapNotNull { item ->
+            MindPolicy.modelEvidence(item, config.homeSignalPolicy, at, selected)?.let { item to it }
+        }
+        for ((item, source) in eligible.take(150)) {
             val alias = "item-" + index++
             val safe = guard.inspect(SkillEngine.json.encodeToString(Item.serializer(), item.copy(id = alias)), sources = setOf(source)).cloudAllow() ?: continue
             if (data.length + safe.value.length + 1 > SemanticPrivacyGuard.MAX_CHARS - 2000) continue

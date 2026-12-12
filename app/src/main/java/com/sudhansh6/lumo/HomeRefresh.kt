@@ -91,13 +91,8 @@ internal object HomeRefresh {
         // Message decisions are bounded, newest first; other established skills keep their existing policy.
         for (item in items.sortedByDescending { it.at }) {
             val message = "home_message" in item.facts
-            if (!config.homeSignalPolicy.admitsAutomaticModel(item)) continue
-            if (!config.homeSignalPolicy.visible(item, at)) continue
-            if (item.facts.any { it in setOf("system", "summary", "muted", "quiet") }) continue
+            val source = MindPolicy.modelEvidence(item, config.homeSignalPolicy, at, consent.sources) ?: continue
             if (skills.none { skill -> skill.ask.isNotEmpty() && SkillEngine.isEligible(item, skill, at, now.zone) }) continue
-            val source = when (item.source) { "mail" -> CloudSource.MAIL; "calendar" -> CloudSource.CALENDAR
-                "note" -> CloudSource.NOTES; "notification" -> CloudSource.NOTIFICATIONS; "web" -> CloudSource.WEB_MESSAGES; else -> CloudSource.COARSE_PLACE }
-            if (source !in consent.sources) continue
             val decision = SkillEngine.decide(item, skills, at, previous[item.id], now.zone) { questions ->
                 val key = item.id + "@" + SkillEngine.revision(item)
                 if (key in keptLocal || message && !messageBudget.available(at)) return@decide null
@@ -108,7 +103,8 @@ internal object HomeRefresh {
                     val wire = JsonObject(aliases.mapValues { (_, key) -> SkillEngine.json.encodeToJsonElement(Question.serializer(), questions.getValue(key)) })
                     val screened = screen(guard.inspect(wire.toString(), sources = setOf(source)), key)
                     if (screened == null || context.phoneLocked() ||
-                        !UiConfigStore.shared(context.filesDir).state.value.config.homeSignalPolicy.admitsAutomaticModel(item) ||
+                        MindPolicy.modelEvidence(item, UiConfigStore.shared(context.filesDir).state.value.config.homeSignalPolicy,
+                            System.currentTimeMillis(), SettingsStore.cloudConsent(context).sources) != source ||
                         message && !messageBudget.take(at)) null else {
                         val reply = provider.decide(state, Json.parseToJsonElement(screened.value).jsonObject,
                             setOf(source) + if (CloudSource.HOME_STEERING in consent.sources) setOf(CloudSource.HOME_STEERING) else emptySet())
@@ -140,12 +136,14 @@ internal object HomeRefresh {
         if (!consent.enabled) return decisions.changed
         val memory = MemoryStore.skillState(context)
         val elapsed = System.currentTimeMillis() - memory.agentAt
-        val morning = now.hour == 7 && elapsed >= 4 * 3600000
-        val slow = elapsed >= 6 * 3600000 && ContextBuilder.needsRefresh(context)
+        val at = now.toInstant().toEpochMilli()
         val scheduled = UiConfigStore.all(context, config).any { skill -> skill.enabled && skill.run?.let { run ->
-            RoutineTime.parse(run.schedule)!!.windows(now).any { System.currentTimeMillis() in it && memory.agentAt < it.first }
+            RoutineTime.parse(run.schedule)!!.windows(now).any { at in it && memory.agentAt < it.first }
         } == true }
-        if (elapsed < 15 * 60000 || !(decisions.escalated || LauncherWake.ARRIVAL in reasons || morning || slow || scheduled)) return decisions.changed
+        val wake = MindPolicy.homeWake(elapsed, now.hour, decisions.escalated, LauncherWake.ARRIVAL in reasons, scheduled) {
+            ContextBuilder.needsRefresh(context)
+        }
+        if (wake == MindPolicy.Wake.QUIET) return decisions.changed
         // The attempt is the run: one that finds nothing approvable must not restart on every later source event.
         MemoryStore.updateSkillState(context) { it.copy(agentAt = System.currentTimeMillis()) }
         BrainRunner.run(context, priority = GeminiPriority.SIGNIFICANT, origin = UsageOrigin.HOME, reasoningPlan = reasoningPlan)

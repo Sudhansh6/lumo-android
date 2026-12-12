@@ -646,9 +646,11 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 }
             }
             // Direct client controls stay local and precede the classifier/model. A generated tool call can't submit them.
-            if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate &&
-                MindClient.canHandle(question.text)) {
-                val local = withContext(Dispatchers.IO) { MindClient.handle(app, question.text, focusActive = turnFocus != null) }
+            if (presetAction == null && question.directlySubmitted && MindClient.canHandle(question.text)) {
+                val local = withContext(Dispatchers.IO) {
+                    MindClient.handle(app, question.text, focusActive = turnFocus != null,
+                        diagnosticsOnly = mode == AskMode.REASONING || question.phonePrivate)
+                }
                 if (local != null) {
                     replace(pending.id) { it.copy(text = local, localOnly = true, state = AskTurnState.DONE) }
                     return@launch
@@ -668,11 +670,6 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                         if (searchPaint?.first == question.id) searchPaint = null
                     }
                 }
-            }
-            if (presetAction == null && question.directlySubmitted && MindDeviceRuntime.accepts(question.text)) {
-                val result = MindDeviceRuntime.check(app)
-                replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
-                return@launch
             }
             if (mode == AskMode.REASONING) {
                 answerCloud(history, pending, turnFocus, mode)

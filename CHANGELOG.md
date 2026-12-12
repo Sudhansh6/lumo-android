@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Home classification and deeper reasoning now use one Mind rule for source permissions and freshness. Quiet updates still avoid deeper reasoning. Chat and offline voice use the same local entry point for Mind checks.
+
 - Normal Sources no longer offers a second sign-in for a connected website. Existing connections are unchanged. The experimental website layout check remains available in development builds and never reads messages or sends anything.
 
 - An on-device Home source rule now covers both automatic decisions and reasoning. Public authored reader records stay local in both paths. Home reasoning sends only intentional feedback tied to eligible redacted items, not a global list of attention keys or passive impressions.
