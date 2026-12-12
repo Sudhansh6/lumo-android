@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An on-device Home source rule now covers both automatic decisions and reasoning. Public authored reader records stay local in both paths. Home reasoning sends only intentional feedback tied to eligible redacted items, not a global list of attention keys or passive impressions.
+
 - Sources can open a user-controlled isolated sign-in for an eligible website and clear that browser separately. It uses its own private browser folder, does not copy an existing login, and has no reader, background access, or Agent send permission.
 
 - The Mind learns a slower schedule separately for each public reader after three unchanged routine refreshes. New results or a different reader reset the schedule. Sync now is unaffected, and signed-in or native event-driven sources keep their own cadence.

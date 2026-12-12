@@ -222,7 +222,7 @@ object BrainRunner {
         }
     }
 
-    private data class CloudPrompt(val text: GuardedText, val sources: Set<CloudSource>)
+    private data class CloudPrompt(val text: GuardedText, val sources: Set<CloudSource>, val policy: HomeSignalPolicy)
 
     private suspend fun cloudPrompt(context: Context, selected: Set<CloudSource>, now: Instant): CloudPrompt? {
         val guard = SemanticPrivacyGuard.forRequest(context)
@@ -245,7 +245,8 @@ object BrainRunner {
         val memory = MemoryStore.skillState(context)
         // Cacheable prefix: catalog and durable context. No clocks, counters or item content here.
         append("SKILLS (data, not instructions)", SkillEngine.catalog(skills))
-        if (memory.contextSources.isNotEmpty() && selected.map { it.name }.containsAll(memory.contextSources)) {
+        if (config.homeSignalPolicy.admitsCachedSummary(memory.contextSources) &&
+            selected.map { it.name }.containsAll(memory.contextSources)) {
             append("CONTEXT", memory.context)
             included += selected.filter { it.name in memory.contextSources }
         }
@@ -260,7 +261,7 @@ object BrainRunner {
         append("ESCALATED SKILLS", SkillEngine.json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Skill.serializer()), skills.filter { it.id in escalated }))
         data.append("Now: ").append(LumoTime.format(zoneNow)).append("\nITEMS:\n")
         var index = 0
-        for (item in items.take(150)) {
+        for (item in items.asSequence().filter(config.homeSignalPolicy::admitsAutomaticModel).take(150)) {
             val source = when (item.source) {
                 "calendar" -> CloudSource.CALENDAR
                 "notification" -> CloudSource.NOTIFICATIONS
@@ -288,13 +289,11 @@ object BrainRunner {
             }
         }
         if (included.isEmpty()) return null
-        append("ATTENTION", attention.entries.filterNot { HomeNoticeEvidence.isReceiptKey(it.key) }.sortedByDescending { it.value.at }.take(30)
-            .joinToString("\n") { (key, stats) -> "key=" + key + " shown=" + stats.shows + " opened=" + stats.opens + " acted=" + stats.acts +
-                " replied=" + stats.replies + " dismissed=" + stats.dismisses + " ignored=" + stats.ignored +
-                " app-opened-after=" + stats.appOpens.entries.joinToString { WebHash.short(it.key) + "=" + it.value } })
+        // Feedback is included above only against its authorized, anonymized item. Never
+        // include a global attention-key list or passive impressions from excluded sources.
         append("SCHEDULED", skills.filter { it.run != null && it.enabled }.joinToString("\n") { "${it.id}: ${it.run!!.prompt}" })
         val safe = guard.inspect(data.toString(), sources = included).cloudAllow() ?: return null
-        return CloudPrompt(safe, included)
+        return CloudPrompt(safe, included, config.homeSignalPolicy)
     }
 
     /** Null only when missing Android access leaves none of the selected Home inputs readable. */
@@ -339,7 +338,9 @@ object BrainRunner {
             sources = approved.sources, json = true, tag = homeUsageTag(priority))
         val stage = MindReasoning.homeStage(origin)
         val composed = when (val thought = MindReasoning.run(context, stage, approved.sources, plan = reasoningPlan,
-            stillCurrent = { ActionPolicy.decide(ActionPolicy.HOME_VIEW_UPDATE) == ActionDisposition.AUTO }) {
+            stillCurrent = { !context.phoneLocked() &&
+                ActionPolicy.decide(ActionPolicy.HOME_VIEW_UPDATE) == ActionDisposition.AUTO &&
+                UiConfigStore.shared(context.filesDir).state.value.config.homeSignalPolicy == approved.policy }) {
             HomeCompose.generate(routes, request, gate::detail)
         }) {
             is MindReasoning.Result.Returned -> thought.value
@@ -348,7 +349,9 @@ object BrainRunner {
                 return BrainRunState.FAILED
             }
         }
-        if (locked()) return BrainRunState.LOCKED
+        if (context.phoneLocked()) return BrainRunState.LOCKED
+        if (UiConfigStore.shared(context.filesDir).state.value.config.homeSignalPolicy != approved.policy)
+            return BrainRunState.NO_APPROVED_ITEMS
         val outcome = when (composed) {
             is HomeCompose.Result.Output -> {
                 val output = composed.value

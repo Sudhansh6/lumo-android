@@ -121,6 +121,16 @@ class HomeSignalPolicyTest {
         assertNull(HomeSignalPreview.directRequest("Do not keep Practice Chat home ranking local"))
     }
 
+    @Test fun localSourcesAndAuthoredReaderRecordsStayOutOfAutomaticModelInputs() {
+        val policy = HomeSignalPolicy(localDecisionSources = setOf("notification/com.example.local"))
+        assertFalse(policy.admitsAutomaticModel(notice.copy(app = "com.example.local")))
+        assertTrue(policy.admitsAutomaticModel(notice.copy(app = "com.example.other")))
+        assertFalse(policy.admitsAutomaticModel(Item("record", "web", facts = setOf("authored_record"))))
+        assertFalse(policy.admitsCachedSummary(setOf("NOTIFICATIONS", "CALENDAR")))
+        assertFalse(policy.admitsCachedSummary(setOf("UNKNOWN")))
+        assertTrue(policy.admitsCachedSummary(setOf("CALENDAR")))
+    }
+
     @Test fun unknownOrAmbiguousSourcesNeverProduceAnEdit() {
         val one = HomeSignalPreview.Source("notification", "com.example.one", "Chat (one)", setOf("Chat", "com.example.one"))
         val two = HomeSignalPreview.Source("notification", "com.example.two", "Chat (two)", setOf("Chat", "com.example.two"))

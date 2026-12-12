@@ -45,6 +45,22 @@ data class HomeSignalPolicy(
 
     fun localDecision(item: Item): Boolean = localDecision(item.source, identity(item))
 
+    internal fun admitsAutomaticModel(item: Item): Boolean =
+        "authored_record" !in item.facts && !localDecision(item)
+
+    /** Older Home summaries only know source kinds, not instance identities. Keep a mixed
+     * summary local if it could contain a newly opted-out instance. Unknown ancestry fails closed. */
+    internal fun admitsCachedSummary(sourceKinds: Set<String>): Boolean =
+        sourceKinds.isNotEmpty() && sourceKinds.all { name -> CloudSource.entries.any { it.name == name } } &&
+            localDecisionSources.none { key ->
+                when (key.substringBefore('/')) {
+                    "notification" -> CloudSource.NOTIFICATIONS.name
+                    "mail" -> CloudSource.MAIL.name
+                    "web" -> CloudSource.WEB_MESSAGES.name
+                    else -> null
+                } in sourceKinds
+            }
+
     internal fun localDecision(kind: String, id: String?): Boolean =
         id != null && instanceKey(kind, id) in localDecisionSources
 
@@ -165,7 +181,7 @@ internal object HomeSignalPreview : AskPreview {
     }.filter { it.key != null }
 
     override val tool = AiTool("preview_home_signals",
-        "Preview Home freshness, learning and automatic classification settings, including one locally resolved app, web source or email account. No deletion or automatic apply.",
+        "Preview Home freshness, learning and automatic model settings, including one locally resolved app, web source or email account. No deletion or automatic apply.",
         Json.parseToJsonElement("""{"type":"object","additionalProperties":false,"properties":{
           "notification":{"type":"integer","minimum":0,"maximum":720},
           "mail":{"type":"integer","minimum":0,"maximum":720},
@@ -182,7 +198,7 @@ internal object HomeSignalPreview : AskPreview {
     override val instructions = """
         For an explicit request to tune Home freshness or learning, use preview_home_signals.
         Only include fields the user wants to change. For a specific app, connected site or email account, use source with its kind and exact user-typed name; never guess names or IDs. Omit name if the user-typed target was redacted; local resolution uses exactly one matching source. Do not use a whole-kind field for a single named source. For source.op set, provide hours; use 0 for no additional cap. For inherit, omit hours and remove that specific override. Native and web notification kinds default to 48 hours.
-        For a named source explicitly requesting on-device Home classification, use source.op local_decisions; inherit_decisions returns to the configured decision route and never grants new provider access. Omit hours in both cases. This changes only automatic Home classification, not Chat or the global provider settings.
+        For a named source explicitly requesting on-device Home ranking, use source.op local_decisions; inherit_decisions returns to the configured decision route and never grants new provider access. Omit hours in both cases. This changes automatic Home decisions and reasoning, not Chat or the global provider settings.
         Signal weights are 0–2. Defaults: open 0.35, explicit action/reply 1. Scrolls, swipes, and impressions are neutral.
         A named conversation's importance is an editable launcher skill, not a whole-source freshness setting. Do not use unread volume or a lack of opens as evidence of importance or disinterest.
         A TTL only affects proactive Home suggestions based on the original source time. It cannot bring back items the source doesn't supply and does not change Inbox, Search, or underlying data.
@@ -278,7 +294,7 @@ internal object HomeSignalPreview : AskPreview {
                         val local = change.string("op") == "local_decisions"
                         if (local) localDecisions.add(key) else localDecisions.remove(key)
                         lines += AskProtocol.clean(source.label, 100) +
-                            if (local) ": Home uses on-device rules, without a decision-model call"
+                            if (local) ": Home uses on-device rules without sending this source for automatic ranking"
                             else ": Home may use the configured decision model when already permitted"
                     }
                     else -> error("op")

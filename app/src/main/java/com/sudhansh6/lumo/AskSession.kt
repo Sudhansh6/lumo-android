@@ -1326,7 +1326,7 @@ object AskInterface {
             ((beforePolicy.localDecisionSources - afterPolicy.localDecisionSources) +
                 (afterPolicy.localDecisionSources - beforePolicy.localDecisionSources)).sorted().forEach { key ->
                 row(HOME, labels[key]?.let { AskProtocol.clean(it, 100) } ?: "Specific source",
-                    if (key in afterPolicy.localDecisionSources) "Skip the decision model for Home"
+                    if (key in afterPolicy.localDecisionSources) "Keep automatic Home ranking on this phone"
                     else "Use the configured decision model if permitted")
             }
         }
