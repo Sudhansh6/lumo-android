@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Interactive Chat and Voice reason requests can move ahead of queued background steps in the on-phone Mind. Source downloads and model streams do not hold the Mind admission queue.
+
 - The Mind decides when a routine website refresh is due. Sync progress still updates Sources, but only changed evidence wakes Home.
 
 - Home classification and deeper reasoning now use one Mind rule for source permissions and freshness. Quiet updates still avoid deeper reasoning. Chat and offline voice use the same local entry point for Mind checks.

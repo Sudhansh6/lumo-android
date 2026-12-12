@@ -31,6 +31,7 @@ import java.util.UUID
 /** Local, content-free bridge to the single packaged Pi Durable conversation. */
 internal object MindDeviceRuntime {
     private val checks = Mutex()
+    private val admission = MindAdmission()
     internal const val WORK_GENERATION = 2L
     private const val CHECK_TTL_MS = 300_000L
 
@@ -72,7 +73,7 @@ internal object MindDeviceRuntime {
         if (previous == null && !withContext(Dispatchers.IO) {
             prefs.edit().clear().putString(FRAME, frame).commit()
         }) return unavailable
-        val result = evaluate(app, frame) ?: return unavailable
+        val result = admission.run(MindAdmission.Lane.INTERACTIVE) { evaluate(app, frame) } ?: return unavailable
         val reply = MindCompanionWire.receipt(result.frame) ?: return unavailable
         if (app.phoneLocked()) return "Unlock this phone to check the Mind."
         if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !receiptMatches(reply, wake, System.currentTimeMillis())) return unavailable
@@ -109,23 +110,26 @@ internal object MindDeviceRuntime {
     }
 
     /** The admitted frame is bounded and contains no user text, source ID or permission. */
-    suspend fun admitWork(context: Context, wake: MindCompanionWire.Wake): Boolean = checks.withLock {
-        val app = context.applicationContext
-        if (app.phoneLocked() || wake.scope.generation != WORK_GENERATION || wake.purpose != MindCompanionWire.Purpose.APP_WORK)
-            return false
-        val frame = MindCompanionWire.renderWake(wake) ?: return false
-        val result = evaluate(app, frame) ?: return false
-        val receipt = MindCompanionWire.receipt(result.frame) ?: return false
-        !app.phoneLocked() && receipt.outcome == MindCompanionWire.Outcome.EVALUATED &&
-            receiptMatches(receipt, wake, System.currentTimeMillis())
-    }
+    suspend fun admitWork(context: Context, wake: MindCompanionWire.Wake): Boolean =
+        admission.run(MindAdmission.Lane.ROUTINE) {
+            val app = context.applicationContext
+            if (app.phoneLocked() || wake.scope.generation != WORK_GENERATION || wake.purpose != MindCompanionWire.Purpose.APP_WORK)
+                return@run false
+            val frame = MindCompanionWire.renderWake(wake) ?: return@run false
+            val result = evaluate(app, frame) ?: return@run false
+            val receipt = MindCompanionWire.receipt(result.frame) ?: return@run false
+            !app.phoneLocked() && receipt.outcome == MindCompanionWire.Outcome.EVALUATED &&
+                receiptMatches(receipt, wake, System.currentTimeMillis())
+        } ?: false
 
-    suspend fun localJobStep(context: Context, wake: MindCompanionWire.Wake): MindCompanionWire.Outcome? = checks.withLock {
+    suspend fun localJobStep(
+        context: Context, wake: MindCompanionWire.Wake, lane: MindAdmission.Lane = MindAdmission.Lane.ROUTINE,
+    ): MindCompanionWire.Outcome? = admission.run(lane) {
         val app = context.applicationContext
-        if (app.phoneLocked() || !LocalMindJob.accepts(wake, System.currentTimeMillis())) return null
-        val frame = MindCompanionWire.renderWake(wake) ?: return null
-        val result = evaluate(app, frame) ?: return null
-        val receipt = MindCompanionWire.receipt(result.frame) ?: return null
+        if (app.phoneLocked() || !LocalMindJob.accepts(wake, System.currentTimeMillis())) return@run null
+        val frame = MindCompanionWire.renderWake(wake) ?: return@run null
+        val result = evaluate(app, frame) ?: return@run null
+        val receipt = MindCompanionWire.receipt(result.frame) ?: return@run null
         receipt.outcome.takeIf { !app.phoneLocked() && receiptMatches(receipt, wake, System.currentTimeMillis()) }
     }
 

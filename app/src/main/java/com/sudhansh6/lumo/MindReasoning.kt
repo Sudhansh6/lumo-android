@@ -55,8 +55,9 @@ internal object MindReasoning {
         if (!eligible()) return Result.Unavailable
         val resolved = plan ?: Plan(UUID.randomUUID(), System.currentTimeMillis(), stage)
         if (resolved.stage != stage) return Result.Unavailable
+        val lane = if (stage == Stage.HOME_AUTO) MindAdmission.Lane.ROUTINE else MindAdmission.Lane.INTERACTIVE
         return MindDeviceRuntime.withLocalLease(app) {
-            execute(resolved, System::currentTimeMillis, eligible, { MindDeviceRuntime.localJobStep(app, it) }, provider)
+            execute(resolved, System::currentTimeMillis, eligible, { MindDeviceRuntime.localJobStep(app, it, lane) }, provider)
         }
     }
 
