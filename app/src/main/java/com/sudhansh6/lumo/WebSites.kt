@@ -121,6 +121,7 @@ data class WebSiteProfile(
     val replaces: String = "",
     /** Static resources for the optional, signed-out compatibility check. Never a login grant. */
     val publicBrowserCheckHosts: Set<String> = emptySet(),
+    val isolatedLogin: Boolean = false,
 ) {
     val listMode get() = extract.mode == "list"
     val watchesList get() = watchRenderedList && listMode && extract.listLabel.isNotBlank()

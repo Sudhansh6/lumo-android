@@ -6,6 +6,7 @@
   "userAgent": "desktop",
   "signIn": "qr",
   "publicBrowserCheckHosts": ["static.whatsapp.net"],
+  "isolatedLogin": true,
   "renderVisible": true,
   "keepAliveSeconds": 40,
   "refreshMinutes": 15,

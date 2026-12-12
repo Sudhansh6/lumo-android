@@ -35,7 +35,9 @@ class SourceRegistryTest {
         assertEquals(SourceStatus.LINKED, row.status)
         assertEquals("Linked", row.statusLabel)
         assertEquals(SourceAction.SYNC_NOW, row.primary)
-        assertEquals(listOf(SourceAction.UNLINK), row.secondary)
+        assertTrue(SourceAction.UNLINK in row.secondary)
+        assertTrue(SourceAction.ISOLATED_SIGN_IN in row.secondary)
+        assertFalse(SourceAction.CLEAR_ISOLATED in row.secondary)
         assertTrue(row.linkedDevice)
         assertTrue(SourceRegistry.facts(row) { "T" }.startsWith("42 chats · last sync T"))
         // The suggestion disappears once the site is added.
@@ -51,7 +53,7 @@ class SourceRegistryTest {
         assertEquals(SourceStatus.ERROR, failed.status)
         assertEquals("No internet connection.", failed.reason)
         assertEquals(SourceAction.SYNC_NOW, failed.primary)
-        assertEquals(listOf(SourceAction.LINK_QR, SourceAction.UNLINK), failed.secondary)
+        assertTrue(setOf(SourceAction.LINK_QR, SourceAction.UNLINK).all { it in failed.secondary })
         assertEquals("WhatsApp needs you.", SourceRegistry.headline(listOf(failed)))
 
         // A sync that died long ago is an error, not "Syncing…" forever.
@@ -65,6 +67,18 @@ class SourceRegistryTest {
         assertEquals("Following", page.statusLabel)
         assertEquals("example.com", page.title)
         assertFalse(page.linkedDevice)
+    }
+
+    @Test
+    fun isolatedControlsDoNotReplaceOrdinaryLoginAndClearNeedsAStoredDirectory() {
+        val url = "https://web.whatsapp.com/"
+        val pending = web(url, WebSourceState.NEEDS_SIGN_IN)
+        val profile = WebSites.match(profiles, url)
+        val row = SourceRegistry.web(pending, profile, now, isolated = true)
+        assertEquals(SourceAction.LINK_QR, row.primary)
+        assertEquals(SourceAction.LINK_QR, row.signInPrompt)
+        assertTrue(SourceAction.CLEAR_ISOLATED in row.secondary)
+        assertFalse(SourceAction.ISOLATED_SIGN_IN in SourceRegistry.web(pending, profile.copy(isolatedLogin = false), now).secondary)
     }
 
     @Test

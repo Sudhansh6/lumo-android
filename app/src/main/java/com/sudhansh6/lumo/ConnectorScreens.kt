@@ -115,6 +115,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<SourceRow?>(null) }
+    var isolatedPrompt by remember { mutableStateOf<Pair<WebSource, SourceAction>?>(null) }
     var folders by remember { mutableStateOf<EmailAccount?>(null) }
     var chooseNotionSpaces by remember { mutableStateOf(false) }
     val close = {
@@ -134,7 +135,10 @@ fun ConnectorsScreen(onClose: () -> Unit) {
         sources = loaded.first.first
         accounts = loaded.second
         imports = loaded.third
-        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion)
+        val isolated = withContext(Dispatchers.IO) {
+            sources.filter { IsolatedBrowserLinks.read(context, it.id) != null }.map(WebSource::id).toSet()
+        }
+        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion, isolated)
     }
     fun refreshSoon() { scope.launch { refresh() } }
     val connectGoogle = rememberGoogleConnect(onMessage = { message = it }, onChanged = ::refreshSoon)
@@ -190,6 +194,10 @@ fun ConnectorsScreen(onClose: () -> Unit) {
             }
             SourceAction.FOLDERS -> folders = accounts.firstOrNull { it.id == (target as? SourceTarget.Email)?.id }
             SourceAction.NOTION_SPACES -> chooseNotionSpaces = true
+            SourceAction.ISOLATED_SIGN_IN, SourceAction.CLEAR_ISOLATED ->
+                (target as? SourceTarget.Web)?.let { selected ->
+                    sources.singleOrNull { it.id == selected.id }?.let { isolatedPrompt = it to action }
+                }
             SourceAction.UNLINK -> removing = row
         }
     }
@@ -243,10 +251,41 @@ fun ConnectorsScreen(onClose: () -> Unit) {
 
     folders?.let { account -> FolderPicker(account, onDismiss = { folders = null; refreshSoon() }, onMessage = { message = it }) }
     if (chooseNotionSpaces) NotionSpacePicker(onDismiss = { chooseNotionSpaces = false; refreshSoon() }, onMessage = { message = it })
+    isolatedPrompt?.let { (source, action) ->
+        val clear = action == SourceAction.CLEAR_ISOLATED
+        AlertDialog(
+            onDismissRequest = { isolatedPrompt = null },
+            title = { Text(if (clear) "Clear isolated browser?" else "Open isolated sign-in?") },
+            text = {
+                Text(if (clear) "This revokes the isolated browser on this phone only. It won’t change your existing connection. If you linked a device, you can also remove it in the service’s account settings."
+                else "This opens a separate browser for this source. Sign in yourself if you choose. Your existing login stays untouched, and Lumo won’t read or send anything from this browser in the background.")
+            },
+            confirmButton = {
+                LumoComponents.PillButton(if (clear) "Clear isolated data" else "Open isolated browser",
+                    LumoComponents.PillVariant.Primary, onClick = {
+                    isolatedPrompt = null
+                    scope.launch {
+                        val link = withContext(Dispatchers.IO) {
+                            if (clear) IsolatedBrowserLinks.revoke(context, source.id)
+                            else IsolatedBrowserLinks.acquire(context, source)
+                        }
+                        if (link == null || context.phoneLocked()) message = "The isolated browser couldn’t open. Clear any earlier isolated browser before relinking."
+                        else IsolatedBrowserActivity.open(context, link)
+                    }
+                })
+            },
+            dismissButton = { LumoComponents.PillButton("Cancel", LumoComponents.PillVariant.Quiet, onClick = { isolatedPrompt = null }) }
+        )
+    }
     removing?.let { row ->
         UnlinkDialog(row, onDismiss = { removing = null }) {
             removing = null
             scope.launch {
+                val targetWeb = row.target as? SourceTarget.Web
+                if (targetWeb != null && withContext(Dispatchers.IO) { IsolatedBrowserLinks.read(context, targetWeb.id) != null }) {
+                    message = "Clear this source’s isolated browser before unlinking it."
+                    return@launch
+                }
                 val ok = withContext(Dispatchers.IO) {
                     when (val target = row.target) {
                         is SourceTarget.Web -> WebSources.remove(context, target.id)
