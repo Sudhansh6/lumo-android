@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sources can link an explicitly labeled practice site and review, apply, refresh, undo, or unlink its locally learned reader. Unlink revokes reads and checks that the isolated test storage is clear. Live sources and existing browser sessions are unchanged.
+
 - Add a synthetic signed-in reader check in Chat: review a mapping learned from a practice site, apply it, refresh in a cold isolated browser, then undo. It does not connect a real account or change production reader behavior.
 
 - Hosted Voice opens its existing provider connection through the same durable on-device Mind plan as Chat and Home. The existing microphone and provider grants still apply; speech and transcripts never enter the plan.

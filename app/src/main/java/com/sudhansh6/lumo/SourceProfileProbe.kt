@@ -63,11 +63,24 @@ internal object SourceProfileProbe {
         return result
     }
 
-    enum class Lifecycle(val command: String, val phase: Phase) {
-        REVIEW("review synthetic reader", Phase.LIFECYCLE_PREVIEW),
-        APPLY("apply synthetic reader", Phase.LIFECYCLE_APPLY),
-        REFRESH("refresh synthetic reader", Phase.LIFECYCLE_REFRESH),
-        UNDO("undo synthetic reader", Phase.LIFECYCLE_UNDO),
+    enum class Lifecycle(val command: String, val phase: Phase, val label: String) {
+        LINK("link synthetic reader", Phase.DIRECTORY_A_SEED, "Link practice site"),
+        REVIEW("review synthetic reader", Phase.LIFECYCLE_PREVIEW, "Learn and review reader"),
+        APPLY("apply synthetic reader", Phase.LIFECYCLE_APPLY, "Apply practice reader"),
+        REFRESH("refresh synthetic reader", Phase.LIFECYCLE_REFRESH, "Refresh practice site"),
+        UNDO("undo synthetic reader", Phase.LIFECYCLE_UNDO, "Undo practice reader"),
+        UNLINK("unlink synthetic reader", Phase.DIRECTORY_A_ERASE, "Unlink practice site"),
+    }
+
+    enum class LinkView { LINKED, REVIEW, APPLIED, CLEANUP }
+    private const val VIEW = "stage"
+    const val LIFECYCLE_UPDATED = "sources.synthetic.updated"
+    private fun lifecyclePrefs(context: Context) = context.getSharedPreferences("synthetic_reader_lifecycle", Context.MODE_PRIVATE)
+    fun linkView(context: Context): LinkView? {
+        if (context.phoneLocked() || TestData.shown(context)) return null
+        val prefs = lifecyclePrefs(context)
+        if (prefs.getString(RUN, null) == null) return null
+        return LinkView.entries.firstOrNull { it.name == prefs.getString(VIEW, null) } ?: LinkView.CLEANUP
     }
 
     fun lifecycleRequest(text: String): Lifecycle? = text.takeIf { it.length < 80 }
@@ -78,17 +91,21 @@ internal object SourceProfileProbe {
     suspend fun lifecycle(context: Context, action: Lifecycle): String = one.withLock {
         val app = context.applicationContext
         if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to check the synthetic reader."
-        val prefs = app.getSharedPreferences("synthetic_reader_lifecycle", Context.MODE_PRIVATE)
+        val prefs = lifecyclePrefs(app)
         val previous = withContext(Dispatchers.IO) { prefs.getString(RUN, null) }
-        if (previous != null && SourceProfileScope.fixture(previous) == null) return "The synthetic check couldn’t be resumed."
-        if (previous == null && action != Lifecycle.REVIEW) return "No synthetic reader is saved or awaiting review."
-        if (previous != null && action == Lifecycle.REVIEW)
-            return "A synthetic reader check is already open. Run “undo synthetic reader” before starting another."
+        val current = linkView(app)
+        if (previous != null && SourceProfileScope.fixture(previous) == null) return "The practice connection couldn’t be resumed."
+        if (previous == null && action != Lifecycle.LINK) return "No practice site is linked. Link it in Sources first."
+        if (previous != null && action == Lifecycle.LINK) return "The practice site is already linked. Unlink it first."
+        if (action == Lifecycle.REVIEW && current != LinkView.LINKED) return "Undo the current practice reader before learning another."
+        if (action == Lifecycle.APPLY && current != LinkView.REVIEW) return "No practice reader is awaiting review."
+        if (action == Lifecycle.REFRESH && current != LinkView.APPLIED) return "No practice reader has been applied."
+        if (action == Lifecycle.UNDO && current !in setOf(LinkView.REVIEW, LinkView.APPLIED)) return "No practice reader to undo."
         val id = previous ?: UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val job = MindSourceJobs.Job(UUID.randomUUID(), now, now)
         if (MindDeviceRuntime.localJobStep(app, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
-            MindCompanionWire.Outcome.RUN_LOCAL) return "The Mind couldn’t start the synthetic check."
+            MindCompanionWire.Outcome.RUN_LOCAL) return "The Mind couldn’t start the practice site check."
 
         val boots = hashSetOf<String>()
         suspend fun cold(phase: Phase): Boolean {
@@ -96,30 +113,34 @@ internal object SourceProfileProbe {
             delay(750)
             return !app.phoneLocked() && outcome != null && outcome.outcome == Outcome.OK && boots.add(outcome.boot)
         }
-        suspend fun prepare(): Boolean = withContext(Dispatchers.IO) {
-            prefs.edit().putString(RUN, id).commit()
-        } && cold(Phase.DIRECTORY_A_SEED)
-        // Undo is also a recovery path after a crash before a draft was written or after it was removed.
-        val success = when (action) {
-            Lifecycle.REVIEW -> prepare() && cold(action.phase)
-            Lifecycle.APPLY, Lifecycle.REFRESH -> cold(action.phase)
-            Lifecycle.UNDO -> {
-                val removed = cold(action.phase)
-                val verified = cold(Phase.LIFECYCLE_REMOVED)
-                // Erase only this run's synthetic directory, even if interrupted before authorization.
-                val cleaned = cold(Phase.DIRECTORY_A_ERASE) && cold(Phase.DIRECTORY_A_EMPTY)
-                cleaned && withContext(Dispatchers.IO) { prefs.edit().remove(RUN).commit() } && (removed || verified)
-            }
+        suspend fun mark(view: LinkView?): Boolean = withContext(Dispatchers.IO) {
+            if (view == null) prefs.edit().remove(RUN).remove(VIEW).commit()
+            else prefs.edit().putString(RUN, id).putString(VIEW, view.name).commit()
         }
+        // A crash between phases leaves a visible Unlink recovery, not a reused grant. Begin
+        // Unlink by revoking reads, then erase and independently check only this exact fixture.
+        val success = when (action) {
+            Lifecycle.LINK -> mark(LinkView.CLEANUP) && cold(action.phase) && mark(LinkView.LINKED)
+            Lifecycle.REVIEW -> mark(LinkView.CLEANUP) && cold(action.phase) && mark(LinkView.REVIEW)
+            Lifecycle.APPLY -> mark(LinkView.CLEANUP) && cold(action.phase) && mark(LinkView.APPLIED)
+            Lifecycle.REFRESH -> cold(action.phase)
+            Lifecycle.UNDO -> mark(LinkView.CLEANUP) && cold(action.phase) &&
+                cold(Phase.LIFECYCLE_REMOVED) && mark(LinkView.LINKED)
+            Lifecycle.UNLINK -> mark(LinkView.CLEANUP) && cold(action.phase) &&
+                cold(Phase.DIRECTORY_A_EMPTY) && mark(null)
+        }
+        LumoBus.publish(LIFECYCLE_UPDATED)
         val done = if (success) MindCompanionWire.Kind.SOURCE_SYNCED else MindCompanionWire.Kind.SOURCE_FAILED
         if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
-            return "The Mind couldn’t finish recording the synthetic check. You can run “undo synthetic reader” to clean up."
-        if (!success) return "The synthetic reader check didn’t pass. Apply must finish before refresh. You can run “undo synthetic reader” to clean up."
+            return "The Mind couldn’t finish recording the check. Review the practice connection in Sources."
+        if (!success) return "The practice check didn’t pass. Review or unlink the practice connection in Sources."
         when (action) {
-            Lifecycle.REVIEW -> "Synthetic reader ready for review. It found 3 practice records and matched 4 new ones. Nothing is active yet. Run “apply synthetic reader” to save it, or “undo synthetic reader” to discard it."
-            Lifecycle.APPLY -> "Synthetic reader saved locally. Run “refresh synthetic reader” to use it in a fresh browser process."
-            Lifecycle.REFRESH -> "Saved synthetic reader found 4 new practice records after a cold browser restart. No model or real account was used."
-            Lifecycle.UNDO -> "Synthetic reader removed. A fresh browser confirmed cleanup. No real accounts were opened."
+            Lifecycle.LINK -> "Practice site linked in an isolated browser. No account was opened."
+            Lifecycle.REVIEW -> "Practice reader ready for review. It found 3 records and matched 4 new ones. Nothing is active yet."
+            Lifecycle.APPLY -> "Practice reader saved locally."
+            Lifecycle.REFRESH -> "Saved practice reader found 4 new records after a cold browser restart."
+            Lifecycle.UNDO -> "Practice reader removed. The practice site remains linked."
+            Lifecycle.UNLINK -> "Practice site unlinked. A fresh browser confirmed its test storage was cleared."
         }
     }
 

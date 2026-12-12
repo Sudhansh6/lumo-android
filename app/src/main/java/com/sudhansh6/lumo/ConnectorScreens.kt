@@ -216,6 +216,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     key(adding) { LumoPage(if (adding) "Add source" else "Sources", onBack = close, modifier = Modifier.background(LumoPalette.Canvas)) {
         if (message.isNotBlank()) Text(message, style = LumoType.footnote, color = LumoPalette.Label2)
         if (adding) {
+            PracticeSourceGroup(adding = true, onMessage = { message = it })
             available.groupBy { row -> when (row.target) {
                 SourceTarget.NewEmail -> "Email"
                 is SourceTarget.Import -> "Imports"
@@ -234,6 +235,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
                 val ordered = connected.sortedBy { it.status !in setOf(SourceStatus.ERROR, SourceStatus.NOT_LINKED) }
                 SourceGroup("Connections", ordered, time, expanded, editing, toggle, ::act) { row -> SourceForm(row, closeForm) { message = it } }
             }
+            PracticeSourceGroup(adding = false, onMessage = { message = it })
             CalendarSourcesGroup()
             PhoneSourcesGroup()
         }
