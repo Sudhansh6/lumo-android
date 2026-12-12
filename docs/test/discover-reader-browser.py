@@ -95,14 +95,22 @@ with sync_playwright() as pw:
                                                recipe=observed["recipe"]["primary"])) + ";\n"+candidate
     ) is None
     assert requested == [snapshot], requested
-    # The production renderer navigates only to a trusted data: shell. App-provided
+    # The production renderer navigates only to a packaged shell. App-provided
     # bytes are inspected in inert template contents and never appear in its DOM.
     local = browser.new_page()
     local_fetches = []
     csp = (assets / "snapshot.csp").read_text().strip()
-    shell = f'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}"><div id="lumo-reader-proof"></div>'
-    local.route("**/*", lambda route: (local_fetches.append(route.request.url), route.abort()))
-    local.goto("data:text/html;base64," + base64.b64encode(shell.encode()).decode())
+    shell = '<!doctype html><meta charset="utf-8"><div id="lumo-reader-proof"></div>'
+    def packaged_shell(route):
+        local_fetches.append(route.request.url)
+        if route.request.url == snapshot:
+            route.fulfill(status=200, headers={"Content-Type":"text/html; charset=UTF-8",
+                "Content-Security-Policy":csp,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"},
+                body=shell)
+        else:
+            route.abort()
+    local.route("**/*", packaged_shell)
+    local.goto(snapshot)
     def local_probe(mode, recipe=None, markup=None):
         cfg = json.dumps(dict(mode=mode, url=snapshot, source=url, recipe=recipe))
         evidence = base64.b64encode((markup or hostile + page_of(["01","02","03"])).encode()).decode()
@@ -118,6 +126,6 @@ with sync_playwright() as pw:
     assert local_probe("discover", markup=page_of(["01","02","03"]).replace('<article class="inventory-row">','<article class="inventory-row" style="display:none">',1)) is None
     assert local_probe("discover", markup='<form><input type=password></form>'+page_of(["01","02","03"])) is None
     assert not local.evaluate("Boolean(window.probePwned) || !!document.querySelector('article,img,iframe')")
-    assert local_fetches == [], local_fetches
+    assert local_fetches == [snapshot], local_fetches
     browser.close()
 print("Observed ordinary browser markup, derived selectors, proved held-out extraction, rejected wrong scopes and re-derived after layout change.")

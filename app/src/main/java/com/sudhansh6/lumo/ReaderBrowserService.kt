@@ -38,7 +38,7 @@ class ReaderBrowserService : Service() {
             return@Handler true
         }
         peer = sender
-        main.postDelayed(deadline, 8_000)
+        main.postDelayed(deadline, 22_000)
         if (runCatching { inspect(url, html, reader) }.isFailure) fail(Problem.START)
         true
     })
@@ -56,12 +56,6 @@ class ReaderBrowserService : Service() {
         if (bytes.size > PublicReaderSnapshot.MAX_BYTES) { finish(null); return }
         val view = WebView(this)
         web = view
-        // Give the offscreen renderer real bounds without adding an overlay or requesting permissions.
-        val metrics = resources.displayMetrics
-        val width = android.view.View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, android.view.View.MeasureSpec.EXACTLY)
-        val height = android.view.View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, android.view.View.MeasureSpec.EXACTLY)
-        view.measure(width, height)
-        view.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
         view.settings.apply {
             javaScriptEnabled = true // Only the packaged probe, enforced by response CSP.
             allowFileAccess = false
@@ -71,41 +65,55 @@ class ReaderBrowserService : Service() {
             setSupportMultipleWindows(false)
             setGeolocationEnabled(false)
             blockNetworkImage = true
-            blockNetworkLoads = true
+            // Only the packaged shell is ever navigated to. Use the proven MindDevice bootstrap
+            // pattern; WebView Q providers may not start their detached renderer with HTTPS blocked.
+            blockNetworkLoads = false
             safeBrowsingEnabled = false
         }
         android.webkit.CookieManager.getInstance().setAcceptCookie(false)
+        val shell = """<!doctype html><meta charset="utf-8"><div id="lumo-reader-proof"></div>"""
+        val served = java.util.concurrent.atomic.AtomicBoolean(false)
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                true
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-                WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                if (request.isForMainFrame && request.method == "GET" && request.url.toString() == SNAPSHOT &&
+                    served.compareAndSet(false, true)) {
+                    return WebResourceResponse("text/html", "UTF-8", 200, "OK", mapOf(
+                        "Content-Security-Policy" to csp, "Cache-Control" to "no-store",
+                        "X-DNS-Prefetch-Control" to "off", "X-Content-Type-Options" to "nosniff",
+                    ), ByteArrayInputStream(shell.toByteArray(Charsets.UTF_8)))
+                }
+                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (view === web && request.isForMainFrame) fail(Problem.SHELL_NAVIGATION)
+            }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 fail(Problem.RENDERER)
                 return true
             }
         }
-        // Only an app-owned inert root is navigated to. Untrusted bytes are never a page, frame,
-        // script argument, or URL until base64-decoded inside the packaged probe's inert template.
-        val shell = """<!doctype html><meta charset="utf-8">
-            <meta http-equiv="Content-Security-Policy" content="$csp"><div id="lumo-reader-proof"></div>"""
-        val data = android.util.Base64.encodeToString(shell.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        // The HTML from the source is never a navigation or a response from this interceptor.
         val evidence = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-        view.loadData(data, "text/html", "base64")
+        view.loadUrl(SNAPSHOT)
         awaitSnapshot(view, url, script, reader, evidence)
     }
 
     private fun awaitSnapshot(view: WebView, url: String, script: String, reader: AuthoredConnector?, evidence: String) {
         if (view !== web) return
         if (phoneLocked()) { fail(Problem.LOCKED); return }
-        val ready = "Boolean(document.getElementById('lumo-reader-proof')) && document.readyState !== 'loading'"
+        val ready = "globalThis.location.href === '$SNAPSHOT' && Boolean(document.getElementById('lumo-reader-proof')) && document.readyState !== 'loading'"
         view.evaluateJavascript(ready) { result ->
             if (view !== web) return@evaluateJavascript
             if (result != "true") {
                 main.postDelayed({ awaitSnapshot(view, url, script, reader, evidence) }, 120)
-            } else runProbe(view, url, script, reader, evidence)
+            } else {
+                view.settings.blockNetworkLoads = true
+                runProbe(view, url, script, reader, evidence)
+            }
         }
     }
 
@@ -142,7 +150,7 @@ class ReaderBrowserService : Service() {
         }
     }
 
-    private enum class Problem { START, RENDERER, NO_DOCUMENT, DISCOVERY, VERIFICATION, RECORDS, LOCKED }
+    private enum class Problem { START, SHELL_NAVIGATION, RENDERER, NO_DOCUMENT, DISCOVERY, VERIFICATION, RECORDS, LOCKED }
 
     private fun fail(problem: Problem) {
         // Fixed phase only: no URL, selectors, document, exception text or records.

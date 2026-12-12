@@ -48,7 +48,7 @@ internal object ReaderBrowser {
     private suspend fun capture(context: Context, source: WebSource, reader: AuthoredConnector?): String? =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext
-            withTimeoutOrNull(18_000) {
+            withTimeoutOrNull(32_000) {
                 lane.withLock {
                     if (!current(app, source)) return@withLock null
                     val html = PublicReaderSnapshot.fetch(source.url) ?: return@withLock null
