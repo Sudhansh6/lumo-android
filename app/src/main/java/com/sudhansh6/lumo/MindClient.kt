@@ -50,11 +50,16 @@ internal object MindClient {
     }
 
     fun canHandle(text: String): Boolean = MindLocalCheckpoint.receiptQuery(text) ||
-        MindMemoryJobs.isReviewRequest(text) || parse(text) != null
+        MindMemoryJobs.isReviewRequest(text) || MindRecall.query(text) != null || parse(text) != null
 
     /** Caller must supply direct user input, never a model tool argument. */
     suspend fun handle(context: Context, text: String, focusActive: Boolean): String? {
         if (MindLocalCheckpoint.receiptQuery(text)) return if (focusActive) null else MindLocalCheckpoint.summary(context)
+        MindRecall.query(text)?.let { topic ->
+            if (focusActive) return "Open Home to ask about memories outside this Focus."
+            if (TestData.shown(context)) return "Saved memories aren’t available in this demo."
+            return MindRuntime.recall(context, topic)
+        }
         if (MindMemoryJobs.isReviewRequest(text)) {
             if (focusActive) return "Open Home or Mind settings to review memories outside this Focus."
             return MindMemoryJobs.requestFromClient(context)

@@ -276,6 +276,18 @@ object MindRuntime {
         } ?: empty
     }
 
+    /** Deliberate private recall: always re-read current eligible records and avoid a cloud fallback. */
+    internal suspend fun recall(context: Context, text: String): String = withContext(Dispatchers.IO) {
+        mutations.withLock {
+            if (context.phoneLocked()) return@withLock "Unlock your phone to read your memories."
+            val now = System.currentTimeMillis()
+            val matches = safely {
+                MindRecall.matching(text, MindFiles.activeMemories(context.filesDir, now), now)
+            } ?: return@withLock "Couldn’t check saved memories."
+            if (context.phoneLocked()) "Unlock your phone to read your memories." else MindRecall.summarize(matches)
+        }
+    }
+
     private val filler = setOf("what", "which", "when", "where", "does", "about", "remember", "your", "did", "the", "mine", "was", "you", "how", "can", "for", "and", "have", "know", "tell", "lumo")
     private fun unlocked(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
 
