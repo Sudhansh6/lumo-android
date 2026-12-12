@@ -129,6 +129,11 @@ Each feature renders in one place; other surfaces only link to it.
 | R51 | ✅ Exact native Maps and Uber handoff from Agent | S9: Agent's Directions button opened Maps with Ferry Building as the destination. Agent accepted the public Ferry Building pickup locally and its Uber row opened the provider with Golden Gate Park visible. No navigation started or ride was requested. Paid fare and connected-source flows were not tested. |
 | R52 | Agent fills the screen on submit | Search remains a drawer. Send opens a full-page Agent thread, hides the launcher clock and controls, dismisses the keyboard, and keeps replies and action rows scrollable. Back returns to the launcher. Protected phone/route turns keep screenshot protection. |
 
+| R53 | One sign-in per source | Normal Sources keeps the existing connection and removes the experimental second login. Only obsolete test sessions offer removal. Future private browser storage stays behind the standard login; do not copy cookies or require another sign-in while an existing connection works. Physical verification pending. |
+| R54 | Mind selects a source’s event path | Mind discovers verified Android notification access or a documented, approved subscription. Otherwise it uses scoped refresh. Real-time Home cues dedupe and expire locally; classifier and model calls remain gated. Verify two unrelated sources, changes and removals, and recovery after restart. Native ingress exists; general discovery/selection and live end-to-end verification remain open. |
+
+See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
+
 See [hero demo acceptance tests](design/HERO_DEMOS.md) for device-specific checks.
 
 ## 5. Standing requirements

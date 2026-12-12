@@ -36,7 +36,7 @@ class SourceRegistryTest {
         assertEquals("Linked", row.statusLabel)
         assertEquals(SourceAction.SYNC_NOW, row.primary)
         assertTrue(SourceAction.UNLINK in row.secondary)
-        assertTrue(SourceAction.ISOLATED_SIGN_IN in row.secondary)
+        assertFalse(SourceAction.ISOLATED_SIGN_IN in row.secondary)
         assertFalse(SourceAction.CLEAR_ISOLATED in row.secondary)
         assertTrue(row.linkedDevice)
         assertTrue(SourceRegistry.facts(row) { "T" }.startsWith("42 chats · last sync T"))
@@ -70,7 +70,7 @@ class SourceRegistryTest {
     }
 
     @Test
-    fun isolatedControlsDoNotReplaceOrdinaryLoginAndClearNeedsAStoredDirectory() {
+    fun testSignInDoesNotReplaceOrdinaryLoginAndOnlyExistingSessionsCanBeRemoved() {
         val url = "https://web.whatsapp.com/"
         val pending = web(url, WebSourceState.NEEDS_SIGN_IN)
         val profile = WebSites.match(profiles, url)
@@ -78,7 +78,9 @@ class SourceRegistryTest {
         assertEquals(SourceAction.LINK_QR, row.primary)
         assertEquals(SourceAction.LINK_QR, row.signInPrompt)
         assertTrue(SourceAction.CLEAR_ISOLATED in row.secondary)
-        assertFalse(SourceAction.ISOLATED_SIGN_IN in SourceRegistry.web(pending, profile.copy(isolatedLogin = false), now).secondary)
+        assertFalse(SourceAction.ISOLATED_SIGN_IN in row.secondary)
+        assertTrue(SourceAction.ISOLATED_SIGN_IN in SourceRegistry.web(pending, profile, now, testSignIn = true).secondary)
+        assertFalse(SourceAction.ISOLATED_SIGN_IN in SourceRegistry.web(pending, profile.copy(isolatedLogin = false), now, testSignIn = true).secondary)
     }
 
     @Test

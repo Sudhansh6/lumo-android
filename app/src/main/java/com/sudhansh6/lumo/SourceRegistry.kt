@@ -24,8 +24,8 @@ enum class SourceAction(val label: String) {
     SYNC_NOW("Sync now"),
     FOLDERS("Folders"),
     UNLINK("Unlink"),
-    ISOLATED_SIGN_IN("Open isolated sign-in"),
-    CLEAR_ISOLATED("Clear isolated browser"),
+    ISOLATED_SIGN_IN("Test website sign-in"),
+    CLEAR_ISOLATED("Remove test sign-in"),
 }
 
 /** What a row is about: a Web source, an Email account, a site or email kind not added yet, or an import kind. */
@@ -84,8 +84,9 @@ internal object SourceRegistry {
         now: Long,
         notion: NotionRowInput? = null,
         isolatedSources: Set<String> = emptySet(),
+        testSignIn: Boolean = false,
     ): List<SourceRow> {
-        val connected = sources.map { web(it, WebSites.match(profiles, it.url), now, it.id in isolatedSources) } + accounts.map { email(it, now) }
+        val connected = sources.map { web(it, WebSites.match(profiles, it.url), now, it.id in isolatedSources, testSignIn) } + accounts.map { email(it, now) }
         val suggested = profiles.filter { p -> p.suggest && sources.none { WebSites.match(listOf(p), it.url) == p } }.map(::site)
         val addEmail = buildList {
             add(SourceRow("new:google", "Gmail", "Choose a Google account on this phone. Read-only; no Gmail password.",
@@ -142,7 +143,7 @@ internal object SourceRegistry {
         return first.replace(Regex("""\.(com|org|net|co|io|in)$""", RegexOption.IGNORE_CASE), "").take(40).trim()
     }
 
-    fun web(source: WebSource, profile: WebSiteProfile, now: Long, isolated: Boolean = false): SourceRow {
+    fun web(source: WebSource, profile: WebSiteProfile, now: Long, isolated: Boolean = false, testSignIn: Boolean = false): SourceRow {
         val qr = profile.qr
         // Known sites (a sites.json profile) are used signed in; any other page is just followed.
         val needsAccount = profile.host.isNotBlank()
@@ -174,7 +175,7 @@ internal object SourceRegistry {
             if (publicOnly) add(SourceAction.SYNC_NOW)
             else if (status == SourceStatus.ERROR) add(link)
             else if (!needsAccount && status != SourceStatus.NOT_LINKED) add(SourceAction.OPEN_WEBSITE)
-            if (profile.isolatedLogin && profile.url == source.url && status != SourceStatus.WAITING) add(SourceAction.ISOLATED_SIGN_IN)
+            if (testSignIn && profile.isolatedLogin && profile.url == source.url && status != SourceStatus.WAITING) add(SourceAction.ISOLATED_SIGN_IN)
             if (isolated) add(SourceAction.CLEAR_ISOLATED)
             add(SourceAction.UNLINK)
         }

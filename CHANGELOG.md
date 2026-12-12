@@ -2,11 +2,10 @@
 
 ## Unreleased
 
-- The foreground isolated browser offers an explicit local layout check. The Mind verifies only the visible list structure and row count; it never reads message fields, installs a reader, or sends anything.
+- Normal Sources no longer offers a second sign-in for a connected website. Existing connections are unchanged. The experimental website layout check remains available in development builds and never reads messages or sends anything.
 
 - An on-device Home source rule now covers both automatic decisions and reasoning. Public authored reader records stay local in both paths. Home reasoning sends only intentional feedback tied to eligible redacted items, not a global list of attention keys or passive impressions.
 
-- Sources can open a user-controlled isolated sign-in for an eligible website and clear that browser separately. It uses its own private browser folder, does not copy an existing login, and has no reader, background access, or Agent send permission.
 
 - The Mind learns a slower schedule separately for each public reader after three unchanged routine refreshes. New results or a different reader reset the schedule. Sync now is unaffected, and signed-in or native event-driven sources keep their own cadence.
 

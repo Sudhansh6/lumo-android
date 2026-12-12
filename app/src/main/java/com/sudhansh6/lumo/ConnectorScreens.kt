@@ -138,7 +138,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
         val isolated = withContext(Dispatchers.IO) {
             sources.filter { IsolatedBrowserLinks.read(context, it.id) != null }.map(WebSource::id).toSet()
         }
-        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion, isolated)
+        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion, isolated, testSignIn = BuildConfig.DEBUG)
     }
     fun refreshSoon() { scope.launch { refresh() } }
     val connectGoogle = rememberGoogleConnect(onMessage = { message = it }, onChanged = ::refreshSoon)
@@ -255,13 +255,13 @@ fun ConnectorsScreen(onClose: () -> Unit) {
         val clear = action == SourceAction.CLEAR_ISOLATED
         AlertDialog(
             onDismissRequest = { isolatedPrompt = null },
-            title = { Text(if (clear) "Clear isolated browser?" else "Open isolated sign-in?") },
+            title = { Text(if (clear) "Remove test sign-in?" else "Test website sign-in?") },
             text = {
-                Text(if (clear) "This revokes the isolated browser on this phone only. It won’t change your existing connection. If you linked a device, you can also remove it in the service’s account settings."
+                Text(if (clear) "This removes the test sign-in from this phone. Your connection stays linked. If you linked a device, you can also remove it in the service’s account settings."
                 else "This opens a separate browser for this source. Sign in yourself if you choose. Your existing login stays untouched, and Lumo won’t read or send anything from this browser in the background.")
             },
             confirmButton = {
-                LumoComponents.PillButton(if (clear) "Clear isolated data" else "Open isolated browser",
+                LumoComponents.PillButton(if (clear) "Remove test sign-in" else "Open website",
                     LumoComponents.PillVariant.Primary, onClick = {
                     isolatedPrompt = null
                     scope.launch {
@@ -269,7 +269,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
                             if (clear) IsolatedBrowserLinks.revoke(context, source.id)
                             else IsolatedBrowserLinks.acquire(context, source)
                         }
-                        if (link == null || context.phoneLocked()) message = "The isolated browser couldn’t open. Clear any earlier isolated browser before relinking."
+                        if (link == null || context.phoneLocked()) message = "Couldn’t open the test sign-in."
                         else IsolatedBrowserActivity.open(context, link)
                     }
                 })
@@ -283,7 +283,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
             scope.launch {
                 val targetWeb = row.target as? SourceTarget.Web
                 if (targetWeb != null && withContext(Dispatchers.IO) { IsolatedBrowserLinks.read(context, targetWeb.id) != null }) {
-                    message = "Clear this source’s isolated browser before unlinking it."
+                    message = "Remove the test sign-in before unlinking."
                     return@launch
                 }
                 val ok = withContext(Dispatchers.IO) {
