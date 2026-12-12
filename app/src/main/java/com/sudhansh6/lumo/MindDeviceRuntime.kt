@@ -32,6 +32,13 @@ import java.util.UUID
 internal object MindDeviceRuntime {
     private val checks = Mutex()
     internal const val WORK_GENERATION = 2L
+    private const val CHECK_TTL_MS = 300_000L
+
+    fun ttl(wake: MindCompanionWire.Wake): Long =
+        if (wake.purpose == MindCompanionWire.Purpose.APP_WORK) MindWorkContract.TTL_MS else CHECK_TTL_MS
+
+    fun receiptMatches(receipt: MindCompanionWire.Receipt, wake: MindCompanionWire.Wake, now: Long): Boolean =
+        MindCompanionWire.matches(receipt, wake, wake.scope, wake.expiry - ttl(wake), now, alreadyConsumed = false)
     private val scope = MindCompanionWire.Scope(1, 1)
     const val WAKE = 1
     const val RESULT = 2
@@ -64,8 +71,7 @@ internal object MindDeviceRuntime {
         val result = evaluate(app, frame) ?: return unavailable
         val reply = MindCompanionWire.receipt(result.frame) ?: return unavailable
         if (app.phoneLocked()) return "Unlock this phone to check the Mind."
-        if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !MindCompanionWire.matches(reply, wake, scope,
-                wake.expiry - 300_000L, System.currentTimeMillis(), alreadyConsumed = false)) return unavailable
+        if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !receiptMatches(reply, wake, System.currentTimeMillis())) return unavailable
         if (oldReceipt != null && (oldReceipt != result.frame || !result.replayed)) return unavailable
         if (!withContext(Dispatchers.IO) {
             prefs.edit().putString("receipt", result.frame).putString(BOOT, result.boot).commit()
@@ -84,8 +90,7 @@ internal object MindDeviceRuntime {
         val result = evaluate(app, frame) ?: return false
         val receipt = MindCompanionWire.receipt(result.frame) ?: return false
         !app.phoneLocked() && receipt.outcome == MindCompanionWire.Outcome.EVALUATED &&
-            MindCompanionWire.matches(receipt, wake, wake.scope, wake.expiry - MindWorkContract.TTL_MS,
-                System.currentTimeMillis(), alreadyConsumed = false)
+            receiptMatches(receipt, wake, System.currentTimeMillis())
     }
 
     private const val unavailable = "The on-phone Mind check didn’t complete. No network fallback was used."
@@ -258,8 +263,7 @@ class MindDeviceService : Service() {
                 }
                 val valid = frame?.takeIf { text ->
                     val receipt = MindCompanionWire.receipt(text) ?: return@takeIf false
-                    MindCompanionWire.matches(receipt, req.wake, req.wake.scope, req.wake.expiry - 300_000L,
-                        System.currentTimeMillis(), alreadyConsumed = false) && !phoneLocked()
+                    MindDeviceRuntime.receiptMatches(receipt, req.wake, System.currentTimeMillis()) && !phoneLocked()
                 }
                 if (valid != null) finish(valid, replayed)
                 else fail(if (frame == null) Failure.NO_RUNTIME_RECEIPT else Failure.WIRE_RECEIPT_REJECTED)

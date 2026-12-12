@@ -20,6 +20,17 @@ class MindWorkTest {
         }
     }
 
+    @Test fun deviceReceiverAcceptsFreshProductionReceiptsBeforeTheHealthWindowWouldStart() {
+        val event = MindWorkContract.build(MindWorkContract.Event.SOURCES, revision, time)!!
+        val at = event.expiry - 500_000
+        val receipt = MindCompanionWire.Receipt(event.occurrence, event.scope, event.expiry, MindCompanionWire.Outcome.EVALUATED)
+        assertTrue(MindDeviceRuntime.receiptMatches(receipt, event, at))
+        assertFalse(MindDeviceRuntime.receiptMatches(receipt, event, event.expiry))
+        val health = event.copy(purpose = MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW,
+            kind = MindCompanionWire.Kind.NONE, freshness = MindCompanionWire.Freshness.UNKNOWN)
+        assertFalse(MindDeviceRuntime.receiptMatches(receipt, health, at))
+    }
+
     @Test fun stormCoalescesWithoutConfusingAnEditOrDifferentClient() {
         val home = MindWorkContract.Event.HOME
         val a = MindWorkContract.build(home, revision, time)!!
