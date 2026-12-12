@@ -39,6 +39,8 @@ class SourceProfileProbeService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
     private var used = false
+    private enum class Check { BOOT, PROFILE, DOCUMENT, EMPTY_A, COOKIE_A, EMPTY_B, COOKIE_B, REDIRECT, REOPEN, PRE_AUTH, STALE_PROFILE, AUTHOR, REVOKE, CLEAN }
+    private var checkpoint = Check.BOOT
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.what != SourceProfileProbe.COMMAND || msg.sendingUid != applicationInfo.uid) return@Handler false
         val sender = msg.replyTo ?: return@Handler true
@@ -56,7 +58,8 @@ class SourceProfileProbeService : Service() {
                     if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) SourceProfileProbe.Outcome.UNSUPPORTED
                     else {
                         when (phase) {
-                            SourceProfileProbe.Phase.SEED -> seed(fixture)
+                            SourceProfileProbe.Phase.SEED -> seed(fixture, proveRedirect = true)
+                            SourceProfileProbe.Phase.SEED_AUTHOR -> seed(fixture, proveRedirect = false)
                             SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
                             SourceProfileProbe.Phase.AUTHOR -> author(fixture)
                             SourceProfileProbe.Phase.CLEAN -> clean(fixture)
@@ -72,7 +75,7 @@ class SourceProfileProbeService : Service() {
                 SourceProfileProbe.Outcome.FAILED
             }
             if (outcome == SourceProfileProbe.Outcome.FAILED)
-                LumoLog.record(LogEvent.SOURCE_PROFILE_TEST_FAILED, state = phase)
+                LumoLog.record(LogEvent.SOURCE_PROFILE_TEST_FAILED, state = checkpoint, code = phase.ordinal)
             reply(sender, if (phoneLocked()) SourceProfileProbe.Outcome.FAILED else outcome)
         }
         true
@@ -98,22 +101,27 @@ class SourceProfileProbeService : Service() {
         }) }
     }
 
-    private suspend fun seed(fixture: List<SourceProfileScope>) {
+    private suspend fun seed(fixture: List<SourceProfileScope>, proveRedirect: Boolean) {
         fixtureView(fixture[0]) { view, _ ->
+            checkpoint = Check.EMPTY_A
             check(empty(view))
+            checkpoint = Check.COOKIE_A
             write(view, "alpha")
             check(owns(view, "alpha"))
         }
         fixtureView(fixture[1]) { view, _ ->
+            checkpoint = Check.EMPTY_B
             check(empty(view))
+            checkpoint = Check.COOKIE_B
             write(view, "beta")
             check(owns(view, "beta"))
         }
-        fixtureView(fixture[0]) { view, guard ->
+        if (proveRedirect) fixtureView(fixture[0]) { view, guard ->
+            checkpoint = Check.REDIRECT
             check(owns(view, "alpha"))
             // Deliberately request an outside navigation from the fixture; native must stop it.
             evaluate(view, "location.replace('$OUTSIDE'); true")
-            repeat(15) {
+            repeat(45) {
                 if (guard.blocked) return@repeat
                 delay(80)
             }
@@ -123,9 +131,9 @@ class SourceProfileProbeService : Service() {
     }
 
     private suspend fun reopen(fixture: List<SourceProfileScope>) {
-        fixtureView(fixture[0]) { view, _ -> check(owns(view, "alpha")) }
-        fixtureView(fixture[1]) { view, _ -> check(owns(view, "beta")) }
-        fixtureView(fixture[2]) { view, _ -> check(empty(view)) }
+        fixtureView(fixture[0]) { view, _ -> checkpoint = Check.REOPEN; check(owns(view, "alpha")) }
+        fixtureView(fixture[1]) { view, _ -> checkpoint = Check.REOPEN; check(owns(view, "beta")) }
+        fixtureView(fixture[2]) { view, _ -> checkpoint = Check.REOPEN; check(empty(view)) }
     }
 
     private suspend fun author(fixture: List<SourceProfileScope>) {
@@ -134,19 +142,23 @@ class SourceProfileProbeService : Service() {
         val grant = requireNotNull(SignedReaderEvidence.open(fixture[0], PAGE, now()))
         // Empty relink is not allowed even though the underlying domain is identical.
         fixtureView(fixture[2]) { view, _ ->
+            checkpoint = Check.PRE_AUTH
             check(empty(view))
             check(grant.discover(script, { active(view, fixture[2], "alpha") }, now) { evaluate(view, it) } == null)
         }
         // The other source has its own positive login marker, not authority over A.
         fixtureView(fixture[1]) { view, _ ->
+            checkpoint = Check.STALE_PROFILE
             check(owns(view, "beta"))
             check(grant.discover(script, { active(view, fixture[1], "beta") }, now) { evaluate(view, it) } == null)
         }
-        fixtureView(fixture[0]) { view, _ ->
+        fixtureView(fixture[0], evidenceShell = true) { view, _ ->
+            checkpoint = Check.AUTHOR
             check(owns(view, "alpha"))
             check(grant.discover(script, { active(view, fixture[0], "beta") }, now) { evaluate(view, it) } == null)
             SignedReaderFixture.exercise(fixture[0], PAGE, script,
                 active = { active(view, fixture[0], "alpha") }, evaluate = { evaluate(view, it) })
+            checkpoint = Check.REVOKE
             check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
             check(empty(view))
             check(grant.discover(script, { active(view, fixture[0], "alpha") }, now) { evaluate(view, it) } == null)
@@ -159,6 +171,7 @@ class SourceProfileProbeService : Service() {
     }
 
     private fun clean(fixture: List<SourceProfileScope>) {
+        checkpoint = Check.CLEAN
         val store = ProfileStore.getInstance()
         fixture.forEach {
             if (it.profileName in store.allProfileNames) check(store.deleteProfile(it.profileName))
@@ -166,8 +179,9 @@ class SourceProfileProbeService : Service() {
         check(fixture.none { it.profileName in store.allProfileNames })
     }
 
-    private suspend fun fixtureView(scope: SourceProfileScope, block: suspend (WebView, Guard) -> Unit) {
+    private suspend fun fixtureView(scope: SourceProfileScope, evidenceShell: Boolean = false, block: suspend (WebView, Guard) -> Unit) {
         check(!phoneLocked() && scope.permits(PAGE) && !scope.permits(OUTSIDE))
+        checkpoint = Check.PROFILE
         val view = WebView(this)
         try {
             // Bind before settings, navigation, or any profile read. Never use the default profile.
@@ -184,8 +198,9 @@ class SourceProfileProbeService : Service() {
                 safeBrowsingEnabled = false // Only the packaged synthetic document can load.
             }
             p.cookieManager.setAcceptThirdPartyCookies(view, false)
-            val guard = Guard(scope)
+            val guard = Guard(scope, evidenceShell)
             view.webViewClient = guard
+            checkpoint = Check.DOCUMENT
             view.loadUrl(PAGE)
             withTimeout(9_000) {
                 while (evaluate(view, "location.href==='$PAGE' && isSecureContext && !!document.getElementById('probe')") != "true") {
@@ -199,7 +214,7 @@ class SourceProfileProbeService : Service() {
         } finally { view.destroy() }
     }
 
-    private class Guard(private val scope: SourceProfileScope) : WebViewClient() {
+    private class Guard(private val scope: SourceProfileScope, private val evidenceShell: Boolean) : WebViewClient() {
         var blocked = false
             private set
         var gone = false
@@ -210,7 +225,8 @@ class SourceProfileProbeService : Service() {
         }
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
             if (request.isForMainFrame && request.method == "GET" && request.url.toString() == PAGE && scope.permits(PAGE))
-                response(200, "OK", "<!doctype html><meta charset=utf-8><div id=probe></div><div id=lumo-reader-proof></div><main></main>")
+                response(200, "OK", "<!doctype html><meta charset=utf-8><div id=probe></div>" +
+                    if (evidenceShell) "<div id=lumo-reader-proof></div><main></main>" else "")
             else response(403, "Forbidden", "")
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             gone = true

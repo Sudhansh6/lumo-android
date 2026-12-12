@@ -29,7 +29,7 @@ internal object SourceProfileProbe {
     const val BOOT = "fixture-boot"
     const val COMMAND = 1
     const val REPLY = 2
-    enum class Phase { SEED, REOPEN, AUTHOR, CLEAN }
+    enum class Phase { SEED, SEED_AUTHOR, REOPEN, AUTHOR, CLEAN }
     enum class Outcome { OK, UNSUPPORTED, FAILED }
     data class Reply(val outcome: Outcome, val boot: String)
 
@@ -44,15 +44,15 @@ internal object SourceProfileProbe {
         if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to check signed-in reader authoring."
         val now = System.currentTimeMillis()
         val job = MindSourceJobs.Job(UUID.randomUUID(), now, now)
-        return MindDeviceRuntime.withLocalLease(app) {
-            if (MindDeviceRuntime.localJobStep(app, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
-                MindCompanionWire.Outcome.RUN_LOCAL) return@withLocalLease "The Mind couldn’t start the synthetic reader check."
-            val result = check(app, author = true)
-            val done = if (result.startsWith(READER_OK)) MindCompanionWire.Kind.SOURCE_SYNCED else MindCompanionWire.Kind.SOURCE_FAILED
-            if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
-                return@withLocalLease "The Mind couldn’t finish the synthetic reader check."
-            result
-        }
+        // The durable admission survives dropping the WebView binding while the independent
+        // profile process runs. Don't keep two foreground browser jobs leased on lower-memory phones.
+        if (MindDeviceRuntime.localJobStep(app, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
+            MindCompanionWire.Outcome.RUN_LOCAL) return "The Mind couldn’t start the synthetic reader check."
+        val result = check(app, author = true)
+        val done = if (result.startsWith(READER_OK)) MindCompanionWire.Kind.SOURCE_SYNCED else MindCompanionWire.Kind.SOURCE_FAILED
+        if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
+            return "The Mind couldn’t finish the synthetic reader check."
+        return result
     }
 
     private const val READER_OK = "Synthetic signed-in reader passed locally:"
@@ -70,7 +70,7 @@ internal object SourceProfileProbe {
         val run = UUID.randomUUID().toString()
         if (!withContext(Dispatchers.IO) { prefs.edit().putString(RUN, run).commit() })
             return "Couldn’t start the synthetic browser check."
-        val seeded = step(app, run, Phase.SEED)
+        val seeded = step(app, run, if (author) Phase.SEED_AUTHOR else Phase.SEED)
         if (seeded?.outcome == Outcome.UNSUPPORTED) {
             withContext(Dispatchers.IO) { prefs.edit().remove(RUN).commit() }
             return "This Android browser doesn’t support separate source profiles here. No account was opened."
