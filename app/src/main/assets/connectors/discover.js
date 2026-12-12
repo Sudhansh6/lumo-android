@@ -5,7 +5,9 @@
   if (!config || typeof config.url !== 'string' || !['discover', 'verify', 'read'].includes(config.mode)) return null;
   let url, source;
   try { url = new URL(config.url); source = new URL(config.source || config.url); } catch (_) { return null; }
-  if (url.protocol !== 'https:' || url.username || url.password || url.href !== location.href ||
+  const frame = url.href === 'https://lumo-reader.invalid/snapshot' &&
+    globalThis.location.href === url.href && location.href === 'about:srcdoc';
+  if (url.protocol !== 'https:' || url.username || url.password || (!frame && url.href !== location.href) ||
       document.readyState === 'loading' || source.protocol !== 'https:' || source.username || source.password ||
       (source.href !== url.href && url.href !== 'https://lumo-reader.invalid/snapshot')) return null;
   if ([...document.querySelectorAll('input[type=password]')].some(el => el.getClientRects().length > 0)) return null;

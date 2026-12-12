@@ -24,7 +24,7 @@ class ReaderBrowserService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
     private var peer: Messenger? = null
-    private val deadline = Runnable { finish(null) }
+    private val deadline = Runnable { fail(Problem.NO_DOCUMENT) }
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.what != INSPECT || msg.sendingUid != applicationInfo.uid) return@Handler false
         val sender = msg.replyTo ?: return@Handler true
@@ -39,7 +39,7 @@ class ReaderBrowserService : Service() {
         }
         peer = sender
         main.postDelayed(deadline, 8_000)
-        if (runCatching { inspect(url, html, reader) }.isFailure) finish(null)
+        if (runCatching { inspect(url, html, reader) }.isFailure) fail(Problem.START)
         true
     })
 
@@ -75,53 +75,87 @@ class ReaderBrowserService : Service() {
             safeBrowsingEnabled = false
         }
         android.webkit.CookieManager.getInstance().setAcceptCookie(false)
-        val served = java.util.concurrent.atomic.AtomicBoolean(false)
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
-                if (request.isForMainFrame && request.method == "GET" && request.url.toString() == SNAPSHOT &&
-                    served.compareAndSet(false, true)) {
-                    return WebResourceResponse("text/html", "UTF-8", 200, "OK", mapOf(
-                        "Content-Security-Policy" to csp,
-                        "X-DNS-Prefetch-Control" to "off", "Cache-Control" to "no-store", "Referrer-Policy" to "no-referrer", "Permissions-Policy" to
-                            "geolocation=(), camera=(), microphone=()"
-                    ), ByteArrayInputStream(bytes))
-                }
-                return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame || request.url.toString() != "about:srcdoc"
 
-            override fun onPageFinished(view: WebView, address: String) {
-                if (view !== web) return
-                if (address != SNAPSHOT || !served.get() || phoneLocked()) { finish(null); return }
-                val source = JSONObject.quote(url)
-                val addressLiteral = JSONObject.quote(SNAPSHOT)
-                if (reader != null) {
-                    val recipe = Json.encodeToString(ConnectorFields.serializer(), reader.primary)
-                    view.evaluateJavascript("(() => {const LUMO_DISCOVERY={url:$addressLiteral,source:$source,mode:'read',recipe:$recipe};return $script;})()") {
-                        if (view === web) finish(it?.takeIf { !phoneLocked() && ReaderBrowserRows.decode(it) != null })
-                    }
-                    return
-                }
-                view.evaluateJavascript("(() => {const LUMO_DISCOVERY={url:$addressLiteral,source:$source,mode:'discover'};return $script;})()") { wire ->
-                    if (view !== web) return@evaluateJavascript
-                    val proof = ReaderBrowserProof.decode(wire)
-                    if (proof == null || phoneLocked()) { finish(null); return@evaluateJavascript }
-                    val recipe = Json.encodeToString(ConnectorFields.serializer(), proof.recipe.primary)
-                    view.evaluateJavascript("(() => {const LUMO_DISCOVERY={url:$addressLiteral,source:$source,mode:'verify',recipe:$recipe};return $script;})()") verification@ { verified ->
-                        if (view !== web) return@verification
-                        val second = runCatching { JSONTokener(verified).nextValue() as? JSONObject }.getOrNull()
-                        finish(wire.takeIf { !phoneLocked() && second?.optInt("version") == 1 &&
-                            second.optInt("verified") == proof.verified })
-                    }
-                }
-            }
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                finish(null)
+                fail(Problem.RENDERER)
                 return true
             }
         }
-        view.loadUrl(SNAPSHOT)
+        // Do not start an HTTPS request merely to intercept it. Android Q can reject that request
+        // before the interceptor runs with network loads blocked. The browser gets local bytes,
+        // and the original page is an escaped attribute of a no-scripts sandbox, not top-level HTML.
+        val content = android.text.TextUtils.htmlEncode(html)
+        view.loadDataWithBaseURL(SNAPSHOT, """<!doctype html><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="$csp">
+            <meta http-equiv="x-dns-prefetch-control" content="off">
+            <iframe id="evidence" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+                style="width:100%;height:100vh;border:0" srcdoc="$content"></iframe>
+        """.trimIndent(), "text/html", "UTF-8", null)
+        awaitSnapshot(view, url, script, reader)
+    }
+
+    private fun awaitSnapshot(view: WebView, url: String, script: String, reader: AuthoredConnector?) {
+        if (view !== web) return
+        if (phoneLocked()) { fail(Problem.LOCKED); return }
+        val ready = """(() => globalThis.location.href==='$SNAPSHOT' &&
+            document.getElementById('evidence')?.contentDocument?.URL==='about:srcdoc' &&
+            document.getElementById('evidence').contentDocument.readyState==='complete')()"""
+        view.evaluateJavascript(ready) { result ->
+            if (view !== web) return@evaluateJavascript
+            if (result != "true") {
+                main.postDelayed({ awaitSnapshot(view, url, script, reader) }, 120)
+            } else runProbe(view, url, script, reader)
+        }
+    }
+
+    private fun runProbe(view: WebView, url: String, script: String, reader: AuthoredConnector?) {
+        fun evaluate(mode: String, fields: ConnectorFields? = null, callback: (String?) -> Unit) {
+            val recipe = fields?.let { Json.encodeToString(ConnectorFields.serializer(), it) } ?: "null"
+            val address = JSONObject.quote(SNAPSHOT)
+            val source = JSONObject.quote(url)
+            val invocation = """(() => {
+                const frame = globalThis.document.getElementById('evidence');
+                const page = frame?.contentWindow;
+                if (!page || page.location.href !== 'about:srcdoc') return null;
+                const document = page.document, location = page.location, getComputedStyle = page.getComputedStyle.bind(page);
+                const LUMO_DISCOVERY = {url:$address,source:$source,mode:'$mode',recipe:$recipe};
+                return $script;})()"""
+            view.evaluateJavascript(invocation) {
+                if (view === web) {
+                    if (phoneLocked()) fail(Problem.LOCKED)
+                    else callback(it)
+                }
+            }
+        }
+        if (reader != null) {
+            evaluate("read", reader.primary) { wire ->
+                if (ReaderBrowserRows.decode(wire) != null) finish(wire) else fail(Problem.RECORDS)
+            }
+            return
+        }
+        evaluate("discover") { wire ->
+            val proof = ReaderBrowserProof.decode(wire)
+            if (proof == null) fail(Problem.DISCOVERY)
+            else evaluate("verify", proof.recipe.primary) { verified ->
+                val second = runCatching { JSONTokener(verified).nextValue() as? JSONObject }.getOrNull()
+                if (second?.optInt("version") == 1 && second.optInt("verified") == proof.verified) finish(wire)
+                else fail(Problem.VERIFICATION)
+            }
+        }
+    }
+
+    private enum class Problem { START, RENDERER, NO_DOCUMENT, DISCOVERY, VERIFICATION, RECORDS, LOCKED }
+
+    private fun fail(problem: Problem) {
+        // Fixed phase only: no URL, selectors, document, exception text or records.
+        LumoLog.record(LogEvent.WEB_READER_AUTHOR_FAILED, state = problem)
+        finish(null)
     }
 
     private fun finish(wire: String?) {
