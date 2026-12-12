@@ -45,6 +45,7 @@ data class WebSource(
     val signInAvailable: Boolean = false,
     val mindRefreshJob: String = "",
     val mindRefreshResult: String = "",
+    val publicReaderRepair: AuthoredReaderRepair? = null,
 )
 
 internal object WebHash {

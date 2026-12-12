@@ -629,10 +629,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                         localOnly = true, thinkingDone = true, state = AskTurnState.DONE) }
                     return@launch
                 }
-                MindReaderAuthor.request(question.text)?.let { request ->
+                val repairReview = MindReaderAuthor.reviewRequest(question.text)
+                (repairReview ?: MindReaderAuthor.request(question.text))?.let { request ->
                     val (shown, edit, link) = withContext(Dispatchers.IO) {
                         val base = interfaceStore.load()
-                        val proposal = MindReaderAuthor.preview(app, request, base, turnFocus != null)
+                        val proposal = if (repairReview != null) MindReaderAuthor.prepared(app, request, base, turnFocus != null)
+                            else MindReaderAuthor.preview(app, request, base, turnFocus != null)
                         val (reply, edit) = AskInterface.preview(proposal.reply, base)
                         Triple(reply, edit?.let { AskInterface.gate(it) }, proposal.source)
                     }

@@ -74,8 +74,7 @@ object ConnectorScheduler {
     /** Same sync lane, but never cancel an active read when Agent reconciles or restarts. */
     internal fun syncAuthoredReader(context: Context, sourceId: String) {
         if (!WebSourceIds.isSafe(sourceId)) return
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(manualName(sourceId),
-            ExistingWorkPolicy.KEEP, manualRequest(sourceId))
+        syncNow(context, sourceId)
     }
 
     /** A user-requested sync of one Web source or Email account: any network. */
@@ -246,12 +245,22 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
     private suspend fun syncWeb(context: Context, onlyId: String?, scope: String?, job: MindSourceJobs.Job? = null): Result {
         val profiles = WebSites.all(context)
         val sources = WebSources.all(context).filter { WebUrls.permitsCapture(it.url) }
-        val targets = if (onlyId != null) sources.filter { it.id == onlyId && (job == null || MindSourceJobs.matches(job, it)) } else {
+        val dueTargets = if (onlyId != null) sources.filter { it.id == onlyId && (job == null || MindSourceJobs.matches(job, it)) } else {
             val metered = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
             WebSchedule.pick(sources, { WebSites.match(profiles, it.url) }, scope ?: WebSchedule.UNMETERED, metered, System.currentTimeMillis())
         }.take(MAX_PER_RUN)
-        if (targets.isEmpty()) return Result.success()
+        if (dueTargets.isEmpty()) return Result.success()
         val readerConfig = UiConfigStore.shared(context.filesDir).load().config
+        // Scheduled public authored readers use the same durable lane as Sources and Chat.
+        // Never broaden an explicit Focus sync or invoke the shared legacy WebView for these rows.
+        val targets = if (onlyId == null && job == null) dueTargets.filter { source ->
+            if (readerConfig.authoredConnectors[source.id]?.publicLinkedAt != source.addedAt || source.addedAt <= 0) true
+            else {
+                ConnectorScheduler.requestWebsiteRefresh(context, source)
+                false
+            }
+        } else dueTargets
+        if (targets.isEmpty()) return Result.success()
         val messageReaders = targets.associate { it.id to MessageReaders.forSource(readerConfig, it.id, it.url) }
         val readers = readerConfig.authoredConnectors.filterKeys { id ->
             targets.any { it.id == id && AuthoredConnectors.eligible(it.url, WebSites.match(profiles, it.url)) }
@@ -281,10 +290,11 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         }
         val publicOutcomes = publicTargets.associate { target ->
             val reader = readerConfig.authoredConnectors.getValue(target.id)
-            val records = ReaderBrowser.read(context, target, reader)
-            val saved = records != null && WebSources.acceptPublicReader(context, target, reader, records)
+            val read = ReaderBrowser.refresh(context, target, reader, canPrepareRepair = job != null)
+            val saved = read.records?.let { WebSources.acceptPublicReader(context, target, reader, it) } == true
             target.id to if (saved) Outcome(WebSourceState.SYNCED, "")
-                else Outcome(WebSourceState.FAILED, "", AuthoredConnectors.NO_MATCH)
+                else Outcome(WebSourceState.FAILED, "", if (read.repair == null) AuthoredConnectors.NO_MATCH
+                    else "Reader changed. A replacement is ready to review in Agent.", repair = read.repair)
         }
         var (outcomes, problem) = if (legacyTargets.isEmpty()) emptyMap<String, Outcome>() to RunProblem()
             else runWebService(legacyTargets, timeout, readers, messageReaders)
@@ -357,6 +367,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     crashedAt = if (crashedAt) now else if (state == WebSourceState.SYNCED) 0L else it.crashedAt,
                     lastTriedAt = if (state == WebSourceState.WAITING_FOR_NETWORK) target.lastTriedAt else now,
                     lastSyncAt = if (state == WebSourceState.SYNCED) now else it.lastSyncAt,
+                    publicReaderRepair = if (context.phoneLocked()) null else outcome?.repair,
                 )
                 MindSourceJobs.stamp(refreshed, job, MindSourceJobs.Phase.from(state))
             }
@@ -377,7 +388,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
     }
 
     /** state null: the runner did not start this target. reason: why it didn't sync (plain words). */
-    private data class Outcome(val state: WebSourceState?, val title: String, val reason: String = "", val signInAvailable: Boolean = false)
+    private data class Outcome(val state: WebSourceState?, val title: String, val reason: String = "",
+                               val signInAvailable: Boolean = false, val repair: AuthoredReaderRepair? = null)
     /** Why the runner gave no results at all. */
     private data class RunProblem(val startError: String? = null, val timedOut: Boolean = false, val crashed: Boolean = false)
 

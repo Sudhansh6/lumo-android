@@ -7,3 +7,7 @@
 5. Report browser, JVM and physical evidence separately. This read-only path is not a test of authenticated WhatsApp, live HTML built by scripts, or sending/replying.
 
 No private sources, user credentials, or paid calls are needed.
+
+## Automatic proposal after layout change
+
+Use an anonymous, disposable fixture whose server can switch layouts at the same URL. Learn and apply its initial reader, have the server change the markup, then allow its normal scheduled refresh or use Sources → Sync now. The Mind must reject the old mapping, request no extra page load for the proposal, keep the source error visible, and persist a bounded review proposal with no page contents. Relaunch the app and request **review reader repair for [exact source]**: the proposal must be offered without a browser or model call. Apply, refresh, then undo; attempt to apply the stale proposal after relinking or changing the installed reader and ensure it cannot apply. Never use a signed-in source for this test.

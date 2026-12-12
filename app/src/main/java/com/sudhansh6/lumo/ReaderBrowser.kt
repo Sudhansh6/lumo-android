@@ -35,25 +35,38 @@ internal object ReaderBrowser {
             } == true
 
     suspend fun discover(context: Context, source: WebSource): ReaderBrowserProof? =
-        ReaderBrowserProof.decode(capture(context, source, null))
+        withSnapshot(context, source) { app, html -> ReaderBrowserProof.decode(inspect(app, source.url, html, null)) }
 
-    suspend fun read(context: Context, source: WebSource, reader: AuthoredConnector): List<WebContextItem>? {
-        if (reader.publicLinkedAt != source.addedAt) return null
-        val extracted = ReaderBrowserRows.decode(capture(context, source, reader)) ?: return null
-        return AuthoredConnectors.items(source.id, source.url, extracted.rows.map {
-            WebRow(it.title, "", "", 0, it.href)
-        }, System.currentTimeMillis(), ZoneId.systemDefault(), monthFirst = false)
+    data class Refresh(val records: List<WebContextItem>? = null, val repair: AuthoredReaderRepair? = null)
+
+    suspend fun refresh(context: Context, source: WebSource, reader: AuthoredConnector, canPrepareRepair: Boolean): Refresh {
+        if (reader.publicLinkedAt != source.addedAt) return Refresh()
+        return withSnapshot(context, source) { app, html ->
+            val extracted = ReaderBrowserRows.decode(inspect(app, source.url, html, reader))
+            val records = extracted?.let {
+                AuthoredConnectors.items(source.id, source.url, it.rows.map { row ->
+                    WebRow(row.title, "", "", 0, row.href)
+                }, System.currentTimeMillis(), ZoneId.systemDefault(), monthFirst = false)
+            }
+            if (records != null || !canPrepareRepair || !current(app, source)) Refresh(records)
+            else {
+                // Same anonymous snapshot; no second network request, provider or legacy browser.
+                val proof = ReaderBrowserProof.decode(inspect(app, source.url, html, null))
+                val draft = proof?.let { AuthoredReaderRepair.from(source, reader, it, System.currentTimeMillis()) }
+                Refresh(repair = draft)
+            }
+        } ?: Refresh()
     }
 
-    private suspend fun capture(context: Context, source: WebSource, reader: AuthoredConnector?): String? =
+    private suspend fun <T> withSnapshot(context: Context, source: WebSource, read: suspend (Context, String) -> T): T? =
         withContext(Dispatchers.IO) {
             val app = context.applicationContext
-            withTimeoutOrNull(32_000) {
+            withTimeoutOrNull(34_000) {
                 lane.withLock {
                     if (!current(app, source)) return@withLock null
                     val html = PublicReaderSnapshot.fetch(source.url) ?: return@withLock null
                     if (!current(app, source)) return@withLock null
-                    inspect(app, source.url, html, reader)?.takeIf { current(app, source) }
+                    read(app, html).takeIf { current(app, source) }
                 }
             }
         }

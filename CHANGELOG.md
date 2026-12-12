@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A due public authored reader runs through the same on-device Mind job as a manual refresh. If the saved mapping stops matching, the Mind can derive a replacement from the same anonymous page and save a review proposal. Agent reviews it with “review reader repair for [source]”; nothing is installed without Apply.
+
 - Agent can check a supported source’s public sign-in screen in a fresh phone browser without opening an existing session. It reports a visible sign-in gate, a browser warning, a blocked redirect, or an inconclusive result. It does not connect an account or test signed-in features.
 
 - Native notification repaints and duplicate posts with the same source evidence redraw immediately without waking the Mind or starting an email refresh. New, changed, and withdrawn evidence retains its existing wake path.
