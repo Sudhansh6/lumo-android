@@ -22,6 +22,25 @@ class MindLearningTest {
         return MindFiles.consolidate(root, entry.first, entry.second, now).first
     }
 
+    @Test fun durableReviewAdmitsAndPromotesAnActualSyntheticMemory() = kotlinx.coroutines.runBlocking {
+        val root = temp.newFolder()
+        val fact = candidate("I prefer tea for breakfast", t)
+        assertNotNull(MindFiles.stage(root, fact))
+        assertTrue(MindFiles.activeMemories(root, t).isEmpty())
+        var checkpoint: MindCompanionWire.Kind? = null
+        assertEquals(MindReviewRun.Result.REVIEWED, MindReviewRun.execute(null, { true }, { true },
+            { kind -> if (kind == MindCompanionWire.Kind.MEMORY_BEGIN) MindCompanionWire.Outcome.RUN_LOCAL
+                else MindCompanionWire.Outcome.valueOf(kind.name) },
+            {
+                val (pending, exact) = MindFiles.pending(root, 24).single()
+                MindFiles.consolidate(root, pending, exact, t).first == MindDecision.ADD
+            }, { checkpoint = it; true }))
+        assertEquals("tea", MindFiles.activeMemories(root, t).single().text)
+        assertTrue(MindFiles.pending(root, 24).isEmpty())
+        assertEquals(MindReviewRun.Result.REVIEWED, MindReviewRun.execute(checkpoint, { true }, { true },
+            { MindCompanionWire.Outcome.MEMORY_REVIEWED }, { error("No replay of stored fact") }, { error("Already saved") }))
+    }
+
     @Test fun addNoopUpdateDeleteWithStableIdentityAndTimestamps() {
         val root = temp.newFolder()
         val add = candidate("I prefer tea for breakfast", t)
