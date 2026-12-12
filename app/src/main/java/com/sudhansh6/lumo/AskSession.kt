@@ -593,7 +593,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val question = history.last()
         job = scope.launch {
             // Direct client controls stay local and precede the classifier/model. A generated tool call can't submit them.
-            if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+            if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate &&
+                MindClient.canHandle(question.text)) {
                 val local = withContext(Dispatchers.IO) { MindClient.handle(app, question.text, focusActive = turnFocus != null) }
                 if (local != null) {
                     replace(pending.id) { it.copy(text = local, localOnly = true, state = AskTurnState.DONE) }

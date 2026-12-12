@@ -49,6 +49,8 @@ internal object MindClient {
         }
     }
 
+    fun canHandle(text: String): Boolean = MindLocalCheckpoint.receiptQuery(text) || parse(text) != null
+
     /** Caller must supply direct user input, never a model tool argument. */
     suspend fun handle(context: Context, text: String, focusActive: Boolean): String? {
         if (MindLocalCheckpoint.receiptQuery(text)) return if (focusActive) null else MindLocalCheckpoint.summary(context)

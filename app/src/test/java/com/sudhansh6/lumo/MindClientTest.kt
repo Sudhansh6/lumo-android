@@ -28,6 +28,7 @@ class MindClientTest {
     }
 
     @Test fun doesNotTreatLinksNegationsAndCompoundWorkAsAnExplicitLinkedSite() {
+        assertFalse(MindClient.canHandle("Where is the gate?"))
         assertNull(MindClient.parse("refresh https://example.com/a"))
         assertNull(MindClient.parse("don't refresh example.com"))
         assertNull(MindClient.parse("refresh example.com\nand dismiss the notification"))
