@@ -38,27 +38,38 @@ async function receipts(db, write) {
     throw error;
   }
 }
-const SourceJobs = defineDoc({
+// Keep the original persisted document key so outstanding website jobs survive an upgrade.
+const LocalJobs = defineDoc({
   kind:'lumo.source-jobs',version:1,scope:'conversation',history:'latest',fork:'initial',
   initial:()=>({jobs:{}}),checkpointWhen:()=>true,
 });
 const JOB_AGE=86_400_000, JOB_LIMIT=128;
-async function sourceStep(mind,frame,job) {
+const localJobProtocols = Object.freeze({
+  SOURCE_JOB:{begin:'SOURCE_BEGIN',end:new Set(['SOURCE_SYNCED','SOURCE_BLOCKED','SOURCE_FAILED','SOURCE_SKIPPED'])},
+  HOME_JOB:{begin:'HOME_BEGIN',end:new Set(['HOME_APPLIED','HOME_SUPERSEDED'])}
+});
+async function localJobStep(mind,frame,job,protocol) {
   const code = await mind.commit(async tx => {
     const now=Date.now();
     if (!parseWake(frame,now)) return null;
-    const doc=await tx.doc(SourceJobs,mind.id);
+    const doc=await tx.doc(LocalJobs,mind.id);
     const jobs=doc.jobs;
     for (const [id,row] of Object.entries(jobs)) if (now-row.created >= JOB_AGE) delete jobs[id];
     const row=jobs[job.occurrence];
-    if (row && row.created !== job.revision) return null;
-    if (job.kind === 'SOURCE_BEGIN') {
+    if (row && (row.created !== job.revision || (row.purpose ?? 'SOURCE_JOB') !== job.purpose)) return null;
+    if (job.kind === protocol.begin) {
       if (row) return row.phase;
-      if (Object.keys(jobs).length >= JOB_LIMIT) return null;
-      jobs[job.occurrence]={created:job.revision,phase:'RUN_LOCAL'};
+      // Home owns one serial Android ledger. Retire its previous terminal before starting the next
+      // without evicting, or consuming the separate budget for, the manual website jobs.
+      if (job.purpose === 'HOME_JOB') {
+        for (const [id,old] of Object.entries(jobs)) if (old.purpose === 'HOME_JOB' && old.phase !== 'RUN_LOCAL') delete jobs[id];
+      }
+      const inLane = Object.values(jobs).filter(entry => (entry.purpose ?? 'SOURCE_JOB') === job.purpose).length;
+      if (inLane >= (job.purpose === 'HOME_JOB' ? 8 : JOB_LIMIT)) return null;
+      jobs[job.occurrence]={created:job.revision,phase:'RUN_LOCAL',purpose:job.purpose};
       return 'RUN_LOCAL';
     }
-    if (!row || (row.phase !== 'RUN_LOCAL' && row.phase !== job.kind)) return null;
+    if (!protocol.end.has(job.kind) || !row || (row.phase !== 'RUN_LOCAL' && row.phase !== job.kind)) return null;
     row.phase=job.kind;
     return row.phase;
   },ctx);
@@ -81,7 +92,7 @@ export async function lumoPiWake(frame,generation,revision) {
     const {db,mind} = await (ready ??= init());
     if (!parseWake(frame,Date.now())) return null;
     const {occurrence,expiry,purpose} = first;
-    if (purpose === 'SOURCE_JOB') return sourceStep(mind,frame,first);
+    if (Object.hasOwn(localJobProtocols,purpose)) return localJobStep(mind,frame,first,localJobProtocols[purpose]);
     const prior = await receipts(db,(store,keys,values) => {
       let previous, count = 0;
       for (let i=0; i<keys.length; i++) {

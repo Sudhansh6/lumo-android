@@ -1,0 +1,59 @@
+package com.sudhansh6.lumo
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class LauncherMindRecoveryTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val now = 1_800_000_010_000L
+    private fun at() = now
+
+    @Test fun aRealLedgerReopensAndFinishesWithoutRepeatingTheLocalWork() = runBlocking {
+        val dir = folder.newFolder()
+        val config = UiConfigStore(folder.root)
+        val ledger = LauncherMaintenance(dir)
+        ledger.request(LauncherWake.SOURCE)
+        var calls = 0
+        var first: String? = null
+        val queued = ledger.runInMind(config, { true }, ::at, step = { wake ->
+            when (wake.kind) {
+                MindCompanionWire.Kind.HOME_BEGIN -> {
+                    first = wake.occurrence
+                    MindCompanionWire.Outcome.RUN_LOCAL
+                }
+                MindCompanionWire.Kind.HOME_APPLIED -> null // killed after durable native effect, before Pi acknowledgement
+                else -> error("unexpected")
+            }
+        }) { _, reasons ->
+            calls++
+            assertEquals(setOf(LauncherWake.SOURCE), reasons)
+            ledger.request(LauncherWake.CONFIG)
+        }
+        assertEquals(LauncherMaintenance.Progress.WAITING, queued)
+        assertEquals(1, calls)
+        val reopened = LauncherMaintenance(dir)
+        assertEquals(first, reopened.state().active?.id)
+        val advanced = reopened.runInMind(config, { true }, ::at, step = { wake ->
+            assertEquals(first, wake.occurrence)
+            MindCompanionWire.Outcome.valueOf(wake.kind.name.takeUnless { it == "HOME_BEGIN" } ?: "RUN_LOCAL")
+        }) { _, _ -> error("Completed launcher work must not repeat") }
+        assertEquals(LauncherMaintenance.Progress.ADVANCED, advanced)
+        assertNull(reopened.state().active)
+        assertTrue(reopened.state().generation > reopened.state().completed)
+        assertEquals(1, calls)
+    }
+
+    @Test fun lockDoesNotConsumeOrAdmitPendingWork() = runBlocking {
+        val dir = folder.newFolder()
+        val config = UiConfigStore(folder.root)
+        val ledger = LauncherMaintenance(dir)
+        ledger.request(LauncherWake.CLOCK)
+        val before = ledger.state()
+        assertEquals(LauncherMaintenance.Progress.WAITING, ledger.runInMind(config, { false }, ::at,
+            step={ error("locked must not reach Pi") }) { _, _ -> error("locked must not evaluate") })
+        assertEquals(before, LauncherMaintenance(dir).state())
+    }
+}

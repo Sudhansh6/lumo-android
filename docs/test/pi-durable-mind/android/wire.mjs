@@ -1,4 +1,4 @@
-const purposeCodes = new Set(['NATIVE_NOTICE_REVIEW', 'RECIPE_HEALTH_REVIEW', 'APP_WORK', 'SOURCE_JOB']);
+const purposeCodes = new Set(['NATIVE_NOTICE_REVIEW', 'RECIPE_HEALTH_REVIEW', 'APP_WORK', 'SOURCE_JOB', 'HOME_JOB']);
 const occurrenceId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const canonicalNumber = s => /^[1-9][0-9]{0,17}$/.test(s) && Number.isSafeInteger(Number(s)) ? Number(s) : null;
 
@@ -9,6 +9,7 @@ export function parseWake(frame, now) {
   const validKind = bits[6] === 'NATIVE_NOTICE_REVIEW' ? bits[7] === 'NOTICE' && bits[8] === 'FRESH'
     : bits[6] === 'APP_WORK' ? ['HOME_REVIEW','SOURCE_REFRESH','CHAT_EDIT'].includes(bits[7]) && bits[8] === 'FRESH'
     : bits[6] === 'SOURCE_JOB' ? ['SOURCE_BEGIN','SOURCE_SYNCED','SOURCE_BLOCKED','SOURCE_FAILED','SOURCE_SKIPPED'].includes(bits[7]) && bits[8] === 'FRESH'
+    : bits[6] === 'HOME_JOB' ? ['HOME_BEGIN','HOME_APPLIED','HOME_SUPERSEDED'].includes(bits[7]) && bits[8] === 'FRESH'
     : bits[7] === 'NONE' && bits[8] === 'UNKNOWN';
   if (!validKind) return null;
   const generation = canonicalNumber(bits[3]);
@@ -16,7 +17,7 @@ export function parseWake(frame, now) {
   const expiry = canonicalNumber(bits[5]);
   if (!generation || !revision || !expiry || expiry <= now || expiry - now > 600_000) return null;
   if (bits[6] === 'APP_WORK' && generation !== 2) return null;
-  if (bits[6] === 'SOURCE_JOB' && (generation !== 3 || revision > now || now - revision >= 86_400_000 || expiry - now > 120_000)) return null;
+  if (['SOURCE_JOB','HOME_JOB'].includes(bits[6]) && (generation !== 3 || revision > now || now - revision >= 86_400_000 || expiry - now > 120_000)) return null;
   return { occurrence: bits[2], generation, revision, expiry, purpose: bits[6], kind: bits[7] };
 }
 

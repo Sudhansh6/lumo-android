@@ -5,6 +5,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -30,8 +31,11 @@ internal class LauncherMaintenance(private val directory: File) {
     @Serializable
     data class State(
         val generation: Long = 0, val completed: Long = 0, val reasons: Set<LauncherWake> = emptySet(),
-        val verifiedRevision: Long? = null
+        val verifiedRevision: Long? = null, val active: Active? = null
     )
+    @Serializable
+    data class Active(val generation: Long, val reasons: Set<LauncherWake>, val id: String, val created: Long,
+        val revision: Long, val completion: MindCompanionWire.Kind? = null)
     data class Work(val generation: Long, val reasons: Set<LauncherWake>)
 
     private val file = File(directory, "launcher-maintenance.json")
@@ -49,14 +53,16 @@ internal class LauncherMaintenance(private val directory: File) {
     @Synchronized fun begin(): Work? {
         val before = state()
         if (running != null || before.generation == before.completed) return null
-        running = before.generation
-        return Work(before.generation, before.reasons)
+        val work = before.active?.let { Work(it.generation, it.reasons) } ?: Work(before.generation, before.reasons)
+        running = work.generation
+        return work
     }
 
     @Synchronized fun complete(work: Work, revision: Long) {
         check(work.generation == running)
         val before = state()
-        save(before.copy(completed = work.generation, verifiedRevision = revision,
+        save(before.copy(completed = work.generation,
+            verifiedRevision = revision.takeIf { it >= 0 } ?: before.verifiedRevision, active = null,
             reasons = if (work.generation == before.generation) emptySet() else before.reasons))
         running = null
     }
@@ -78,6 +84,79 @@ internal class LauncherMaintenance(private val directory: File) {
         return true
     }
 
+    enum class Progress { EMPTY, WAITING, ADVANCED }
+
+    /** The durable inbox coalesces later wakes while this exact job crosses process boundaries.
+     * Local effects are checkpointed before acknowledging Pi; an interrupted uncommitted evaluation may retry.
+     */
+    suspend fun runInMind(
+        config: UiConfigStore,
+        unlocked: () -> Boolean,
+        now: () -> Long,
+        step: suspend (MindCompanionWire.Wake) -> MindCompanionWire.Outcome?,
+        reconcile: suspend (UiConfigSnapshot, Set<LauncherWake>) -> Unit,
+    ): Progress {
+        if (!unlocked()) return Progress.WAITING
+        val work = begin() ?: return Progress.EMPTY
+        try {
+            val snapshot = config.load()
+            if (!unlocked()) return Progress.WAITING
+            val active = prepare(work, snapshot.revision, now())
+            if (!LocalMindJob.live(active.created, now())) {
+                request(LauncherWake.CLOCK)
+                complete(work, -1)
+                return Progress.ADVANCED
+            }
+            val purpose = MindCompanionWire.Purpose.HOME_JOB
+            fun frame(kind: MindCompanionWire.Kind) = LocalMindJob.frame(active.id, active.created, purpose, kind, now())
+            val admitted = step(frame(MindCompanionWire.Kind.HOME_BEGIN)) ?: return Progress.WAITING
+            when (admitted) {
+                MindCompanionWire.Outcome.HOME_APPLIED, MindCompanionWire.Outcome.HOME_SUPERSEDED -> {
+                    val terminal = active.completion ?: return Progress.WAITING
+                    if (admitted.name != terminal.name) return Progress.WAITING
+                    complete(work, if (admitted == MindCompanionWire.Outcome.HOME_APPLIED) active.revision else -1)
+                    return Progress.ADVANCED
+                }
+                MindCompanionWire.Outcome.RUN_LOCAL -> Unit
+                else -> return Progress.WAITING
+            }
+            var terminal = active.completion
+            if (terminal == null) {
+                if (!unlocked()) return Progress.WAITING
+                val before = config.load()
+                if (!unlocked()) return Progress.WAITING
+                terminal = if (before.revision == active.revision) {
+                    reconcile(before, active.reasons)
+                    if (config.load().revision == active.revision) MindCompanionWire.Kind.HOME_APPLIED
+                    else MindCompanionWire.Kind.HOME_SUPERSEDED
+                } else MindCompanionWire.Kind.HOME_SUPERSEDED
+                if (terminal == MindCompanionWire.Kind.HOME_SUPERSEDED) request(LauncherWake.CONFIG)
+                checkpoint(work, active.copy(completion = terminal))
+            }
+            if (!unlocked()) return Progress.WAITING
+            if (step(frame(terminal))?.name != terminal.name) return Progress.WAITING
+            complete(work, if (terminal == MindCompanionWire.Kind.HOME_APPLIED) active.revision else -1)
+            return Progress.ADVANCED
+        } finally {
+            release(work)
+        }
+    }
+
+    @Synchronized
+    private fun prepare(work: Work, revision: Long, at: Long): Active {
+        check(running == work.generation)
+        val before = state()
+        return before.active ?: Active(work.generation, work.reasons, UUID.randomUUID().toString(), at, revision).also {
+            save(before.copy(active = it))
+        }
+    }
+
+    @Synchronized
+    private fun checkpoint(work: Work, active: Active) {
+        check(running == work.generation && state().active?.id == active.id)
+        save(state().copy(active = active))
+    }
+
     private fun read(): State {
         if (!file.isFile) return State()
         return try {
@@ -86,6 +165,12 @@ internal class LauncherMaintenance(private val directory: File) {
                 require(it.completed in 0..it.generation && it.generation < Long.MAX_VALUE &&
                     (it.generation > it.completed) == it.reasons.isNotEmpty() &&
                     (it.verifiedRevision == null || it.verifiedRevision >= 0))
+                it.active?.let { row ->
+                    require(row.generation in (it.completed + 1)..it.generation && row.reasons.isNotEmpty() &&
+                        row.reasons.all { reason -> reason in it.reasons } && row.created > 0 && row.revision >= 0 &&
+                        UUID.fromString(row.id).let { id -> id.toString() == row.id && id.version() == 4 } &&
+                        row.completion in setOf(null, MindCompanionWire.Kind.HOME_APPLIED, MindCompanionWire.Kind.HOME_SUPERSEDED))
+                }
             }
         } catch (_: IllegalArgumentException) {
             // This is derived work, not user policy. An invalid checkpoint triggers a fresh reconciliation.

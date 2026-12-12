@@ -7,17 +7,16 @@ import java.util.UUID
  * Source identity and its link generation never cross into the Pi runtime.
  */
 internal object MindSourceJobs {
-    const val GENERATION = 3L
-    const val TRANSPORT_TTL = 120_000L
-    const val MAX_AGE = 86_400_000L
+    const val GENERATION = LocalMindJob.GENERATION
+    const val TRANSPORT_TTL = LocalMindJob.TRANSPORT_TTL
+    const val MAX_AGE = LocalMindJob.MAX_AGE
     const val CREATED = "connector.mind_created"
     const val ADDED = "connector.mind_added"
     const val UPDATED = "mind.source.updated"
 
     data class Job(val id: UUID, val created: Long, val added: Long) {
-        fun frame(kind: MindCompanionWire.Kind, now: Long) = MindCompanionWire.Wake(
-            id.toString(), MindCompanionWire.Scope(GENERATION, created), now + TRANSPORT_TTL,
-            MindCompanionWire.Purpose.SOURCE_JOB, kind, MindCompanionWire.Freshness.FRESH)
+        fun frame(kind: MindCompanionWire.Kind, now: Long) =
+            LocalMindJob.frame(id.toString(), created, MindCompanionWire.Purpose.SOURCE_JOB, kind, now)
     }
 
     enum class Phase(val label: String, val completion: MindCompanionWire.Kind?) {
@@ -39,8 +38,7 @@ internal object MindSourceJobs {
     }
 
     fun accepts(wake: MindCompanionWire.Wake, now: Long): Boolean =
-        wake.purpose == MindCompanionWire.Purpose.SOURCE_JOB && wake.scope.generation == GENERATION &&
-            wake.scope.revision in (now - MAX_AGE + 1)..now && wake.expiry in (now + 1)..(now + TRANSPORT_TTL)
+        wake.purpose == MindCompanionWire.Purpose.SOURCE_JOB && LocalMindJob.accepts(wake, now)
 
     fun valid(job: Job, now: Long): Boolean = job.created in (now - MAX_AGE + 1)..now && job.added in 1..job.created
     fun matches(job: Job, source: WebSource?): Boolean = source?.addedAt == job.added

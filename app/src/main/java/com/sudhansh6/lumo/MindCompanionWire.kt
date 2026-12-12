@@ -6,13 +6,15 @@ internal object MindCompanionWire {
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
     private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
-    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW, APP_WORK, SOURCE_JOB }
-    enum class Kind { NOTICE, NONE, HOME_REVIEW, SOURCE_REFRESH, CHAT_EDIT, SOURCE_BEGIN, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED }
+    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW, APP_WORK, SOURCE_JOB, HOME_JOB }
+    enum class Kind { NOTICE, NONE, HOME_REVIEW, SOURCE_REFRESH, CHAT_EDIT, SOURCE_BEGIN, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_BEGIN, HOME_APPLIED, HOME_SUPERSEDED }
     enum class Freshness { FRESH, UNKNOWN }
-    enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE, RUN_LOCAL, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED }
+    enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE, RUN_LOCAL, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_APPLIED, HOME_SUPERSEDED }
 
     private val sourceJobKinds = setOf(Kind.SOURCE_BEGIN, Kind.SOURCE_SYNCED, Kind.SOURCE_BLOCKED,
         Kind.SOURCE_FAILED, Kind.SOURCE_SKIPPED)
+
+    private val homeJobKinds = setOf(Kind.HOME_BEGIN, Kind.HOME_APPLIED, Kind.HOME_SUPERSEDED)
 
     data class Scope(val generation: Long, val revision: Long)
     data class Wake(val occurrence: String, val scope: Scope, val expiry: Long, val purpose: Purpose, val kind: Kind, val freshness: Freshness)
@@ -39,6 +41,7 @@ internal object MindCompanionWire {
         if (purpose == Purpose.APP_WORK && (kind !in setOf(Kind.HOME_REVIEW, Kind.SOURCE_REFRESH, Kind.CHAT_EDIT) ||
                 freshness != Freshness.FRESH)) return null
         if (purpose == Purpose.SOURCE_JOB && (kind !in sourceJobKinds || freshness != Freshness.FRESH)) return null
+        if (purpose == Purpose.HOME_JOB && (kind !in homeJobKinds || freshness != Freshness.FRESH)) return null
         return Wake(row[2], scope(row) ?: return null, number(row[5]) ?: return null, purpose, kind, freshness)
     }
 

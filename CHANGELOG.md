@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Background Home maintenance now resumes in the same on-phone Mind that handles website refreshes. The existing default rendering stays immediate; the background job checks the launcher revision and records completion before advancing. Existing provider, privacy and cost limits remain in force.
+
 - Chat, offline Voice, Sources, and a web notification’s Home detail can request the same local website refresh. Chat and offline Voice can check the result for the exact linked website. Duplicate pending requests share one job; ambiguous names and external URLs do not grant access.
 
 - Manual website refreshes now run as resumable jobs in the on-phone Mind. Sources and Mind Activity show the latest job outcome; Chat and offline Voice can read it without a model. Periodic reads, automatic parser authoring, and general conversation routing are unchanged.

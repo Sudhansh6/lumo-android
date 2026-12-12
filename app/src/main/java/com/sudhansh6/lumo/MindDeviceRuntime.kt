@@ -37,7 +37,7 @@ internal object MindDeviceRuntime {
     fun ttl(wake: MindCompanionWire.Wake): Long =
         when (wake.purpose) {
             MindCompanionWire.Purpose.APP_WORK -> MindWorkContract.TTL_MS
-            MindCompanionWire.Purpose.SOURCE_JOB -> MindSourceJobs.TRANSPORT_TTL
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB -> LocalMindJob.TRANSPORT_TTL
             else -> CHECK_TTL_MS
         }
 
@@ -97,9 +97,9 @@ internal object MindDeviceRuntime {
             receiptMatches(receipt, wake, System.currentTimeMillis())
     }
 
-    suspend fun sourceStep(context: Context, wake: MindCompanionWire.Wake): MindCompanionWire.Outcome? = checks.withLock {
+    suspend fun localJobStep(context: Context, wake: MindCompanionWire.Wake): MindCompanionWire.Outcome? = checks.withLock {
         val app = context.applicationContext
-        if (app.phoneLocked() || !MindSourceJobs.accepts(wake, System.currentTimeMillis())) return null
+        if (app.phoneLocked() || !LocalMindJob.accepts(wake, System.currentTimeMillis())) return null
         val frame = MindCompanionWire.renderWake(wake) ?: return null
         val result = evaluate(app, frame) ?: return null
         val receipt = MindCompanionWire.receipt(result.frame) ?: return null
@@ -159,7 +159,7 @@ class MindDeviceService : Service() {
             MindCompanionWire.Purpose.APP_WORK ->
                 wake.scope.generation == MindDeviceRuntime.WORK_GENERATION &&
                     wake.expiry in (now + 1)..(now + MindWorkContract.TTL_MS)
-            MindCompanionWire.Purpose.SOURCE_JOB -> MindSourceJobs.accepts(wake, now)
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB -> LocalMindJob.accepts(wake, now)
             else -> false
         }
         if (waiting != null || phoneLocked() || wake == null || !permitted) {

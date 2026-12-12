@@ -273,13 +273,16 @@ object OrchestratorRuntime {
                     delay(250) // Startup and source bursts become one reconciliation, not one call per post.
                     while (true) {
                         try {
-                            if (!ledger.runNext(UiConfigStore.shared(app.filesDir)) { snapshot, reasons ->
+                            val result = ledger.runInMind(UiConfigStore.shared(app.filesDir),
+                                unlocked = { !app.phoneLocked() }, now = System::currentTimeMillis,
+                                step = { MindDeviceRuntime.localJobStep(app, it) }) { snapshot, reasons ->
                                 if (reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK }) {
                                     AuthoredConnectors.reconcile(app, snapshot.config)
                                     MessageReaders.reconcile(app, snapshot.config)
                                 }
                                 HomeRefresh.reconcile(app, snapshot.config, reasons)
-                            }) break
+                            }
+                            if (result != LauncherMaintenance.Progress.ADVANCED) break
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {

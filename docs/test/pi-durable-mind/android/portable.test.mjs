@@ -66,8 +66,8 @@ const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
 const liveId = randomUUID();
 const liveFrame = `LM1|W|${liveId}|2|7|${expiry}|APP_WORK|HOME_REVIEW|FRESH`;
 const liveReceipt = `LM1|R|${liveId}|2|7|${expiry}|EVALUATED`;
-const jobId = randomUUID(), created = Date.now();
-const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|SOURCE_JOB|${kind}|FRESH`;
+const jobId = randomUUID(), homeId=randomUUID(), created = Date.now();
+const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|${kind.startsWith('HOME')?'HOME_JOB':'SOURCE_JOB'}|${kind}|FRESH`;
 const sourceStep = async (run, kind, job=jobId, time=created) => {
   const frame = jobFrame(kind,job,time);
   const reply = await wake(run,frame,3,time);
@@ -88,6 +88,9 @@ try {
     assert.equal(await sourceStep(run,'SOURCE_SYNCED'),null); // terminal state cannot admit a job
     assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'RUN_LOCAL');
     assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_APPLIED',homeId),null);
+    assert.equal(await sourceStep(run,'HOME_BEGIN',homeId),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_BEGIN',jobId),null); // an occurrence cannot change capability
     assert.equal(await count(run),2); // deterministic job is not a model submission
   }, 'SIGKILL');
   await browser(async run => {
@@ -98,6 +101,8 @@ try {
     assert.equal(await sourceStep(run,'SOURCE_BEGIN',jobId,created-1),null);
     assert.equal(await sourceStep(run,'SOURCE_SYNCED'),'SOURCE_SYNCED');
     assert.equal(await sourceStep(run,'SOURCE_FAILED'),null);
+    assert.equal(await sourceStep(run,'HOME_BEGIN',homeId),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_APPLIED',homeId),'HOME_APPLIED');
     assert.equal(await wake(run,frame.replace('NATIVE_NOTICE_REVIEW|NOTICE|FRESH','RECIPE_HEALTH_REVIEW|NONE|UNKNOWN')),null);
     const id2 = randomUUID();
     assert.equal(await wake(run,frame.replace(id,id2)),'NEW|' + receipt.replace(id,id2));
@@ -107,11 +112,13 @@ try {
     assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'SOURCE_SYNCED'); // do not repeat a completed read
     assert.equal(await sourceStep(run,'SOURCE_SYNCED'),'SOURCE_SYNCED');
     assert.equal(await sourceStep(run,'SOURCE_BLOCKED'),null);
+    assert.equal(await sourceStep(run,'HOME_BEGIN',homeId),'HOME_APPLIED');
+    assert.equal(await sourceStep(run,'HOME_SUPERSEDED',homeId),null);
     assert.equal(await sourceStep(run,'SOURCE_BEGIN',randomUUID(),created-86_400_000),null);
     assert.equal(await count(run),3);
   });
   assert.deepEqual(blocked.filter(path => path !== '/favicon.ico'), []);
-  console.log('Pi Durable resumed a running source job and replayed its terminal result across three browser processes without a model submission.');
+  console.log('Pi Durable resumed running source and Home jobs and replayed their terminal results across three browser processes without a model submission.');
 } finally {
   server.close();
   await rm(profile,{recursive:true,force:true});

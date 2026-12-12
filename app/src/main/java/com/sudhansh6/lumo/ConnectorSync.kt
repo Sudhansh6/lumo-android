@@ -218,7 +218,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val now = System.currentTimeMillis()
         if (!MindSourceJobs.valid(job, now)) return Result.success()
         if (context.phoneLocked()) return Result.retry()
-        val phase = MindDeviceRuntime.sourceStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now))
+        val phase = MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now))
             ?: return Result.retry()
         if (phase != MindCompanionWire.Outcome.RUN_LOCAL) {
             val completed = MindSourceJobs.Phase.entries.firstOrNull { it.receipt == phase } ?: return Result.failure()
@@ -238,7 +238,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             }
         }
         val completion = terminal.completion ?: return Result.failure()
-        val committed = MindDeviceRuntime.sourceStep(context, job.frame(completion, System.currentTimeMillis()))
+        val committed = MindDeviceRuntime.localJobStep(context, job.frame(completion, System.currentTimeMillis()))
         return if (committed == terminal.receipt && MindSourceJobs.publish(context, job, terminal)) Result.success()
             else Result.retry()
     }
