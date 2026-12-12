@@ -32,6 +32,30 @@ class InterfaceToolsTest {
     })
 
     @Test
+    fun browserDerivedPreviewCannotBeAppliedByAGenericToolAndUndoRestoresPriorConfig() = runBlocking {
+        val store = store()
+        val initial = store.load()
+        val url = "https://www.iana.org/domains"
+        val source = WebSource(WebSourceIds.forUrl(url), url, addedAt = 1)
+        val reader = AuthoredConnector(ConnectorFields("main article", "h2", "a"), publicLinkedAt = source.addedAt)
+        val (_, edit) = AskInterface.preview(
+            AuthoredConnectorPreview.reviewedChange(initial.config, source, reader, "Verified three synthetic rows."),
+            initial
+        )
+        val preview = requireNotNull(edit)
+        val denied = AskInterface.commit(preview, store, { false }, { ActionDisposition.AUTO })
+        assertEquals(AskEditState.FAILED, denied.state)
+        assertEquals(initial, store.load())
+        val applied = AskInterface.commit(preview, store, { false }, { ActionDisposition.AUTO },
+            readerGuard = { before, after -> before == initial.config && after.authoredConnectors[source.id] == reader })
+        assertEquals(AskEditState.APPLIED, applied.state)
+        assertEquals(reader, UiConfigStore(directory.root).load().config.authoredConnectors[source.id])
+        val undone = AskInterface.undo(applied, store, { false }, { ActionDisposition.AUTO })
+        assertEquals(AskEditState.UNDONE, undone.state)
+        assertEquals(initial.config, store.load().config)
+    }
+
+    @Test
     fun exposesBothDeclaredToolsAndReadsOnlyTheCurrentConfig() = runBlocking {
         val declarations = InterfaceTools.declarations.map { it.jsonObject.string("name") }
         assertEquals(listOf(InterfaceTools.GET, InterfaceTools.CHANGE), declarations)

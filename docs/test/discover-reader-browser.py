@@ -52,5 +52,47 @@ with sync_playwright() as pw:
     assert probe("discover") is None
     page.set_content('<form><input type=password></form>'+page_of(["01","02","03"]))
     assert probe("discover") is None
+    # Exact Android snapshot policy, synthetic evidence only. External page script, script
+    # attributes, resource loads and a page-provided base must not execute or change the recipe.
+    snapshot = "https://lumo-reader.invalid/snapshot"
+    isolated = browser.new_page()
+    requested = []
+    hostile = (
+        '<base href="https://wrong.example.test/">'
+        '<script>document.body.innerHTML = "bad"; window.probePwned = true;</script>'
+        '<script src="https://wrong.example.test/script.js"></script>'
+        '<img src="https://wrong.example.test/image.png" onerror="window.probePwned=true">'
+        '<iframe src="https://wrong.example.test/frame"></iframe>'
+    )
+    def offline_response(route):
+        requested.append(route.request.url)
+        if route.request.url == snapshot:
+            route.fulfill(status=200, headers={
+                "Content-Type": "text/html; charset=UTF-8",
+                "Content-Security-Policy": (assets / "snapshot.csp").read_text().strip(),
+                "Cache-Control": "no-store",
+                "X-DNS-Prefetch-Control": "off",
+            }, body=hostile + page_of(["01","02","03"]))
+        else:
+            route.abort()
+    isolated.route("**/*", offline_response)
+    isolated.goto(snapshot, wait_until="load")
+    assert not isolated.evaluate("Boolean(window.probePwned)")
+    assert isolated.evaluate("document.baseURI") == snapshot
+    observed = isolated.evaluate(
+        "var LUMO_DISCOVERY = " + json.dumps(dict(mode="discover",url=snapshot,source=url)) + ";\n"+candidate
+    )
+    assert observed == learned
+    rows = isolated.evaluate(
+        "var LUMO_DISCOVERY = " + json.dumps(dict(mode="read",url=snapshot,source=url,
+                                               recipe=observed["recipe"]["primary"])) + ";\n"+candidate
+    )
+    assert rows["version"] == 1
+    assert [row["href"] for row in rows["rows"]] == [origin+"/record/"+i for i in ["01","02","03"]]
+    assert isolated.evaluate(
+        "var LUMO_DISCOVERY = " + json.dumps(dict(mode="read",url=snapshot,source=origin+"/record/01",
+                                               recipe=observed["recipe"]["primary"])) + ";\n"+candidate
+    ) is None
+    assert requested == [snapshot], requested
     browser.close()
 print("Observed ordinary browser markup, derived selectors, proved held-out extraction, rejected wrong scopes and re-derived after layout change.")

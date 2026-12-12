@@ -68,7 +68,7 @@ class ConnectorWebSyncService : Service() {
             val profile = WebSites.forUrl(this, exact)
             val wire = readers.getOrNull(index).orEmpty()
             val reader = if (wire.isEmpty()) null else AuthoredConnectors.decode(wire)?.takeIf {
-                id == WebSourceIds.forUrl(exact) && AuthoredConnectors.eligible(exact, profile)
+                it.publicLinkedAt == 0L && id == WebSourceIds.forUrl(exact) && AuthoredConnectors.eligible(exact, profile)
             } ?: return@mapIndexedNotNull null
             val messageWire = messageReaders.getOrNull(index).orEmpty()
             val messageReader = if (messageWire.isEmpty()) null else MessageReaders.decode(messageWire)?.takeIf {

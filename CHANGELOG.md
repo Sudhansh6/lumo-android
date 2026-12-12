@@ -59,6 +59,7 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
+- Lumo can propose a reader from a linked static public website without a paid model or a new app build. The preview shows how many records passed validation before Apply; Undo restores the previous reader. This does not use signed-in sessions or support WhatsApp Web.
 - Chat can propose a local, reviewable evidence rule for Reply on a connected web messaging source. An applied rule is used on the next foreground or background scan without rebuilding the app. It narrows the existing reader; it does not author a new connector, discover browser structure, or send messages.
 - Submit once from the launcher or conversation to see local search results alongside the Agent reply. Typing stays a draft and no Search/Ask toggle is needed.
 - Mind shows recent runs for the shared opt-in native notification workflow. It records local timing and aggregate outcomes, not message text or raw source identifiers.

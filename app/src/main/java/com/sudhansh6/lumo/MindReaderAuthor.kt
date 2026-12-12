@@ -1,0 +1,66 @@
+package com.sudhansh6.lumo
+
+import android.content.Context
+import java.util.UUID
+
+/** A direct client can request this explicitly scoped, model-free Mind operation. */
+internal object MindReaderAuthor {
+    private val phrase = Regex("(?i)(?:please )?(?:learn|repair|build) (?:a )?(?:website )?reader for (.{1,120})")
+
+    fun request(text: String): MindClient.Request? {
+        if (text.length > 160 || text.any(Char::isISOControl)) return null
+        val name = phrase.matchEntire(text.trim().trimEnd('?', '!', '.'))?.groupValues?.get(1)?.trim() ?: return null
+        if (name.isBlank() || name.any { it in "/?@#;=\\" }) return null
+        return MindClient.Request(name.lowercase(java.util.Locale.ROOT), statusOnly = false, explicitWebsite = true)
+    }
+
+    data class Proposal(val reply: AskProtocol.Reply, val source: WebSource? = null)
+    private fun unavailable(message: String) = Proposal(AskProtocol.Reply(message, null))
+
+    suspend fun preview(context: Context, request: MindClient.Request, base: UiConfigSnapshot, focusActive: Boolean): Proposal {
+        if (focusActive || context.phoneLocked() || TestData.shown(context))
+            return unavailable("Open Lumo from Home on the unlocked phone to learn a website reader.")
+        val source = MindClient.resolve(request, WebSources.all(context)).source
+            ?: return unavailable("Use the exact name or domain of one website already linked in Sources.")
+        if (!ReaderBrowser.eligible(context, source))
+            return unavailable("Lumo can learn from a public website here, not a signed-in page. Nothing changed.")
+        val now = System.currentTimeMillis()
+        val job = MindSourceJobs.Job(UUID.randomUUID(), now, source.addedAt)
+        return MindDeviceRuntime.withLocalLease(context) {
+            if (MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
+                MindCompanionWire.Outcome.RUN_LOCAL) return@withLocalLease unavailable("The Mind couldn't start a reader review.")
+            val proof = ReaderBrowser.discover(context, source)
+            val live = WebSources.get(context, source.id)
+            if (context.phoneLocked() || live == null || live.addedAt != source.addedAt ||
+                !ReaderBrowser.eligible(context, live) || FocusRuntime.active.value != null ||
+                UiConfigStore.shared(context.filesDir).load().revision != base.revision) {
+                MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_SKIPPED, System.currentTimeMillis()))
+                return@withLocalLease unavailable("The phone or source changed. Ask again. Nothing changed.")
+            }
+            val phase = if (proof == null) MindCompanionWire.Kind.SOURCE_FAILED else MindCompanionWire.Kind.SOURCE_SYNCED
+            if (MindDeviceRuntime.localJobStep(context, job.frame(phase, System.currentTimeMillis()))?.name != phase.name || context.phoneLocked())
+                return@withLocalLease unavailable("The Mind couldn't finish a reader review. Nothing changed.")
+            if (proof == null) return@withLocalLease unavailable(
+                "Lumo couldn't verify a single record list on this public page. Nothing changed.")
+            val reader = proof.recipe.copy(publicLinkedAt = source.addedAt)
+            val reply = runCatching {
+                AuthoredConnectorPreview.reviewedChange(base.config, source, reader,
+                    "Lumo found ${proof.verified} records with distinct links on this public page. Apply saves the read-only reader; it won’t sign you in.")
+            }.getOrElse { return@withLocalLease unavailable("Lumo couldn't preview this reader. Nothing changed.") }
+            Proposal(reply, source)
+        }
+    }
+
+    /** Must be called by InterfaceTools from inside the exact config CAS, never by a model. */
+    fun reviewedChange(context: Context, before: UiConfig, after: UiConfig, expected: WebSource?): Boolean {
+        fun public(config: UiConfig) = config.authoredConnectors.filterValues { it.publicLinkedAt != 0L }
+        if (public(before) == public(after)) return true
+        if (expected == null || context.phoneLocked() || FocusRuntime.active.value != null) return false
+        val current = WebSources.get(context, expected.id) ?: return false
+        val proposed = public(after)[expected.id] ?: return false
+        return current.url == expected.url && current.addedAt == expected.addedAt &&
+            proposed.publicLinkedAt == current.addedAt && ReaderBrowser.eligible(context, current) &&
+            public(before).filterKeys { it != expected.id } == public(after).filterKeys { it != expected.id } &&
+            before.authoredConnectors.filterKeys { it != expected.id } == after.authoredConnectors.filterKeys { it != expected.id }
+    }
+}

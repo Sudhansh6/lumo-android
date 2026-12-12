@@ -275,11 +275,24 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val timeout = targets.sumOf { target ->
             WebSites.match(profiles, target.url).let { WEB_PAGE_TIMEOUT_MS + it.keepAliveSeconds * 1000L + it.extract.followMax * ConnectorWebRunner.FOLLOW_TIMEOUT_MS }
         } + 30_000L
-        var (outcomes, problem) = runWebService(targets, timeout, readers, messageReaders)
+        // Public authored maps never run in the signed-in, shared legacy WebView.
+        val (publicTargets, legacyTargets) = targets.partition {
+            readerConfig.authoredConnectors[it.id]?.publicLinkedAt?.let { generation -> generation > 0 } == true
+        }
+        val publicOutcomes = publicTargets.associate { target ->
+            val reader = readerConfig.authoredConnectors.getValue(target.id)
+            val records = ReaderBrowser.read(context, target, reader)
+            val saved = records != null && WebSources.acceptPublicReader(context, target, reader, records)
+            target.id to if (saved) Outcome(WebSourceState.SYNCED, "")
+                else Outcome(WebSourceState.FAILED, "", AuthoredConnectors.NO_MATCH)
+        }
+        var (outcomes, problem) = if (legacyTargets.isEmpty()) emptyMap<String, Outcome>() to RunProblem()
+            else runWebService(legacyTargets, timeout, readers, messageReaders)
+        outcomes = outcomes + publicOutcomes
         if (problem.crashed) {
             // The reader process died (a Chromium crash): one retry of the unfinished sites after a pause.
             delay(ReaderCrash.BACKOFF_MS)
-            val rest = targets.filter { outcomes[it.id] == null }
+            val rest = legacyTargets.filter { outcomes[it.id] == null }
             val (more, again) = runWebService(rest, timeout, readers, messageReaders)
             outcomes = outcomes + more
             problem = again
@@ -293,7 +306,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             val after = ContextStore.webItems(context, target.id)
             if (job != null && context.phoneLocked()) return@forEach
             val current = WebSources.get(context, target.id)
-            if (current != null && job != null && !MindSourceJobs.matches(job, current)) return@forEach
+            if (current != null && (job != null && !MindSourceJobs.matches(job, current) ||
+                publicOutcomes.containsKey(target.id) && current.addedAt != target.addedAt)) return@forEach
             if (current == null) {
                 // Removed while syncing: the page may have been written after the purge.
                 after.forEach { SearchIndex.delete(context, WebSourceIndex.id(it)) }
@@ -328,7 +342,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             // Upsert every current item (SearchIndex skips unchanged rows), so an interrupted run cannot leave gaps.
             WebSourceIndex.apply(diff.copy(added = after, changed = emptyList()), { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
             WebSources.update(context, target.id) {
-                if (job != null && !MindSourceJobs.matches(job, it)) return@update it
+                if (job != null && !MindSourceJobs.matches(job, it) ||
+                    publicOutcomes.containsKey(target.id) && it.addedAt != target.addedAt) return@update it
                 val refreshed = it.copy(
                     state = state, title = outcome?.title?.takeIf(String::isNotBlank) ?: it.title, items = after.size, error = reason,
                     readerRevision = if (state == WebSourceState.WAITING_FOR_NETWORK) it.readerRevision else AuthoredConnectors.revision(readers[target.id]),

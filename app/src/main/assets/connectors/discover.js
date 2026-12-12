@@ -1,19 +1,21 @@
 (() => {
   // Runs only as a bounded, on-device capability in a verified browser scope. This draft
-  // is not called by normal readers yet. It returns selectors and counts, never page values.
+  // returns selectors and counts, never page values. Snapshots use a reserved offline origin.
   const config = typeof LUMO_DISCOVERY === 'object' && LUMO_DISCOVERY;
-  if (!config || typeof config.url !== 'string' || !['discover', 'verify'].includes(config.mode)) return null;
-  let url;
-  try { url = new URL(config.url); } catch (_) { return null; }
+  if (!config || typeof config.url !== 'string' || !['discover', 'verify', 'read'].includes(config.mode)) return null;
+  let url, source;
+  try { url = new URL(config.url); source = new URL(config.source || config.url); } catch (_) { return null; }
   if (url.protocol !== 'https:' || url.username || url.password || url.href !== location.href ||
-      document.readyState === 'loading') return null;
+      document.readyState === 'loading' || source.protocol !== 'https:' || source.username || source.password ||
+      (source.href !== url.href && url.href !== 'https://lumo-reader.invalid/snapshot')) return null;
   if ([...document.querySelectorAll('input[type=password]')].some(el => el.getClientRects().length > 0)) return null;
   const tagPattern = /^[a-z][a-z0-9-]{0,23}$/;
   const classPattern = /^[a-zA-Z_][a-zA-Z0-9_-]{0,23}$/;
   const oneSelector = /^(?:[a-z][a-z0-9-]{0,23}|\.[a-zA-Z_][a-zA-Z0-9_-]{0,23})$/;
   const rowSelector = /^(?:main |article |section )?(?:[a-z][a-z0-9-]{0,23}|\.[a-zA-Z_][a-zA-Z0-9_-]{0,23})$/;
   const blocked = 'header,footer,nav,aside,form,[role=navigation],[aria-hidden=true],[inert],[hidden]';
-  const presented = el => !!el && el.getClientRects().length > 0 && !el.closest(blocked);
+  const presented = el => !!el && Array.from(el.getClientRects()).some(r => r.width > 0 && r.height > 0) &&
+    !el.closest(blocked) && getComputedStyle(el).visibility === 'visible';
   const selectors = el => {
     const tag = el.tagName.toLowerCase();
     // No dynamic IDs, attributes, text, URLs, wildcard or nested selectors. Bounded semantic tokens only.
@@ -25,31 +27,38 @@
     const raw = link.getAttribute('href');
     if (!raw || raw[0] === '#') return null;
     try {
-      const dest = new URL(raw, location.href);
-      if (dest.origin !== url.origin || dest.username || dest.password || dest.hash || dest.href === url.href) return null;
+      const dest = new URL(raw, source.href);
+      if (dest.origin !== source.origin || dest.username || dest.password || dest.hash || dest.search || dest.href.length > 512 || dest.href === source.href) return null;
       if (/\/(?:log-?in|sign-?in|signin|logout|auth|account)(\/|$)/i.test(dest.pathname)) return null;
       return dest.href;
     } catch (_) { return null; }
   };
-  function verify(mapping) {
+  function verify(mapping, records = false) {
     if (!mapping || !rowSelector.test(mapping.row || '') || !oneSelector.test(mapping.title || '') ||
         !oneSelector.test(mapping.link || '') || mapping.preview || mapping.time) return null;
     const rows = [...document.querySelectorAll(mapping.row)];
     if (rows.length < 3 || rows.length > 50 || rows.some(el => !presented(el))) return null;
     let parent;
+    const extracted = [];
     const ids = new Set();
     for (const row of rows) {
       if (parent && parent !== row.parentElement) return null; // Don't merge multiple feeds.
       parent = row.parentElement;
       const title = [...row.querySelectorAll(mapping.title)].filter(presented);
       const links = [...row.querySelectorAll(mapping.link)].filter(presented);
-      // A recipe rejects incomplete or multi-link rows instead of silently dropping them.
-      if (title.length !== 1 || !title[0].textContent.slice(0, 300).trim() || links.length !== 1) return null;
+      // Two affordances (e.g. image and title) can denote one record, but never pick
+      // among distinct targets or silently drop ambiguous rows.
+      if (title.length !== 1 || !title[0].textContent.slice(0, 300).trim() || links.length < 1 || links.length > 3) return null;
       const id = strictLink(links[0]);
-      if (!id || ids.has(id)) return null;
+      if (!id || ids.has(id) || links.some(link => strictLink(link) !== id)) return null;
       ids.add(id);
+      if (records) extracted.push({title:title[0].textContent.trim().slice(0, 180),href:id.slice(0, 512)});
     }
-    return rows.length;
+    return records ? extracted : rows.length;
+  }
+  if (config.mode === 'read') {
+    const rows = verify(config.recipe, true);
+    return rows ? {version: 1, rows} : null;
   }
   if (config.mode === 'verify') {
     const verified = verify(config.recipe);
@@ -68,7 +77,7 @@
     const first = entries[0];
     const title = [...first.querySelectorAll('h2,h3,h4')].filter(presented);
     const links = [...first.querySelectorAll('a')].filter(presented);
-    if (title.length !== 1 || links.length !== 1 || !strictLink(links[0])) continue;
+    if (title.length !== 1 || !links.length || links.length > 3 || !strictLink(links[0])) continue;
     for (const rowSel of selectors(first)) for (const titleSel of selectors(title[0])) {
       const row = root.tagName === 'MAIN' ? 'main ' + rowSel : rowSel;
       const primary = {row, title: titleSel, link: 'a', preview: '', time: ''};

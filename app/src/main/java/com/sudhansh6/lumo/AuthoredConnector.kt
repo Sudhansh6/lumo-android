@@ -29,8 +29,13 @@ data class ConnectorFields(val row: String, val title: String, val link: String,
 }
 
 @Serializable
-data class AuthoredConnector(val primary: ConnectorFields, val fallback: ConnectorFields? = null) {
-    fun validated(): AuthoredConnector = apply { primary.validated(); fallback?.validated(); require(primary != fallback) }
+data class AuthoredConnector(
+    val primary: ConnectorFields, val fallback: ConnectorFields? = null, val publicLinkedAt: Long = 0,
+) {
+    fun validated(): AuthoredConnector = apply {
+        primary.validated(); fallback?.validated()
+        require(primary != fallback && publicLinkedAt >= 0 && (publicLinkedAt == 0L || fallback == null))
+    }
 }
 
 internal object AuthoredConnectors {
@@ -39,7 +44,9 @@ internal object AuthoredConnectors {
     private val json = Json { encodeDefaults = true }
     private val ABSOLUTE_DATE = Regex("""(?:^|[^0-9])20[0-9]{2}(?:[^0-9]|$)""")
 
-    fun encode(reader: AuthoredConnector?): String = reader?.let { json.encodeToString(AuthoredConnector.serializer(), it) }.orEmpty()
+    fun encode(reader: AuthoredConnector?): String = reader?.let { json.encodeToString(AuthoredConnector.serializer(), it).let { wire ->
+        if (it.publicLinkedAt == 0L) wire.replace(",\"publicLinkedAt\":0", "") else wire
+    } }.orEmpty()
     fun decode(wire: String): AuthoredConnector? = wire.takeIf { it.length in 1..2_048 }?.let {
         runCatching { json.decodeFromString<AuthoredConnector>(it).validated() }.getOrNull()
     }
@@ -81,7 +88,7 @@ internal object AuthoredConnectors {
         if (config.authoredConnectors.isEmpty()) return emptyList()
         return WebSources.all(context).flatMap { source ->
             val reader = config.authoredConnectors[source.id]
-            if (reader == null || source.state != WebSourceState.SYNCED || source.readerRevision != revision(reader)) emptyList()
+            if (reader == null || reader.publicLinkedAt > 0 && reader.publicLinkedAt != source.addedAt || source.state != WebSourceState.SYNCED || source.readerRevision != revision(reader)) emptyList()
             else ContextStore.webItems(context, source.id).asSequence().filter { it.thread.startsWith("r:") && atSourceOrigin(source.url, it.url) }
                 .take(50).map {
                     Item(WebSourceIndex.id(it), "web", title = it.from, text = it.preview, at = it.ts, facts = setOf("authored_record"))
@@ -117,7 +124,7 @@ internal object AuthoredConnectors {
             val config = UiConfigStore.shared(app.filesDir).state.value.config
             val reader = config.authoredConnectors[sourceId]
             val source = reader?.let { WebSources.get(app, sourceId) }
-            val row = source?.takeIf { it.state == WebSourceState.SYNCED && it.readerRevision == revision(reader) }
+            val row = source?.takeIf { (reader?.publicLinkedAt == 0L || reader?.publicLinkedAt == it.addedAt) && it.state == WebSourceState.SYNCED && it.readerRevision == revision(reader) }
                 ?.let { ContextStore.webItems(app, it.id) }
                 ?.singleOrNull { WebSourceIndex.id(it) == item.id && it.thread.startsWith("r:") &&
                     it.ts == item.at && it.from == item.title && it.preview == item.text }
@@ -136,7 +143,8 @@ internal object AuthoredConnectors {
     fun reconcile(context: Context, config: UiConfig) {
         WebSources.all(context).forEach { source ->
             val reader = config.authoredConnectors[source.id]
-            if (source.readerRevision != revision(reader) && eligible(source.url, WebSites.forUrl(context, source.url))) {
+            if ((reader == null || reader.publicLinkedAt == 0L || reader.publicLinkedAt == source.addedAt) &&
+                source.readerRevision != revision(reader) && eligible(source.url, WebSites.forUrl(context, source.url))) {
                 ConnectorScheduler.syncAuthoredReader(context, source.id)
             }
         }
@@ -169,21 +177,26 @@ internal class AuthoredConnectorPreview(private val find: (String) -> WebSource?
             fun fields(key: String): ConnectorFields =
                 Json.decodeFromJsonElement(ConnectorFields.serializer(), args.getValue(key))
             val reader = AuthoredConnector(fields("primary"), if ("fallback" in args) fields("fallback") else null).validated()
-            if (config.authoredConnectors[source.id] == reader) return AskProtocol.Reply("That reader is already saved. Nothing changed.", null)
-            val next = config.copy(authoredConnectors = config.authoredConnectors + (source.id to reader))
-            UiConfigValidator.normalize(next) // Includes source caps before rendering a proposal.
-            AskProtocol.Reply("Review this read-only mapping for ${source.title.ifBlank { URI(source.url).host }}. Lumo will check the exact record links after Apply.", null,
-                buildJsonObject {
-                    put("summary", "Updated the website record reader")
-                    put("patch", JsonArray(listOf(buildJsonObject {
-                        put("op", "replace"); put("path", "/authoredConnectors")
-                        put("value", InterfacePatch.encode(next).getValue("authoredConnectors"))
-                    })))
-                })
+            reviewedChange(config, source, reader,
+                "Review this read-only website mapping. Lumo will check the exact record links after Apply.")
         } catch (_: IllegalArgumentException) { malformed } catch (_: NoSuchElementException) { malformed }
     }
 
     companion object {
+        fun reviewedChange(config: UiConfig, source: WebSource, reader: AuthoredConnector, message: String): AskProtocol.Reply {
+            if (config.authoredConnectors[source.id] == reader)
+                return AskProtocol.Reply("That reader is already saved. Nothing changed.", null)
+            val next = config.copy(authoredConnectors = config.authoredConnectors + (source.id to reader))
+            UiConfigValidator.normalize(next)
+            return AskProtocol.Reply(message, null, buildJsonObject {
+                put("summary", "Updated the website record reader")
+                put("patch", JsonArray(listOf(buildJsonObject {
+                    put("op", "replace"); put("path", "/authoredConnectors")
+                    put("value", InterfacePatch.encode(next).getValue("authoredConnectors"))
+                })))
+            })
+        }
+
         fun forPhone(context: Context) = AuthoredConnectorPreview { requested ->
             if (requested.isBlank()) null else WebSources.all(context).singleOrNull {
                 AuthoredConnectors.eligible(it.url, WebSites.forUrl(context, it.url)) &&

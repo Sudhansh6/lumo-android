@@ -84,6 +84,7 @@
         android:theme="@style/Theme.Lumo">
 
         <service android:name=".MindDeviceService" android:process=":mind_device" android:exported="false" />
+        <service android:name=".ReaderBrowserService" android:process=":reader_discovery" android:exported="false" />
 
         <!-- docs/RULES.md "Real data": the debug "Show test data" switch; only the shell holds DUMP. -->
         <receiver

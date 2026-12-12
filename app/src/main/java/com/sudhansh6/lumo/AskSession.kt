@@ -126,6 +126,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     // Private data lives only in the currently visible native review, never in the transcript/card.
     private var phoneTurn: Long? = null
+    private var verifiedReader: Pair<Long, WebSource>? = null
     private var phoneStep by mutableStateOf<AskPhoneStep?>(null)
     private var phoneDeadline = 0L
     private var phoneExpiry: Job? = null
@@ -414,7 +415,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         setEdit(turnId, edit.copy(state = AskEditState.APPLYING))
         scope.launch {
             val next = try {
-                commit(edit)
+                commit(edit, verifiedReader?.takeIf { it.first == turnId }?.second)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -494,10 +495,11 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         is TypedCard.Done -> card.title
     }
 
-    private suspend fun commit(edit: AskEdit): AskEdit =
+    private suspend fun commit(edit: AskEdit, verifiedSource: WebSource?): AskEdit =
         AskInterface.commit(edit, interfaceStore, locked = { app.getSystemService(KeyguardManager::class.java).isKeyguardLocked },
             nativeWorkflowGuard = { before, after -> !app.phoneLocked() && FocusRuntime.active.value == null &&
-                NativeNoticeWorkflowDevice.reviewedChange(before, after) { NativeNoticeWorkflowDevice.installation(app, it) } })
+                NativeNoticeWorkflowDevice.reviewedChange(before, after) { NativeNoticeWorkflowDevice.installation(app, it) } },
+            readerGuard = { before, after -> MindReaderAuthor.reviewedChange(app, before, after, verifiedSource) })
 
     internal fun chooseFocus(turnId: Long, id: String) {
         val step = focusAction(turnId) as? AskFocus.Step.Choose ?: return
@@ -592,6 +594,21 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val turnFocus = focusScope
         val question = history.last()
         job = scope.launch {
+            if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+                MindReaderAuthor.request(question.text)?.let { request ->
+                    val (shown, edit, link) = withContext(Dispatchers.IO) {
+                        val base = interfaceStore.load()
+                        val proposal = MindReaderAuthor.preview(app, request, base, turnFocus != null)
+                        val (reply, edit) = AskInterface.preview(proposal.reply, base)
+                        Triple(reply, edit?.let { AskInterface.gate(it) }, proposal.source)
+                    }
+                    verifiedReader = link?.takeIf { edit != null }?.let { pending.id to it }
+                    replace(question.id) { it.copy(localOnly = true) }
+                    replace(pending.id) { it.copy(text = shown.text, card = shown.card, edit = edit,
+                        localOnly = true, thinkingDone = true, state = AskTurnState.DONE) }
+                    return@launch
+                }
+            }
             // Direct client controls stay local and precede the classifier/model. A generated tool call can't submit them.
             if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate &&
                 MindClient.canHandle(question.text)) {
@@ -1143,9 +1160,13 @@ object AskInterface {
 
     internal suspend fun commit(edit: AskEdit, store: UiConfigStore, locked: () -> Boolean,
                                 policy: (String) -> ActionDisposition = ActionPolicy::decide,
-                                nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean = { _, _ -> false }): AskEdit = withContext(Dispatchers.IO) {
+                                nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean = { _, _ -> false },
+                                readerGuard: (UiConfig, UiConfig) -> Boolean = { before, after ->
+                                    before.authoredConnectors.filterValues { it.publicLinkedAt > 0 } ==
+                                        after.authoredConnectors.filterValues { it.publicLinkedAt > 0 }
+                                }): AskEdit = withContext(Dispatchers.IO) {
         if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)
-        val tools = InterfaceTools(store, policy, nativeWorkflowGuard)
+        val tools = InterfaceTools(store, policy, nativeWorkflowGuard, readerGuard)
         val read = tools.execute(InterfaceTools.GET, JsonObject(emptyMap()))
         if (read.payload["revision"]?.jsonPrimitive?.longOrNull != edit.revision) return@withContext edit.copy(state = AskEditState.STALE)
         if (locked()) return@withContext edit.copy(state = AskEditState.PROPOSED)

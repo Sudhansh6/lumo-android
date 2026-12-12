@@ -15,7 +15,11 @@ import java.io.IOException
 class InterfaceTools internal constructor(
     private val store: UiConfigStore,
     private val policy: (String) -> ActionDisposition,
-    private val nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean
+    private val nativeWorkflowGuard: (UiConfig, UiConfig) -> Boolean,
+    private val readerGuard: (UiConfig, UiConfig) -> Boolean = { before, after ->
+        before.authoredConnectors.filterValues { it.publicLinkedAt > 0 } ==
+            after.authoredConnectors.filterValues { it.publicLinkedAt > 0 }
+    }
 ) {
     internal constructor(store: UiConfigStore, policy: (String) -> ActionDisposition) : this(store, policy, { _, _ -> false })
     constructor(store: UiConfigStore) : this(store, ActionPolicy::decide)
@@ -63,6 +67,7 @@ class InterfaceTools internal constructor(
         val patch = args["patch"] as? JsonArray ?: throw IllegalArgumentException("patch must be an array of operations.")
         val saved = store.update(expectedRevision = revision) { before ->
             InterfacePatch.apply(before, patch).also { next ->
+                require(readerGuard(before, next)) { "Review this source on the unlocked phone before applying changes." }
                 require(before.nativeNoticeWorkflows == next.nativeNoticeWorkflows || nativeWorkflowGuard(before, next)) {
                     "Review this notification workflow on the unlocked phone before applying changes."
                 }

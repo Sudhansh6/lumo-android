@@ -337,6 +337,18 @@ internal object WebSources {
         }
     }
 
+    /** Commit public rows under the same main-process source lock used by Unlink. */
+    fun acceptPublicReader(context: Context, source: WebSource, reader: AuthoredConnector,
+                           records: List<WebContextItem>): Boolean = synchronized(lock) {
+        val current = get(context, source.id) ?: return false
+        if (context.phoneLocked() || current.url != source.url || current.addedAt != source.addedAt ||
+            reader.publicLinkedAt != current.addedAt || !ReaderBrowser.eligible(context, current) ||
+            UiConfigStore.shared(context.filesDir).state.value.config.authoredConnectors[source.id] != reader) return false
+        val diff = WebDiff.apply(ContextStore.webItems(context, source.id), records, System.currentTimeMillis())
+        ContextStore.replaceWebItems(context, source.id, diff.items)
+        true
+    }
+
     /** Main-process write under the source lock so Unlink cannot leave items or index rows behind. */
     fun acceptVisibleSnapshot(context: Context, id: String, payload: String, readerRevision: String = "") {
         val config = kotlinx.coroutines.runBlocking { UiConfigStore.shared(context.filesDir).load().config }
