@@ -29,14 +29,35 @@ internal object SourceProfileProbe {
     const val BOOT = "fixture-boot"
     const val COMMAND = 1
     const val REPLY = 2
-    enum class Phase { SEED, REOPEN, CLEAN }
+    enum class Phase { SEED, REOPEN, AUTHOR, CLEAN }
     enum class Outcome { OK, UNSUPPORTED, FAILED }
     data class Reply(val outcome: Outcome, val boot: String)
 
     fun accepts(text: String): Boolean = text.length < 80 &&
         text.trim().trimEnd('?', '!', '.').lowercase(Locale.ROOT) == "check browser source isolation"
 
-    suspend fun check(context: Context): String = one.withLock {
+    fun acceptsReader(text: String): Boolean = text.length < 80 &&
+        text.trim().trimEnd('?', '!', '.').lowercase(Locale.ROOT) == "check signed-in reader authoring"
+
+    suspend fun checkReader(context: Context): String {
+        val app = context.applicationContext
+        if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to check signed-in reader authoring."
+        val now = System.currentTimeMillis()
+        val job = MindSourceJobs.Job(UUID.randomUUID(), now, now)
+        return MindDeviceRuntime.withLocalLease(app) {
+            if (MindDeviceRuntime.localJobStep(app, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
+                MindCompanionWire.Outcome.RUN_LOCAL) return@withLocalLease "The Mind couldn’t start the synthetic reader check."
+            val result = check(app, author = true)
+            val done = if (result.startsWith(READER_OK)) MindCompanionWire.Kind.SOURCE_SYNCED else MindCompanionWire.Kind.SOURCE_FAILED
+            if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
+                return@withLocalLease "The Mind couldn’t finish the synthetic reader check."
+            result
+        }
+    }
+
+    private const val READER_OK = "Synthetic signed-in reader passed locally:"
+
+    suspend fun check(context: Context, author: Boolean = false): String = one.withLock {
         val app = context.applicationContext
         if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to run the local browser isolation check."
         val prefs = app.getSharedPreferences("source_profile_probe_pending", Context.MODE_PRIVATE)
@@ -55,15 +76,17 @@ internal object SourceProfileProbe {
             return "This Android browser doesn’t support separate source profiles here. No account was opened."
         }
         delay(750)
-        val reopened = if (seeded?.outcome == Outcome.OK) step(app, run, Phase.REOPEN) else null
+        val reopened = if (seeded?.outcome == Outcome.OK) step(app, run, if (author) Phase.AUTHOR else Phase.REOPEN) else null
         delay(750)
         val cleaned = step(app, run, Phase.CLEAN)
         if (cleaned?.outcome == Outcome.OK) withContext(Dispatchers.IO) { prefs.edit().remove(RUN).commit() }
         return if (seeded?.outcome == Outcome.OK && reopened?.outcome == Outcome.OK &&
             cleaned?.outcome == Outcome.OK && setOf(seeded.boot, reopened.boot, cleaned.boot).size == 3)
-            "Browser isolation passed locally: separate cookies and web storage, cold restart, blocked redirect, and synthetic cleanup. No accounts were opened."
+            if (author) "$READER_OK refused the unsigned-in and wrong profiles, learned a mapping, read new records, rejected a changed layout, and learned its replacement. It didn’t open any accounts or save a reader."
+            else "Browser isolation passed locally: separate cookies and web storage, cold restart, blocked redirect, and synthetic cleanup. No accounts were opened."
         else if (cleaned?.outcome != Outcome.OK)
             "The browser isolation check didn’t finish; synthetic cleanup is pending. No accounts were opened."
+        else if (author) "The synthetic signed-in reader check didn’t pass. No accounts were opened."
         else "The browser isolation check didn’t pass. No accounts were opened."
     }
 

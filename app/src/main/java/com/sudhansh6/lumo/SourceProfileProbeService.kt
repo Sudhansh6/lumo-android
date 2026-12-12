@@ -58,6 +58,7 @@ class SourceProfileProbeService : Service() {
                         when (phase) {
                             SourceProfileProbe.Phase.SEED -> seed(fixture)
                             SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
+                            SourceProfileProbe.Phase.AUTHOR -> author(fixture)
                             SourceProfileProbe.Phase.CLEAN -> clean(fixture)
                         }
                         SourceProfileProbe.Outcome.OK
@@ -127,6 +128,36 @@ class SourceProfileProbeService : Service() {
         fixtureView(fixture[2]) { view, _ -> check(empty(view)) }
     }
 
+    private suspend fun author(fixture: List<SourceProfileScope>) {
+        val script = assets.open("connectors/discover.js").bufferedReader().use { it.readText() }
+        val now = System::currentTimeMillis
+        val grant = requireNotNull(SignedReaderEvidence.open(fixture[0], PAGE, now()))
+        // Empty relink is not allowed even though the underlying domain is identical.
+        fixtureView(fixture[2]) { view, _ ->
+            check(empty(view))
+            check(grant.discover(script, { active(view, fixture[2], "alpha") }, now) { evaluate(view, it) } == null)
+        }
+        // The other source has its own positive login marker, not authority over A.
+        fixtureView(fixture[1]) { view, _ ->
+            check(owns(view, "beta"))
+            check(grant.discover(script, { active(view, fixture[1], "beta") }, now) { evaluate(view, it) } == null)
+        }
+        fixtureView(fixture[0]) { view, _ ->
+            check(owns(view, "alpha"))
+            check(grant.discover(script, { active(view, fixture[0], "beta") }, now) { evaluate(view, it) } == null)
+            SignedReaderFixture.exercise(fixture[0], PAGE, script,
+                active = { active(view, fixture[0], "alpha") }, evaluate = { evaluate(view, it) })
+            check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
+            check(empty(view))
+            check(grant.discover(script, { active(view, fixture[0], "alpha") }, now) { evaluate(view, it) } == null)
+        }
+    }
+
+    private suspend fun active(view: WebView, scope: SourceProfileScope, marker: String): SignedReaderEvidence.Active? {
+        if (phoneLocked() || view.url != PAGE) return null
+        return SignedReaderEvidence.Active(scope, WebViewCompat.getProfile(view).name, PAGE, owns(view, marker))
+    }
+
     private fun clean(fixture: List<SourceProfileScope>) {
         val store = ProfileStore.getInstance()
         fixture.forEach {
@@ -179,7 +210,7 @@ class SourceProfileProbeService : Service() {
         }
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
             if (request.isForMainFrame && request.method == "GET" && request.url.toString() == PAGE && scope.permits(PAGE))
-                response(200, "OK", "<!doctype html><meta charset=utf-8><div id=probe></div>")
+                response(200, "OK", "<!doctype html><meta charset=utf-8><div id=probe></div><div id=lumo-reader-proof></div><main></main>")
             else response(403, "Forbidden", "")
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             gone = true
