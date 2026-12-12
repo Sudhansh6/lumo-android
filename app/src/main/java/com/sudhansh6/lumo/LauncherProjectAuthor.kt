@@ -102,8 +102,8 @@ internal object LauncherProjectAuthor : AskPreview {
                   "section":{"type":"string","enum":["now","needs","arriving","todo","coming","updates","none"]},
                   "title":{"type":"string"},"detail":{"type":"string"},"priority":{"type":"integer"},"max_age":{"type":"integer"},
                   "actions":{"type":"array","items":{"type":"object","required":["tool"],"properties":{
-                    "tool":{"type":"string","enum":["open","reply","call","ride","directions","status","scan","copy","ask","focus"]},
-                    "label":{"type":"string"},"target":{"type":"string"},"to":{"type":"string"},"text":{"type":"string"},"uri":{"type":"string"}
+                    "tool":{"type":"string","enum":["open","reply","call","ride","directions","status","scan","copy","ask","focus","widget"]},
+                    "label":{"type":"string"},"target":{"type":"string","description":"For widget use the exact installed app package, or package/full.WidgetReceiver if the exact receiver is known. Opens a review only; never adds a widget."},"to":{"type":"string"},"text":{"type":"string"},"uri":{"type":"string"}
                   }}}
                 }},"when":{"type":"object"},"ask":{"type":"object"},"group":{"type":"string"},"into":{"type":"string"},
                 "until":{"type":"integer"},"run":{"type":"object"},"enabled":{"type":"boolean"}

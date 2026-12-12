@@ -136,6 +136,8 @@ Each feature renders in one place; other surfaces only link to it.
 
 | R56 | Agent answers naturally and formats for a phone | Move internal Mind health checks out of Chat and Voice into Diagnostics. Preserve real paragraph breaks and list markers in replies, and ask the model to match the request without reciting its plumbing. Unit-test diagnostic phrases do not intercept ordinary chat; verify Diagnostics and short/structured responses on the S9. |
 
+| R57 | Contextual official widget review | A reviewed Home skill can offer a generic action to review a specific compatible installed Android widget. Tap opens the exact review; only the user can add it. For an arriving-at-home test, require a fresh approved named-place crossing rather than a time zone or first observation. Verify exact Door provider (if installed), hidden/unavailable profiles, and no automatic unlock. Named-place input and an inline Home placement remain open. |
+
 See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
 
 See [hero demo acceptance tests](design/HERO_DEMOS.md) for device-specific checks.

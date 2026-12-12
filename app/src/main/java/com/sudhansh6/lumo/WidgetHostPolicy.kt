@@ -11,6 +11,28 @@ internal enum class WidgetNext { IGNORE, CANCEL, CONFIGURE, SAVE }
 internal data class WidgetAdd(val placement: WidgetPlacement, val step: WidgetStep)
 
 internal object WidgetHostPolicy {
+    private val packageId = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")
+    private val receiver = Regex("[A-Za-z_\$][A-Za-z0-9_\$]*(?:\\.[A-Za-z_\$][A-Za-z0-9_\$]*)*")
+
+    fun validReviewTarget(target: String): Boolean {
+        if (target.length !in 1..512) return false
+        val pkg = target.substringBefore('/')
+        if (!packageId.matches(pkg)) return false
+        if ('/' !in target) return true
+        val component = target.substringAfter('/')
+        return '.' in component && receiver.matches(component)
+    }
+
+    /** Package-only proposals are safe when Android lists exactly one eligible receiver. */
+    fun review(catalog: List<WidgetOption>, target: String): WidgetOption? {
+        if (!validReviewTarget(target)) return null
+        val packageName = target.substringBefore('/')
+        val component = target.substringAfter('/', "").takeIf(String::isNotEmpty)
+        return catalog.asSequence().filter {
+            it.identity.pkg == packageName && (component == null || it.identity.component == component)
+        }.distinctBy { it.identity }.singleOrNull()
+    }
+
     private const val MAX_AGE = 60 * 60 * 1000L
     private const val MAX_OPTIONS = 4
 

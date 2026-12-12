@@ -194,6 +194,7 @@ internal object HomeRenderer {
             ?: actions.firstOrNull { it.value.tool == "reply" && "reply" in item.facts } ?: actions.firstOrNull()
         fun label(action: SkillAction): String = when {
             action.tool == "ride" && action.to == "home" && !home.homeSet -> "Set home"
+            action.tool == "widget" -> "Review widget"
             action.label.isNotBlank() -> action.label
             else -> action.tool.replaceFirstChar { it.titlecase() }
         }

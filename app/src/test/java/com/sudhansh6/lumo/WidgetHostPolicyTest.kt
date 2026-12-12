@@ -1,6 +1,7 @@
 package com.sudhansh6.lumo
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.*
+import java.time.ZonedDateTime
 import org.junit.Test
 
 class WidgetHostPolicyTest {
@@ -20,6 +21,36 @@ class WidgetHostPolicyTest {
         assertEquals(emptyList<WidgetOption>(), WidgetHostPolicy.suggestions(listOf(genuine), evidence, now, true))
         assertEquals(emptyList<WidgetOption>(), WidgetHostPolicy.suggestions(listOf(genuine), listOf(WidgetEvidence(id.pkg, now)), now, false))
         assertEquals(emptyList<WidgetOption>(), WidgetHostPolicy.suggestions(listOf(imitation), listOf(WidgetEvidence(id.pkg, now)), now, true))
+    }
+
+    @Test fun exactReviewNeverGuessesAmongProviders() {
+        val alternate = WidgetOption(WidgetIdentity(id.pkg, "fixture.calendar.Other"), "Calendar")
+        val catalog = listOf(genuine, alternate, imitation)
+        assertNull(WidgetHostPolicy.review(catalog, id.pkg))
+        assertEquals(genuine, WidgetHostPolicy.review(catalog, "${id.pkg}/${id.component}"))
+        assertNull(WidgetHostPolicy.review(catalog, "${id.pkg}/${imitation.identity.component}"))
+        assertEquals(genuine, WidgetHostPolicy.review(listOf(genuine, imitation), id.pkg))
+        for (invalid in listOf("Calendar", "https://fixture.invalid", "${id.pkg}/../x", "${id.pkg}/.Short", "${id.pkg}/${id.component}?other")) {
+            assertNull(WidgetHostPolicy.review(catalog, invalid))
+        }
+    }
+
+    @Test fun reviewedHomeRuleNeedsFreshEvidenceAndInstalledExactProvider() {
+        val clock = ZonedDateTime.parse("2026-11-01T08:15:00Z")
+        val at = clock.toInstant().toEpochMilli()
+        val evidence = Item("fixture", "notification", app = id.pkg, at = at, title = "Synthetic schedule")
+        val action = SkillAction("widget", label = "Not the system label", target = "${id.pkg}/${id.component}")
+        val rule = SkillEngine.validate(Skill("widget_fixture", "Calendar setup", listOf(SkillMatch(source = "notification", app = id.pkg)),
+            SkillShow("needs", maxAge = 60, actions = listOf(action))))
+        val installed = listOf(genuine, imitation)
+        val shown = HomeFloor.compose(listOf(evidence), listOf(rule), clock, widgets = installed)
+        assertEquals(action, shown.skills.single().skill.show.actions.single())
+        val html = HomeRenderer.render(clock, shown)
+        assertTrue(html.contains("Review widget"))
+        assertFalse(html.contains(action.target))
+        assertFalse(html.contains(action.label))
+        assertTrue(HomeFloor.compose(listOf(evidence), listOf(rule), clock, widgets = listOf(imitation)).skills.isEmpty())
+        assertTrue(HomeFloor.compose(listOf(evidence), listOf(rule), clock.plusSeconds(61), widgets = installed).skills.isEmpty())
     }
 
     @Test fun addNeedsUserApprovalAndExactBoundProvider() {

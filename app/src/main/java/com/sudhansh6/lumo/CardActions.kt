@@ -104,6 +104,12 @@ internal object CardActions {
                         }
                         "status" -> ask("Check the current status of ${item.title}")
                         "scan" -> launch()
+                        "widget" -> OfficialWidgetCatalog.review(context, action.target)?.let { option ->
+                            if (context.phoneLocked()) return@let false
+                            context.startActivity(OfficialWidgetsActivity.review(context, option, FocusRuntime.active.value)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            true
+                        } ?: false
                         "copy" -> { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lumo", action.text.ifBlank { item.text })); true }
                         "call" -> action.target.isNotBlank() && CardActions.open(context, "tel:${action.target}")
                         "ask" -> ask(action.text.ifBlank { item.title })

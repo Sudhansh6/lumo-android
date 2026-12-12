@@ -10,10 +10,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Bundle
 import android.os.Process
-import android.os.UserManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -64,6 +62,7 @@ class OfficialWidgetsActivity : ComponentActivity() {
     private val widgetHost by lazy { AppWidgetHost(this, HOST_ID) }
     private val store by lazy { OfficialWidgetStore(this) }
     private var focus: String? = null
+    private var reviewTarget: String? = null
     private var owned: Int? = null
     private var hosting = false
     private var visibleWidgets by mutableStateOf(false)
@@ -80,6 +79,7 @@ class OfficialWidgetsActivity : ComponentActivity() {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         focus = intent.getStringExtra(EXTRA_FOCUS)
+        reviewTarget = intent.getStringExtra(EXTRA_REVIEW)
         if (!allowed() || !scopeExists()) { finish(); return }
         owned = state?.getInt(STATE_PENDING)?.takeIf { it > 0 }
         store.pending()?.takeIf { owned == null && activeAdd != it.placement.id }?.let(::abort)
@@ -92,13 +92,16 @@ class OfficialWidgetsActivity : ComponentActivity() {
         var packageFilter by rememberSaveable { mutableStateOf<String?>(null) }
         var catalog by remember { mutableStateOf(emptyList<WidgetOption>()) }
         var proposed by remember { mutableStateOf(emptyList<WidgetOption>()) }
+        var loaded by remember { mutableStateOf(false) }
         LaunchedEffect(visibleWidgets) {
+            loaded = false
             catalog = emptyList()
             proposed = emptyList()
             if (visibleWidgets) {
-                val (inventory, evidence) = withContext(Dispatchers.IO) { available().mapNotNull(::optionOf) to evidence() }
+                val (inventory, evidence) = withContext(Dispatchers.IO) { OfficialWidgetCatalog.options(this@OfficialWidgetsActivity) to evidence() }
                 if (visibleWidgets && allowed()) {
                     catalog = inventory
+                    loaded = true
                     proposed = WidgetHostPolicy.suggestions(inventory, evidence, System.currentTimeMillis(), true)
                 }
             }
@@ -107,6 +110,18 @@ class OfficialWidgetsActivity : ComponentActivity() {
             if (visibleWidgets && allowed()) {
                 SettingsFootnote("Installed apps supply these widgets. Lumo cards such as Coming up stay separate.")
                 if (hint.isNotBlank()) SettingsFootnote(hint)
+                reviewTarget?.let { target ->
+                    val option = WidgetHostPolicy.review(catalog, target)
+                    val added = option != null && saved.any { it.provider == option.identity }
+                    SettingsSection("Review widget") {
+                        when {
+                            !loaded -> SettingsFootnote("Checking installed widgets…")
+                            option == null -> SettingsFootnote("This widget is no longer available.")
+                            added -> SettingActionRow(option.label, "Already added")
+                            else -> optionRow(option)
+                        }
+                    }
+                }
                 if (saved.isNotEmpty()) SettingsSection("Added here") {
                     saved.forEach { entry ->
                         key(entry.id) {
@@ -129,10 +144,10 @@ class OfficialWidgetsActivity : ComponentActivity() {
                         }
                     }
                 }
-                if (proposed.isNotEmpty()) SettingsSection("Suggested from recent apps") {
+                if (reviewTarget == null && proposed.isNotEmpty()) SettingsSection("Suggested from recent apps") {
                     proposed.forEach { widget -> optionRow(widget) }
                 }
-                SettingsSection("Browse installed apps") {
+                if (reviewTarget == null) SettingsSection("Browse installed apps") {
                     val packages = catalog.map { it.identity.pkg }.distinct().sortedBy(::appLabel)
                     SettingMenuRow("App", packageFilter?.let(::appLabel) ?: "Choose", packages, ::appLabel) { packageFilter = it }
                     if (packages.isEmpty()) SettingsFootnote("Android has not listed any eligible widgets.")
@@ -175,29 +190,13 @@ class OfficialWidgetsActivity : ComponentActivity() {
         if (hosting) runCatching { widgetHost.stopListening() }
         hosting = false
     }
-    private fun allowed(): Boolean {
-        val u = getSystemService(UserManager::class.java) ?: return false
-        if (phoneLocked() || !u.isUserUnlocked) return false
-        // Android 10 cannot query this app's managed-profile flag through the public API.
-        // Limit that version to the system user rather than guessing in secondary profiles.
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) !u.isManagedProfile else u.isSystemUser
-    }
+    private fun allowed() = OfficialWidgetCatalog.allowed(this)
     private fun scopeExists() = focus == null || FocusStore.list(this).any { it.id == focus }
-    private fun eligible(info: AppWidgetProviderInfo) = info.profile == Process.myUserHandle() &&
-        info.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0 &&
-        info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_HIDE_FROM_PICKER == 0
-    private fun available(): List<AppWidgetProviderInfo> = if (!allowed()) emptyList() else runCatching {
-        widgetManager.getInstalledProvidersForProfile(Process.myUserHandle()).filter(::eligible)
-    }.getOrDefault(emptyList())
     private fun current(id: Int): AppWidgetProviderInfo? = if (!allowed()) null else runCatching {
         widgetManager.getAppWidgetInfo(id)?.takeIf { it.profile == Process.myUserHandle() }
     }.getOrNull()
-    private fun idOf(info: AppWidgetProviderInfo): WidgetIdentity? = info.provider?.let { WidgetIdentity(it.packageName, it.className) }
-    private fun optionOf(info: AppWidgetProviderInfo): WidgetOption? = idOf(info)?.let { id ->
-        val label = runCatching { info.loadLabel(packageManager) }.getOrNull().orEmpty()
-            .replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").trim().take(120).ifBlank { id.pkg }
-        WidgetOption(id, label)
-    }
+    private fun idOf(info: AppWidgetProviderInfo) = OfficialWidgetCatalog.identity(info)
+    private fun optionOf(info: AppWidgetProviderInfo) = OfficialWidgetCatalog.option(this, info)
     private fun appLabel(pkg: String): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg).replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").take(120)
@@ -220,7 +219,8 @@ class OfficialWidgetsActivity : ComponentActivity() {
 
     private fun add(option: WidgetOption) {
         if (!visibleWidgets || !allowed() || !scopeExists() || store.pending() != null || store.list().size >= 15) return
-        val info = available().find { idOf(it) == option.identity } ?: return
+        if (reviewTarget != null && store.list().any { it.provider == option.identity && it.focus == focus }) return
+        val info = OfficialWidgetCatalog.available(this).find { idOf(it) == option.identity } ?: return
         val component = info.provider ?: return
         val id = runCatching { widgetHost.allocateAppWidgetId() }.getOrNull()?.takeIf { it > 0 } ?: return
         val add = WidgetAdd(WidgetPlacement(id, option.identity, focus), WidgetStep.BIND)
@@ -292,8 +292,14 @@ class OfficialWidgetsActivity : ComponentActivity() {
         private const val BIND = 7101
         private const val CONFIGURE = 7102
         private const val STATE_PENDING = "pending_widget_id"
+        private const val EXTRA_REVIEW = "com.sudhansh6.lumo.widget_review"
         private const val EXTRA_FOCUS = "com.sudhansh6.lumo.widget_focus"
         private var activeAdd: Int? = null
+        internal fun review(context: Context, option: WidgetOption, focus: String?) = Intent(context, OfficialWidgetsActivity::class.java).apply {
+            putExtra(EXTRA_REVIEW, "${option.identity.pkg}/${option.identity.component}")
+            focus?.let { putExtra(EXTRA_FOCUS, it) }
+        }
+
         internal fun open(context: Context) {
             if (!context.phoneLocked()) context.startActivity(Intent(context, OfficialWidgetsActivity::class.java).apply {
                 FocusRuntime.active.value?.let { putExtra(EXTRA_FOCUS, it) }

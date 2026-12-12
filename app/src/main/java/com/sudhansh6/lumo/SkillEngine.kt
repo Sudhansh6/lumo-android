@@ -93,7 +93,7 @@ object SkillEngine {
 
     // Nulls are omitted: the decisions API rejects `"criteria": null` on noul questions (criteria are optional there).
     val json = Json { encodeDefaults = true; explicitNulls = false }
-    val tools = setOf("open", "reply", "call", "ride", "status", "scan", "copy", "ask", "focus", "directions")
+    val tools = setOf("open", "reply", "call", "ride", "status", "scan", "copy", "ask", "focus", "directions", "widget")
     fun decode(raw: String): Skill {
         require(raw.length <= 16000) { "Skill is too large." }
         return validate(json.decodeFromString<Skill>(raw))
@@ -108,6 +108,7 @@ object SkillEngine {
             skill.show.detail.replace(Regex("""\{(?:title|text|place)\}"""), "").none { it == '{' || it == '}' })
         require(skill.show.actions.size <= 9 && skill.show.actions.all { it.tool in tools && it.label.length <= 64 &&
             it.target.length <= 512 && it.to.length <= 240 && it.text.length <= 1000 && it.uri.length <= 1000 &&
+            (it.tool != "widget" || WidgetHostPolicy.validReviewTarget(it.target) && it.to.isBlank() && it.text.isBlank()) &&
             (it.uri.isBlank() || it.tool == "open" && it.target.isNotBlank() && safeAppUri(it.uri)) })
         fun clause(c: SkillMatch, depth: Int) {
             require(depth <= 2 && c.not.size <= 8 && c.facts.size <= 24)

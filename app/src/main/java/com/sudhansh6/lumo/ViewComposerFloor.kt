@@ -58,6 +58,8 @@ internal object HomeFloor {
         }
         val currentTime = now.toInstant().toEpochMilli()
         val skills = UiConfigStore.all(context, config)
+        val widgets = if (!test && skills.any { it.enabled && it.show.actions.any { action -> action.tool == "widget" } })
+            OfficialWidgetCatalog.options(context) else emptyList()
         val localIds = items.asSequence().filter(config.homeSignalPolicy::localDecision).map(Item::id).toSet()
         val decisions = MemoryStore.skillState(context).decisions.filterKeys { it !in localIds }
         val hits = SkillEngine.evaluate(items.filter { config.homeSignalPolicy.visible(it, currentTime) }, skills, currentTime, now.zone, decisions)
@@ -87,7 +89,7 @@ internal object HomeFloor {
             }.toSet()
             val projected = compose(items, skills, now, attention, focuses,
                 if (test || collectionId != null) emptyList() else recentPages(context), decisions,
-                collectionId, focus?.title, members, apps::installed, FocusSkillEvidence.items(model), config.homeSignalPolicy, noticeBoost)
+                collectionId, focus?.title, members, apps::installed, FocusSkillEvidence.items(model), config.homeSignalPolicy, noticeBoost, widgets)
             val rides = projected.skills.mapNotNull { hit ->
                 val destination = hit.skill.show.actions.firstOrNull { it.tool == "ride" }
                     ?.let { CardActions.skillDestination(it, hit.item, config) }.orEmpty()
@@ -110,12 +112,18 @@ internal object HomeFloor {
                 pages: List<PageChip> = emptyList(), decisions: Map<String, Decision> = emptyMap(),
                 collectionId: String? = null, collectionTitle: String? = null, memberIds: Set<String> = emptySet(),
                 installed: (String) -> Boolean = { true }, focusEvidence: List<Item> = emptyList(), signalPolicy: HomeSignalPolicy = HomeSignalPolicy(),
-                noticeBoost: Map<String, Double> = emptyMap()): LocalHome {
+                noticeBoost: Map<String, Double> = emptyMap(), widgets: List<WidgetOption> = emptyList()): LocalHome {
         val at = now.toInstant().toEpochMilli()
         val scoped = scopeItems(items.filter { signalPolicy.visible(it, at) }, skills, now, decisions, collectionId, collectionTitle, memberIds) +
             focusEvidence.filter { collectionId != null && it.source == "focus" && it.scope == collectionId }
         val hits = SkillEngine.evaluate(scoped, skills, at, now.zone, decisions).mapNotNull { hit ->
-            val actions = hit.skill.show.actions.filter { it.tool != "open" || it.target.isBlank() || installed(it.target) }
+            val actions = hit.skill.show.actions.filter { action ->
+                when (action.tool) {
+                    "open" -> action.target.isBlank() || installed(action.target)
+                    "widget" -> WidgetHostPolicy.review(widgets, action.target) != null
+                    else -> true
+                }
+            }
             if (hit.skill.show.actions.isNotEmpty() && actions.isEmpty()) null
             else hit.copy(skill = hit.skill.copy(show = hit.skill.show.copy(actions = actions)))
         }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An approved Home rule can now offer a review of an exact official Android widget. Android still handles adding it; no home-arrival trigger or unlock behavior is added.
+
 - Scheduled website checks and refreshes after sign-in now use the same saved jobs as manual refreshes. Independent public pages can download in parallel without delaying Chat or sharing a signed-in browser.
 
 - Moved the Mind health check into Settings → Diagnostics. Agent replies keep paragraph and list breaks and avoid unnecessary technical status details.
