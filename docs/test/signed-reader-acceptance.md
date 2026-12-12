@@ -19,3 +19,7 @@ Use Settings → Sources on unlocked Home. Add source → Link practice site ena
 5. Tap **Unlink practice site** and confirm. Wait for cold storage cleanup success, verify the practice connection disappears from Sources, and try **refresh synthetic reader** in Chat, which must say there is no linked practice site. The same local Mind actions can also be invoked from Chat; real sources must not be touched.
 
 Persistence is limited to the typed mapping and synthetic scope/state in app-private storage. No fixture records or browser session values are passed to the Mind or persisted in the reader store.
+
+## Public compatibility on real Android
+
+Enter **check browser compatibility for WhatsApp** from Agent on the unlocked phone. The bundled profile admits only its public home document and specified static resource hosts. The cold worker uses the real Android WebView UA, disables cookies, input, file access and service-worker network loads, and returns only a fixed category. No QR value, account session, page text or credential goes to the launcher or a model. This is not a cloud Chrome test or a signed-in check. A denied redirect or an inconclusive result does not prove the provider is unsupported; a visible sign-in gate does not prove that linking, reopening a session, reading thread history or replying will work.

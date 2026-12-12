@@ -30,7 +30,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 
-/** Private browser process for synthetic proof only. Never uses ordinary/default connector storage. */
+/** Private, cold browser process for synthetic and signed-out checks only. */
 class SourceProfileProbeService : Service() {
     private val boot = UUID.randomUUID().toString()
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -47,7 +47,9 @@ class SourceProfileProbeService : Service() {
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.what != SourceProfileProbe.COMMAND || msg.sendingUid != applicationInfo.uid) return@Handler false
         val sender = msg.replyTo ?: return@Handler true
-        val fixture = SourceProfileScope.fixture(msg.data.getString(SourceProfileProbe.RUN).orEmpty())
+        val runId = msg.data.getString(SourceProfileProbe.RUN).orEmpty()
+        val compatHost = msg.data.getString(SourceProfileProbe.COMPAT_HOST).orEmpty()
+        val fixture = SourceProfileScope.fixture(runId)
         val phase = SourceProfileProbe.Phase.entries.firstOrNull { it.name == msg.data.getString(SourceProfileProbe.PHASE) }
         if (used || fixture == null || phase == null || phoneLocked() || !privateProcess()) {
             reply(sender, SourceProfileProbe.Outcome.FAILED)
@@ -57,6 +59,12 @@ class SourceProfileProbeService : Service() {
         job = work.launch {
             val outcome = try {
                 withTimeout(43_000) {
+                    if (phase == SourceProfileProbe.Phase.PUBLIC_COMPATIBILITY) {
+                        val profile = PublicBrowserCompatibility.profile(WebSites.all(this@SourceProfileProbeService), compatHost)
+                            ?: return@withTimeout SourceProfileProbe.Outcome.FAILED
+                        WebView.setDataDirectorySuffix("compat_public_$runId")
+                        return@withTimeout PublicBrowserCompatibility.run(this@SourceProfileProbeService, profile)
+                    }
                     val link = fixture[phase.directorySlot]
                     // Must be the very first WebView access in this distinct cold worker.
                     // These APIs see only this synthetic directory, never the app default.
@@ -165,6 +173,7 @@ class SourceProfileProbeService : Service() {
                     SignedReaderFixture.lifecycle(step, scope, PAGE, script, store,
                         { active(view, scope, marker) }, { evaluate(view, it) })
                 }
+                SourceProfileProbe.Step.PUBLIC_COMPAT -> error("Not a fixture phase")
                 SourceProfileProbe.Step.ERASE -> {
                     checkpoint = Check.CLEAN
                     if (slot == 0) SignedReaderFixtureStore(noBackupFilesDir, scope, PAGE).remove()

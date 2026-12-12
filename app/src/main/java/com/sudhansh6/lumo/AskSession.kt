@@ -595,6 +595,13 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val question = history.last()
         job = scope.launch {
             if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+                PublicBrowserCompatibility.target(question.text)?.let { name ->
+                    val result = if (turnFocus != null) "Open Home to check isolated browser compatibility."
+                        else SourceProfileProbe.compatibility(app, name)
+                    replace(question.id) { it.copy(localOnly = true) }
+                    replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
+                    return@launch
+                }
                 val readerCheck = SourceProfileProbe.acceptsReader(question.text)
                 val lifecycle = SourceProfileProbe.lifecycleRequest(question.text)
                 if (lifecycle != null || readerCheck || SourceProfileProbe.accepts(question.text)) {

@@ -5,6 +5,7 @@
   "suggest": true,
   "userAgent": "desktop",
   "signIn": "qr",
+  "publicBrowserCheckHosts": ["static.whatsapp.net"],
   "renderVisible": true,
   "keepAliveSeconds": 40,
   "refreshMinutes": 15,

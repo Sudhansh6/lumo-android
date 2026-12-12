@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Agent can check a supported source’s public sign-in screen in a fresh phone browser without opening an existing session. It reports a visible sign-in gate, a browser warning, a blocked redirect, or an inconclusive result. It does not connect an account or test signed-in features.
+
 - Native notification repaints and duplicate posts with the same source evidence redraw immediately without waking the Mind or starting an email refresh. New, changed, and withdrawn evidence retains its existing wake path.
 
 - Agent can review a per-source on-device Home ranking rule without a model call. Applied rules skip automatic decision-model calls for that source and stop reusing old model results in Home; Undo restores the previous setting. No change to provider grants or other clients.

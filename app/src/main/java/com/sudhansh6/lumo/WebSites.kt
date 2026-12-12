@@ -119,6 +119,8 @@ data class WebSiteProfile(
     val signInHint: String = "",
     /** The retired per-app connector id this site replaces (its data and session migrate). */
     val replaces: String = "",
+    /** Static resources for the optional, signed-out compatibility check. Never a login grant. */
+    val publicBrowserCheckHosts: Set<String> = emptySet(),
 ) {
     val listMode get() = extract.mode == "list"
     val watchesList get() = watchRenderedList && listMode && extract.listLabel.isNotBlank()
