@@ -17,10 +17,14 @@ internal class HomeWakeBudget {
         return true
     }
 
-    fun waitFor(reasons: Set<LauncherWake>, elapsed: Long): Long {
+    fun waitFor(reasons: Set<LauncherWake>, elapsed: Long, quietBackoff: Boolean = false): Long {
         val last = lastStart ?: return 0
         val immediate = reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.ARRIVAL }
-        val cadence = if (immediate) 1_000L else 30_000L
+        val cadence = when {
+            immediate -> 1_000L
+            quietBackoff && reasons == setOf(LauncherWake.SOURCE) -> 60_000L
+            else -> 30_000L
+        }
         return (cadence - (elapsed - last)).coerceIn(0, cadence)
     }
 

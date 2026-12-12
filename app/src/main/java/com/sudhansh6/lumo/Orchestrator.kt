@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
@@ -276,8 +277,13 @@ object OrchestratorRuntime {
                         try {
                             val state = ledger.state()
                             if (state.generation == state.completed || app.phoneLocked()) break
-                            val reasons = state.active?.reasons ?: state.reasons
-                            delay(budget.waitFor(reasons, android.os.SystemClock.elapsedRealtime()))
+                            val remaining = budget.waitFor(state.reasons, android.os.SystemClock.elapsedRealtime(), state.quietBackoff)
+                            if (remaining > 0) {
+                                // A new config/arrival signal can preempt this wait. Recompute from the
+                                // durable inbox without losing either the routine or the urgent reason.
+                                withTimeoutOrNull(remaining) { wakes.receive() }
+                                continue
+                            }
                             if (app.phoneLocked()) break
                             budget.started(android.os.SystemClock.elapsedRealtime())
                             val result = MindDeviceRuntime.withLocalLease(app) {

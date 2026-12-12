@@ -31,7 +31,7 @@ internal class LauncherMaintenance(private val directory: File) {
     @Serializable
     data class State(
         val generation: Long = 0, val completed: Long = 0, val reasons: Set<LauncherWake> = emptySet(),
-        val verifiedRevision: Long? = null, val active: Active? = null, val mindAppliedAt: Long? = null
+        val verifiedRevision: Long? = null, val active: Active? = null, val mindAppliedAt: Long? = null, val quietBackoff: Boolean = false
     )
     @Serializable
     data class Active(val generation: Long, val reasons: Set<LauncherWake>, val id: String, val created: Long,
@@ -58,12 +58,12 @@ internal class LauncherMaintenance(private val directory: File) {
         return work
     }
 
-    @Synchronized fun complete(work: Work, revision: Long, appliedAt: Long? = null) {
+    @Synchronized fun complete(work: Work, revision: Long, appliedAt: Long? = null, quietBackoff: Boolean = false) {
         check(work.generation == running)
         val before = state()
         save(before.copy(completed = work.generation,
             verifiedRevision = revision.takeIf { it >= 0 } ?: before.verifiedRevision, active = null,
-            mindAppliedAt = appliedAt ?: before.mindAppliedAt,
+            mindAppliedAt = appliedAt ?: before.mindAppliedAt, quietBackoff = quietBackoff,
             reasons = if (work.generation == before.generation) emptySet() else before.reasons))
         running = null
     }
@@ -95,7 +95,7 @@ internal class LauncherMaintenance(private val directory: File) {
         unlocked: () -> Boolean,
         now: () -> Long,
         step: suspend (MindCompanionWire.Wake) -> MindCompanionWire.Outcome?,
-        reconcile: suspend (UiConfigSnapshot, Set<LauncherWake>) -> Unit,
+        reconcile: suspend (UiConfigSnapshot, Set<LauncherWake>) -> Boolean,
     ): Progress {
         if (!unlocked()) return Progress.WAITING
         val work = begin() ?: return Progress.EMPTY
@@ -111,13 +111,18 @@ internal class LauncherMaintenance(private val directory: File) {
             val purpose = MindCompanionWire.Purpose.HOME_JOB
             fun frame(kind: MindCompanionWire.Kind) = LocalMindJob.frame(active.id, active.created, purpose, kind, now())
             val admitted = step(frame(MindCompanionWire.Kind.HOME_BEGIN)) ?: return Progress.WAITING
+            fun completeFrom(terminal: MindCompanionWire.Kind, result: MindCompanionWire.Outcome): Progress {
+                val backoff = result == MindCompanionWire.Outcome.HOME_BACKOFF
+                if (result.name != terminal.name && !(terminal == MindCompanionWire.Kind.HOME_QUIET && backoff))
+                    return Progress.WAITING
+                val applied = terminal != MindCompanionWire.Kind.HOME_SUPERSEDED
+                complete(work, if (applied) active.revision else -1, appliedAt = now().takeIf { applied }, quietBackoff = backoff)
+                return Progress.ADVANCED
+            }
             when (admitted) {
-                MindCompanionWire.Outcome.HOME_APPLIED, MindCompanionWire.Outcome.HOME_SUPERSEDED -> {
-                    val terminal = active.completion ?: return Progress.WAITING
-                    if (admitted.name != terminal.name) return Progress.WAITING
-                    val applied = admitted == MindCompanionWire.Outcome.HOME_APPLIED
-                    complete(work, if (applied) active.revision else -1, appliedAt = now().takeIf { applied })
-                    return Progress.ADVANCED
+                MindCompanionWire.Outcome.HOME_APPLIED, MindCompanionWire.Outcome.HOME_QUIET,
+                MindCompanionWire.Outcome.HOME_BACKOFF, MindCompanionWire.Outcome.HOME_SUPERSEDED -> {
+                    return completeFrom(active.completion ?: return Progress.WAITING, admitted)
                 }
                 MindCompanionWire.Outcome.RUN_LOCAL -> Unit
                 else -> return Progress.WAITING
@@ -128,18 +133,16 @@ internal class LauncherMaintenance(private val directory: File) {
                 val before = config.load()
                 if (!unlocked()) return Progress.WAITING
                 terminal = if (before.revision == active.revision) {
-                    reconcile(before, active.reasons)
-                    if (config.load().revision == active.revision) MindCompanionWire.Kind.HOME_APPLIED
-                    else MindCompanionWire.Kind.HOME_SUPERSEDED
+                    val useful = reconcile(before, active.reasons)
+                    if (config.load().revision != active.revision) MindCompanionWire.Kind.HOME_SUPERSEDED
+                    else if (!useful && active.reasons == setOf(LauncherWake.SOURCE)) MindCompanionWire.Kind.HOME_QUIET
+                    else MindCompanionWire.Kind.HOME_APPLIED
                 } else MindCompanionWire.Kind.HOME_SUPERSEDED
                 if (terminal == MindCompanionWire.Kind.HOME_SUPERSEDED) request(LauncherWake.CONFIG)
                 checkpoint(work, active.copy(completion = terminal))
             }
             if (!unlocked()) return Progress.WAITING
-            if (step(frame(terminal))?.name != terminal.name) return Progress.WAITING
-            val applied = terminal == MindCompanionWire.Kind.HOME_APPLIED
-            complete(work, if (applied) active.revision else -1, appliedAt = now().takeIf { applied })
-            return Progress.ADVANCED
+            return completeFrom(terminal, step(frame(terminal)) ?: return Progress.WAITING)
         } finally {
             release(work)
         }
@@ -172,7 +175,7 @@ internal class LauncherMaintenance(private val directory: File) {
                     require(row.generation in (it.completed + 1)..it.generation && row.reasons.isNotEmpty() &&
                         row.reasons.all { reason -> reason in it.reasons } && row.created > 0 && row.revision >= 0 &&
                         UUID.fromString(row.id).let { id -> id.toString() == row.id && id.version() == 4 } &&
-                        row.completion in setOf(null, MindCompanionWire.Kind.HOME_APPLIED, MindCompanionWire.Kind.HOME_SUPERSEDED))
+                        row.completion in setOf(null, MindCompanionWire.Kind.HOME_APPLIED, MindCompanionWire.Kind.HOME_QUIET, MindCompanionWire.Kind.HOME_SUPERSEDED))
                 }
             }
         } catch (_: IllegalArgumentException) {

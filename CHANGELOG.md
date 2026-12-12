@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Mind now learns when routine source updates are uneventful. It spaces out those background checks after repeated no-change results and resets after useful work. Foreground, timed routines, config, and arrivals keep their own scheduling; live Home content still uses the immediate local path.
+
 - Chat, preview repair, and Home use one durable Mind plan before an approved reasoning stage can call the existing provider. An interrupted plan cannot issue its permit again. Prompts, model output, and grants stay in the existing Android privacy pipeline; local actions do not start reasoning.
 
 - Chat and offline Voice can answer “what do you remember about …?” from the same current memory store used by the Mind’s curator, without a model call. Expired or deleted memories aren’t returned; a Focus can’t read the global memory store through this command.

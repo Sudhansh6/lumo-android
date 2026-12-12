@@ -46,7 +46,7 @@ const LocalJobs = defineDoc({
 const JOB_AGE=86_400_000, JOB_LIMIT=128;
 const localJobProtocols = Object.freeze({
   SOURCE_JOB:{begin:'SOURCE_BEGIN',end:new Set(['SOURCE_SYNCED','SOURCE_BLOCKED','SOURCE_FAILED','SOURCE_SKIPPED'])},
-  HOME_JOB:{begin:'HOME_BEGIN',end:new Set(['HOME_APPLIED','HOME_SUPERSEDED'])},
+  HOME_JOB:{begin:'HOME_BEGIN',end:new Set(['HOME_APPLIED','HOME_QUIET','HOME_SUPERSEDED'])},
   MEMORY_JOB:{begin:'MEMORY_BEGIN',end:new Set(['MEMORY_REVIEWED','MEMORY_SKIPPED'])}
 });
 async function localJobStep(mind,frame,job,protocol) {
@@ -59,7 +59,7 @@ async function localJobStep(mind,frame,job,protocol) {
     const row=jobs[job.occurrence];
     if (row && (row.created !== job.revision || (row.purpose ?? 'SOURCE_JOB') !== job.purpose)) return null;
     if (job.kind === protocol.begin) {
-      if (row) return row.phase;
+      if (row) return row.outcome ?? row.phase;
       // Home owns one serial Android ledger. Retire its previous terminal before starting the next
       // without evicting, or consuming the separate budget for, the manual website jobs.
       if (job.purpose !== 'SOURCE_JOB') {
@@ -71,8 +71,14 @@ async function localJobStep(mind,frame,job,protocol) {
       return 'RUN_LOCAL';
     }
     if (!protocol.end.has(job.kind) || !row || (row.phase !== 'RUN_LOCAL' && row.phase !== job.kind)) return null;
+    // Classify the outcome once, even if Android loses the acknowledgement and replays it.
+    if (row.phase === job.kind) return row.outcome ?? row.phase;
     row.phase=job.kind;
-    return row.phase;
+    if (job.purpose === 'HOME_JOB') {
+      doc.quietSourceRuns = job.kind === 'HOME_QUIET' ? Math.min((doc.quietSourceRuns ?? 0)+1,3) : 0;
+      if (job.kind === 'HOME_QUIET' && doc.quietSourceRuns >= 3) row.outcome = 'HOME_BACKOFF';
+    }
+    return row.outcome ?? row.phase;
   },ctx);
   return code ? ['NEW','LM1','R',job.occurrence,job.generation,job.revision,job.expiry,code].join('|') : null;
 }

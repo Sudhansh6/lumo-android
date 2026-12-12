@@ -61,10 +61,12 @@ internal object HomeRefresh {
     private val stableDenials = setOf(PrivacyReason.SECRET, PrivacyReason.TOO_LONG)
     private val messageBudget = HomeMessageDecisionBudget()
 
-    private suspend fun decideItems(context: Context, now: ZonedDateTime, config: UiConfig): Boolean {
+    private data class DecisionChange(val changed: Boolean = false, val escalated: Boolean = false)
+
+    private suspend fun decideItems(context: Context, now: ZonedDateTime, config: UiConfig): DecisionChange {
         val consent = SettingsStore.cloudConsent(context)
-        if (!consent.enabled || TestData.shown(context)) return false
-        val provider = AiRouter.decisions(SettingsStore.read(context))?.takeIf { it.kind in consent.providers } ?: return false
+        if (!consent.enabled || TestData.shown(context)) return DecisionChange()
+        val provider = AiRouter.decisions(SettingsStore.read(context))?.takeIf { it.kind in consent.providers } ?: return DecisionChange()
         val skills = if (CloudSource.HOME_STEERING in consent.sources) UiConfigStore.all(context, config) else UiConfigStore.builtins(context)
         val events = ContextStore.calendar(context, now.toInstant().minusSeconds(86400), now.toInstant().plusSeconds(14 * 86400), testData = false)
         val attention = AttentionLog.read(context)
@@ -125,14 +127,15 @@ internal object HomeRefresh {
             MemoryStore.updateSkillState(context) { it.copy(decisions = decisions.entries.toList().takeLast(500).associate { it.toPair() }) }
             LumoBus.publish("view.updated", "source" to "decisions")
         }
-        return escalated
+        return DecisionChange(previous != decisions, escalated)
     }
 
-    suspend fun reconcile(context: Context, config: UiConfig, reasons: Set<LauncherWake>, reasoningPlan: MindReasoning.Plan) {
+    suspend fun reconcile(context: Context, config: UiConfig, reasons: Set<LauncherWake>, reasoningPlan: MindReasoning.Plan): Boolean {
         val now = ZonedDateTime.now()
-        val escalated = decideItems(context, now, config)
+        val decisions = decideItems(context, now, config)
         val consent = SettingsStore.cloudConsent(context)
-        if (!consent.enabled || TestData.shown(context) || MindFiles.learningPaused(context.filesDir)) return
+        if (MindFiles.learningPaused(context.filesDir) || TestData.shown(context)) return true // Don't train wake policy when paused or on demo data.
+        if (!consent.enabled) return decisions.changed
         val memory = MemoryStore.skillState(context)
         val elapsed = System.currentTimeMillis() - memory.agentAt
         val morning = now.hour == 7 && elapsed >= 4 * 3600000
@@ -140,10 +143,11 @@ internal object HomeRefresh {
         val scheduled = UiConfigStore.all(context, config).any { skill -> skill.enabled && skill.run?.let { run ->
             RoutineTime.parse(run.schedule)!!.windows(now).any { System.currentTimeMillis() in it && memory.agentAt < it.first }
         } == true }
-        if (elapsed < 15 * 60000 || !(escalated || LauncherWake.ARRIVAL in reasons || morning || slow || scheduled)) return
+        if (elapsed < 15 * 60000 || !(decisions.escalated || LauncherWake.ARRIVAL in reasons || morning || slow || scheduled)) return decisions.changed
         // The attempt is the run: one that finds nothing approvable must not restart on every later source event.
         MemoryStore.updateSkillState(context) { it.copy(agentAt = System.currentTimeMillis()) }
         BrainRunner.run(context, priority = GeminiPriority.SIGNIFICANT, origin = UsageOrigin.HOME, reasoningPlan = reasoningPlan)
+        return true // The existing slow plan was warranted, regardless of its provider's outcome.
     }
 }
 

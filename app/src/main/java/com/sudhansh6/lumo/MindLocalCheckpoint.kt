@@ -48,9 +48,12 @@ internal object MindLocalCheckpoint {
         val latest = MindWork.latest(context).firstOrNull()?.first
         val activity = latest?.let { " Latest work recorded on this phone: ${it.label}." }.orEmpty()
         val refresh = MindSourceJobs.latest(context)?.let { " ${it.label}" }.orEmpty()
-        val home = runCatching { LauncherMaintenance(java.io.File(context.filesDir, "agents")).state().mindAppliedAt }
-            .getOrNull()?.takeIf { LocalMindJob.live(it, System.currentTimeMillis()) }
-            ?.let { " The Mind completed a background Home update." }.orEmpty()
+        val homeState = runCatching { LauncherMaintenance(java.io.File(context.filesDir, "agents")).state() }.getOrNull()
+        val home = homeState?.mindAppliedAt?.takeIf { LocalMindJob.live(it, System.currentTimeMillis()) }
+            ?.let {
+                " The Mind completed a background Home update." +
+                    if (homeState?.quietBackoff == true) " It is spacing out routine source checks after several quiet runs." else ""
+            }.orEmpty()
         if (context.phoneLocked()) return "Unlock this phone to see Mind activity."
         val memories = MindMemoryJobs.latest(context)?.let { " $it" }.orEmpty()
         return (when (receipt?.state) {

@@ -66,7 +66,7 @@ const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
 const liveId = randomUUID();
 const liveFrame = `LM1|W|${liveId}|2|7|${expiry}|APP_WORK|HOME_REVIEW|FRESH`;
 const liveReceipt = `LM1|R|${liveId}|2|7|${expiry}|EVALUATED`;
-const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), chatPlan=randomUUID(), homePlan=randomUUID(), laterHome=randomUUID(), created = Date.now();
+const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), chatPlan=randomUUID(), homePlan=randomUUID(), laterHome=randomUUID(), quietFirst=randomUUID(), quietSecond=randomUUID(), created = Date.now();
 const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|${kind.startsWith('REASON')?'REASON_JOB':kind.startsWith('HOME')?'HOME_JOB':kind.startsWith('MEMORY')?'MEMORY_JOB':'SOURCE_JOB'}|${kind}|FRESH`;
 const sourceStep = async (run, kind, job=jobId, time=created) => {
   const frame = jobFrame(kind,job,time);
@@ -93,6 +93,8 @@ try {
     assert.equal(await sourceStep(run,'HOME_BEGIN',jobId),null);
     assert.equal(await sourceStep(run,'MEMORY_REVIEWED',memoryId),null);
     assert.equal(await sourceStep(run,'MEMORY_BEGIN',memoryId),'RUN_LOCAL'); // an occurrence cannot change capability
+    assert.equal(await sourceStep(run,'HOME_BEGIN',quietFirst),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_QUIET',quietFirst),'HOME_QUIET');
     assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),null);
     assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_PERMIT');
     assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_WITHHELD');
@@ -112,6 +114,12 @@ try {
     assert.equal(await sourceStep(run,'HOME_BEGIN',homeId),'RUN_LOCAL');
     assert.equal(await sourceStep(run,'HOME_APPLIED',homeId),'HOME_APPLIED');
     assert.equal(await sourceStep(run,'MEMORY_BEGIN',memoryId),'RUN_LOCAL');
+    const quiet1=randomUUID();
+    assert.equal(await sourceStep(run,'HOME_BEGIN',quiet1),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_QUIET',quiet1),'HOME_QUIET');
+    assert.equal(await sourceStep(run,'HOME_BEGIN',quietSecond),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_QUIET',quietSecond),'HOME_QUIET');
+    assert.equal(await sourceStep(run,'HOME_QUIET',quietSecond),'HOME_QUIET'); // Replay is not another sample.
     assert.equal(await sourceStep(run,'MEMORY_REVIEWED',memoryId),'MEMORY_REVIEWED');
     assert.equal(await wake(run,frame.replace('NATIVE_NOTICE_REVIEW|NOTICE|FRESH','RECIPE_HEALTH_REVIEW|NONE|UNKNOWN')),null);
     const id2 = randomUUID();
@@ -128,8 +136,18 @@ try {
     assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'SOURCE_SYNCED'); // do not repeat a completed read
     assert.equal(await sourceStep(run,'SOURCE_SYNCED'),'SOURCE_SYNCED');
     assert.equal(await sourceStep(run,'SOURCE_BLOCKED'),null);
-    assert.equal(await sourceStep(run,'HOME_BEGIN',homeId),'HOME_APPLIED');
-    assert.equal(await sourceStep(run,'HOME_SUPERSEDED',homeId),null);
+    assert.equal(await sourceStep(run,'HOME_BEGIN',quietSecond),'HOME_QUIET');
+    const third=randomUUID();
+    assert.equal(await sourceStep(run,'HOME_BEGIN',third),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_QUIET',third),'HOME_BACKOFF');
+    assert.equal(await sourceStep(run,'HOME_BEGIN',third),'HOME_BACKOFF');
+    assert.equal(await sourceStep(run,'HOME_SUPERSEDED',third),null);
+    const useful=randomUUID();
+    assert.equal(await sourceStep(run,'HOME_BEGIN',useful),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_APPLIED',useful),'HOME_APPLIED');
+    const afterUseful=randomUUID();
+    assert.equal(await sourceStep(run,'HOME_BEGIN',afterUseful),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'HOME_QUIET',afterUseful),'HOME_QUIET');
     assert.equal(await sourceStep(run,'MEMORY_BEGIN',memoryId),'MEMORY_REVIEWED');
     assert.equal(await sourceStep(run,'MEMORY_SKIPPED',memoryId),null);
     assert.equal(await sourceStep(run,'SOURCE_BEGIN',randomUUID(),created-86_400_000),null);

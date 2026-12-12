@@ -31,6 +31,7 @@ class LauncherMindRecoveryTest {
             calls++
             assertEquals(setOf(LauncherWake.SOURCE), reasons)
             ledger.request(LauncherWake.CONFIG)
+            true
         }
         assertEquals(LauncherMaintenance.Progress.WAITING, queued)
         assertEquals(1, calls)
@@ -57,4 +58,26 @@ class LauncherMindRecoveryTest {
             step={ error("locked must not reach Pi") }) { _, _ -> error("locked must not evaluate") })
         assertEquals(before, LauncherMaintenance(dir).state())
     }
+    @Test fun durableQuietDecisionLengthensOnlyRoutineSourceWorkAndSurvivesReopen() = runBlocking {
+        val dir = folder.newFolder()
+        val config = UiConfigStore(folder.root)
+        val ledger = LauncherMaintenance(dir)
+        ledger.request(LauncherWake.SOURCE)
+        assertEquals(LauncherMaintenance.Progress.ADVANCED, ledger.runInMind(config, { true }, ::at,
+            step = { claim ->
+                if (claim.kind == MindCompanionWire.Kind.HOME_BEGIN) MindCompanionWire.Outcome.RUN_LOCAL
+                else {
+                    assertEquals(MindCompanionWire.Kind.HOME_QUIET, claim.kind)
+                    MindCompanionWire.Outcome.HOME_BACKOFF
+                }
+            }) { _, _ -> false })
+        val current = LauncherMaintenance(dir).state()
+        assertTrue(current.quietBackoff)
+        assertEquals(now, current.mindAppliedAt)
+        val budget = HomeWakeBudget().also { it.started(100L) }
+        assertEquals(59_900L, budget.waitFor(setOf(LauncherWake.SOURCE), 200L, current.quietBackoff))
+        assertEquals(900L, budget.waitFor(setOf(LauncherWake.SOURCE, LauncherWake.CONFIG), 200L, current.quietBackoff))
+        assertEquals(29_900L, budget.waitFor(setOf(LauncherWake.CLOCK), 200L, current.quietBackoff))
+    }
+
 }
