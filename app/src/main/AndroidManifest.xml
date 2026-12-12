@@ -85,6 +85,7 @@
 
         <service android:name=".MindDeviceService" android:process=":mind_device" android:exported="false" />
         <service android:name=".ReaderBrowserService" android:process=":reader_discovery" android:exported="false" />
+        <service android:name=".SourceProfileProbeService" android:process=":source_profile_probe" android:exported="false" />
 
         <!-- docs/RULES.md "Real data": the debug "Show test data" switch; only the shell holds DUMP. -->
         <receiver

@@ -595,6 +595,13 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val question = history.last()
         job = scope.launch {
             if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+                if (SourceProfileProbe.accepts(question.text)) {
+                    val result = if (turnFocus != null) "Open Home to check local browser isolation."
+                        else SourceProfileProbe.check(app)
+                    replace(question.id) { it.copy(localOnly = true) }
+                    replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
+                    return@launch
+                }
                 MindReaderAuthor.request(question.text)?.let { request ->
                     val (shown, edit, link) = withContext(Dispatchers.IO) {
                         val base = interfaceStore.load()

@@ -1,0 +1,213 @@
+package com.sudhansh6.lumo
+
+import android.app.Application
+import android.app.Service
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.os.Process
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
+
+/** Private browser process for synthetic proof only. Never uses ordinary/default connector storage. */
+class SourceProfileProbeService : Service() {
+    private val boot = UUID.randomUUID().toString()
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val main = Handler(Looper.getMainLooper())
+    private var job: Job? = null
+    private var used = false
+    private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
+        if (msg.what != SourceProfileProbe.COMMAND || msg.sendingUid != applicationInfo.uid) return@Handler false
+        val sender = msg.replyTo ?: return@Handler true
+        val fixture = SourceProfileScope.fixture(msg.data.getString(SourceProfileProbe.RUN).orEmpty())
+        val phase = SourceProfileProbe.Phase.entries.firstOrNull { it.name == msg.data.getString(SourceProfileProbe.PHASE) }
+        if (used || fixture == null || phase == null || phoneLocked() || !privateProcess()) {
+            reply(sender, SourceProfileProbe.Outcome.FAILED)
+            return@Handler true
+        }
+        used = true
+        job = work.launch {
+            val outcome = try {
+                withTimeout(43_000) {
+                    WebView.setDataDirectorySuffix("source_profile_probe")
+                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) SourceProfileProbe.Outcome.UNSUPPORTED
+                    else {
+                        when (phase) {
+                            SourceProfileProbe.Phase.SEED -> seed(fixture)
+                            SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
+                            SourceProfileProbe.Phase.CLEAN -> clean(fixture)
+                        }
+                        SourceProfileProbe.Outcome.OK
+                    }
+                }
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                SourceProfileProbe.Outcome.FAILED
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                SourceProfileProbe.Outcome.FAILED
+            }
+            if (outcome == SourceProfileProbe.Outcome.FAILED)
+                LumoLog.record(LogEvent.SOURCE_PROFILE_TEST_FAILED, state = phase)
+            reply(sender, if (phoneLocked()) SourceProfileProbe.Outcome.FAILED else outcome)
+        }
+        true
+    })
+
+    private fun privateProcess() = Application.getProcessName() == "$packageName:source_profile_probe"
+    override fun onBind(intent: Intent): IBinder = inbox.binder
+    override fun onUnbind(intent: Intent): Boolean {
+        // ProfileStore cannot delete profiles loaded in this process. Verify/clean in a new one,
+        // and never stop the app or the ordinary connector process.
+        job?.cancel()
+        if (privateProcess()) main.postDelayed({ Process.killProcess(Process.myPid()) }, 130)
+        return false
+    }
+    override fun onDestroy() { work.cancel(); super.onDestroy() }
+
+    private fun reply(to: Messenger, outcome: SourceProfileProbe.Outcome) {
+        runCatching { to.send(Message.obtain(null, SourceProfileProbe.REPLY).apply {
+            data = Bundle().apply {
+                putString(SourceProfileProbe.OUTCOME, outcome.name)
+                putString(SourceProfileProbe.BOOT, boot)
+            }
+        }) }
+    }
+
+    private suspend fun seed(fixture: List<SourceProfileScope>) {
+        fixtureView(fixture[0]) { view, _ ->
+            check(empty(view))
+            write(view, "alpha")
+            check(owns(view, "alpha"))
+        }
+        fixtureView(fixture[1]) { view, _ ->
+            check(empty(view))
+            write(view, "beta")
+            check(owns(view, "beta"))
+        }
+        fixtureView(fixture[0]) { view, guard ->
+            check(owns(view, "alpha"))
+            // Deliberately request an outside navigation from the fixture; native must stop it.
+            evaluate(view, "location.replace('$OUTSIDE'); true")
+            repeat(15) {
+                if (guard.blocked) return@repeat
+                delay(80)
+            }
+            check(guard.blocked && owns(view, "alpha"))
+        }
+        delay(5_500) // Give Chromium’s asynchronous web storage transaction time to settle before cold restart.
+    }
+
+    private suspend fun reopen(fixture: List<SourceProfileScope>) {
+        fixtureView(fixture[0]) { view, _ -> check(owns(view, "alpha")) }
+        fixtureView(fixture[1]) { view, _ -> check(owns(view, "beta")) }
+        fixtureView(fixture[2]) { view, _ -> check(empty(view)) }
+    }
+
+    private fun clean(fixture: List<SourceProfileScope>) {
+        val store = ProfileStore.getInstance()
+        fixture.forEach {
+            if (it.profileName in store.allProfileNames) check(store.deleteProfile(it.profileName))
+        }
+        check(fixture.none { it.profileName in store.allProfileNames })
+    }
+
+    private suspend fun fixtureView(scope: SourceProfileScope, block: suspend (WebView, Guard) -> Unit) {
+        check(!phoneLocked() && scope.permits(PAGE) && !scope.permits(OUTSIDE))
+        val view = WebView(this)
+        try {
+            // Bind before settings, navigation, or any profile read. Never use the default profile.
+            WebViewCompat.setProfile(view, scope.profileName)
+            val p = WebViewCompat.getProfile(view)
+            check(p.name == scope.profileName)
+            view.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(false)
+                safeBrowsingEnabled = false // Only the packaged synthetic document can load.
+            }
+            p.cookieManager.setAcceptThirdPartyCookies(view, false)
+            val guard = Guard(scope)
+            view.webViewClient = guard
+            view.loadUrl(PAGE)
+            withTimeout(9_000) {
+                while (evaluate(view, "location.href==='$PAGE' && isSecureContext && !!document.getElementById('probe')") != "true") {
+                    check(!phoneLocked() && !guard.gone)
+                    delay(100)
+                }
+            }
+            block(view, guard)
+            check(!guard.gone && !phoneLocked())
+            p.cookieManager.flush()
+        } finally { view.destroy() }
+    }
+
+    private class Guard(private val scope: SourceProfileScope) : WebViewClient() {
+        var blocked = false
+            private set
+        var gone = false
+            private set
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (request.isForMainFrame && request.url.toString() == OUTSIDE) blocked = true
+            return true // No page-originated navigation is permitted.
+        }
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+            if (request.isForMainFrame && request.method == "GET" && request.url.toString() == PAGE && scope.permits(PAGE))
+                response(200, "OK", "<!doctype html><meta charset=utf-8><div id=probe></div>")
+            else response(403, "Forbidden", "")
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            gone = true
+            return true
+        }
+        private fun response(status: Int, reason: String, body: String) = WebResourceResponse(
+            "text/html", "UTF-8", status, reason,
+            mapOf("Content-Security-Policy" to "default-src 'none'; form-action 'none'; base-uri 'none'",
+                "Cache-Control" to "no-store", "X-DNS-Prefetch-Control" to "off"),
+            ByteArrayInputStream(body.toByteArray(Charsets.UTF_8))
+        )
+    }
+
+    private suspend fun evaluate(view: WebView, script: String): String? = suspendCancellableCoroutine { next ->
+        view.evaluateJavascript(script) { if (next.isActive) next.resume(it) }
+    }
+    private suspend fun empty(view: WebView): Boolean =
+        evaluate(view, "location.href==='$PAGE' && !document.cookie && localStorage.getItem('$KEY')===null") == "true"
+    private suspend fun write(view: WebView, value: String) {
+        check(value == "alpha" || value == "beta")
+        evaluate(view, "document.cookie='$KEY=$value; Path=/; Secure; SameSite=Strict; Max-Age=600'; localStorage.setItem('$KEY','$value'); true")
+    }
+    private suspend fun owns(view: WebView, value: String): Boolean =
+        evaluate(view, "location.href==='$PAGE' && document.cookie==='$KEY=$value' && localStorage.getItem('$KEY')==='$value'") == "true"
+
+    companion object {
+        private const val PAGE = "https://lumo-profile-fixture.invalid/probe"
+        private const val OUTSIDE = "https://lumo-profile-other.invalid/probe"
+        private const val KEY = "lumo_profile_probe"
+    }
+}

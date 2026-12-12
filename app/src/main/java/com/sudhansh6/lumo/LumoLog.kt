@@ -86,6 +86,7 @@ internal enum class LogEvent(val priority: Int = Log.INFO, val component: String
     BRAIN_FINGERPRINT_FAILED(Log.INFO, "Home", "Could not save refresh state."), BRAIN_REQUEST_FAILED(Log.WARN, "Home", "The refresh request failed."),
     FOCUS_REFRESH_FAILED(Log.WARN, "Focus", "Could not finish refreshing Focus."),
     ANSWER_RATES_FAILED(Log.WARN, "Exchange rates", "Could not refresh exchange rates."),
+    SOURCE_PROFILE_TEST_FAILED(Log.WARN, "Sources", "The local browser isolation check failed."),
     WEB_READER_AUTHOR_FAILED(Log.WARN, "Sources", "Could not verify a public reader."),
     ASK_FAILED(Log.WARN, "Agent", "Could not complete the request."), INTERFACE_APPLY_FAILED(Log.WARN, "Interface", "Could not apply the change."),
     INTERFACE_UNDO_FAILED(Log.WARN, "Interface", "Could not undo the change."), ASK_ROUTED,
