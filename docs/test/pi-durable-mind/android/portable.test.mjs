@@ -121,7 +121,7 @@ try {
     assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
     assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),'REASON_RETURNED');
     assert.equal(await sourceStep(run,'REASON_INTERRUPTED',homePlan),'REASON_INTERRUPTED');
-    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_PERMIT');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
     assert.equal(await count(run),3);
   }, 'SIGKILL');
   await browser(async run => {

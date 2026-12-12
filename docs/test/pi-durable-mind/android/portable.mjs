@@ -95,7 +95,7 @@ async function reasonJobStep(mind,frame,job) {
       // A restart must not amplify a background Home job with an unknown provider outcome.
       // Foreground, explicitly requested work keeps its existing native limits.
       if (job.kind === 'REASON_HOME_AUTO' && recent.some(x =>
-        x.stage === 'REASON_HOME_AUTO' && x.phase === 'claimed' && now-x.created < 120_000))
+        x.stage === 'REASON_HOME_AUTO' && ['claimed','REASON_INTERRUPTED'].includes(x.phase) && now-x.created < 120_000))
         return 'REASON_WITHHELD';
       jobs[job.occurrence]={created:job.revision,purpose:job.purpose,stage:job.kind,phase:'claimed'};
       return 'REASON_PERMIT';
