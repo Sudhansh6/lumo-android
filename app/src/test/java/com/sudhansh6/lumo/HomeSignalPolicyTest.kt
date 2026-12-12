@@ -94,6 +94,33 @@ class HomeSignalPolicyTest {
         assertTrue(store.load().config.homeSignalPolicy.instanceTtlHours.isEmpty())
     }
 
+    @Test fun localAutomaticRankingIsScopedAndReviewableWithoutCallingAModel() = runBlocking {
+        val app = HomeSignalPreview.Source("notification", "com.example.practice", "Practice Chat", setOf("Practice Chat"))
+        val web = HomeSignalPreview.Source("web", "w-" + "1".repeat(24), "Practice site", setOf("Practice site"))
+        val store = UiConfigStore(folder.root)
+        val original = store.load()
+        val request = requireNotNull(HomeSignalPreview.directRequest("keep Practice Chat home ranking local"))
+        val reply = HomeSignalPreview.directPreview(request, listOf(app, web), original.config)
+        val (review, edit) = AskInterface.preview(reply, original) { mapOf(app.key to app.label) }
+        assertNotNull(review.card)
+        assertEquals(original, store.load())
+        val applied = AskInterface.commit(requireNotNull(edit), store, locked = { false }, policy = { ActionDisposition.AUTO })
+        assertEquals(AskEditState.APPLIED, applied.state)
+        val policy = UiConfigStore(folder.root).load().config.homeSignalPolicy
+        assertTrue(policy.localDecision(notice.copy(app = app.id)))
+        assertFalse(policy.localDecision(notice.copy(app = "com.example.other")))
+        assertFalse(policy.localDecision("web", web.id))
+        val restore = requireNotNull(HomeSignalPreview.directRequest("restore usual home ranking for Practice Chat"))
+        val inherited = HomeSignalPreview.directPreview(restore, listOf(app), UiConfig(homeSignalPolicy = policy))
+        assertTrue(InterfacePatch.apply(UiConfig(homeSignalPolicy = policy),
+            inherited.change!!["patch"] as JsonArray).homeSignalPolicy.localDecisionSources.isEmpty())
+        val undone = AskInterface.undo(applied, store, locked = { false }, policy = { ActionDisposition.AUTO })
+        assertEquals(AskEditState.UNDONE, undone.state)
+        assertFalse(store.load().config.homeSignalPolicy.localDecision(notice.copy(app = app.id)))
+        assertNull(HomeSignalPreview.directPreview(request, listOf(app, web.copy(aliases = app.aliases)), original.config).change)
+        assertNull(HomeSignalPreview.directRequest("Do not keep Practice Chat home ranking local"))
+    }
+
     @Test fun unknownOrAmbiguousSourcesNeverProduceAnEdit() {
         val one = HomeSignalPreview.Source("notification", "com.example.one", "Chat (one)", setOf("Chat", "com.example.one"))
         val two = HomeSignalPreview.Source("notification", "com.example.two", "Chat (two)", setOf("Chat", "com.example.two"))

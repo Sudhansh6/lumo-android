@@ -606,6 +606,22 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                     replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
                     return@launch
                 }
+                HomeSignalPreview.directRequest(question.text)?.let { request ->
+                    val (shown, edit) = withContext(Dispatchers.IO) {
+                        val base = interfaceStore.load()
+                        if (turnFocus != null || app.phoneLocked()) {
+                            AskProtocol.Reply("Open Home on the unlocked phone to review this ranking change.", null) to null
+                        } else {
+                            val sources = HomeSignalPreview.sources(app)
+                            val proposal = HomeSignalPreview.directPreview(request, sources, base.config)
+                            AskInterface.preview(proposal, base) { sources.associate { it.key to it.label } }
+                        }
+                    }
+                    replace(question.id) { it.copy(localOnly = true) }
+                    replace(pending.id) { it.copy(text = shown.text, card = shown.card, edit = edit?.let { AskInterface.gate(it) },
+                        localOnly = true, thinkingDone = true, state = AskTurnState.DONE) }
+                    return@launch
+                }
                 MindReaderAuthor.request(question.text)?.let { request ->
                     val (shown, edit, link) = withContext(Dispatchers.IO) {
                         val base = interfaceStore.load()
@@ -1294,6 +1310,15 @@ object AskInterface {
                 val after = afterPolicy.instanceTtlHours[key]
                 if (before != after) row(HOME, labels[key]?.let { AskProtocol.clean(it, 100) } ?: "Specific source",
                     when (after) { null -> "Use the default for this source type"; 0 -> "No extra Home age limit"; else -> "Home suggestions expire after $after hours" })
+            }
+        }
+        if (beforePolicy.localDecisionSources != afterPolicy.localDecisionSources) {
+            val labels = homeSourceNames()
+            ((beforePolicy.localDecisionSources - afterPolicy.localDecisionSources) +
+                (afterPolicy.localDecisionSources - beforePolicy.localDecisionSources)).sorted().forEach { key ->
+                row(HOME, labels[key]?.let { AskProtocol.clean(it, 100) } ?: "Specific source",
+                    if (key in afterPolicy.localDecisionSources) "Skip the decision model for Home"
+                    else "Use the configured decision model if permitted")
             }
         }
         if (beforePolicy.openWeight != afterPolicy.openWeight) row(HOME, "Opening a card", "Learning weight: ${afterPolicy.openWeight}")

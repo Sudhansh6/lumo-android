@@ -91,6 +91,7 @@ internal object HomeRefresh {
         // Message decisions are bounded, newest first; other established skills keep their existing policy.
         for (item in items.sortedByDescending { it.at }) {
             val message = "home_message" in item.facts
+            if (config.homeSignalPolicy.localDecision(item)) continue
             if ("authored_record" in item.facts) continue // Local rules/index can read the record; no automatic egress.
             if (!config.homeSignalPolicy.visible(item, at)) continue
             if (item.facts.any { it in setOf("system", "summary", "muted", "quiet") }) continue
@@ -107,7 +108,9 @@ internal object HomeRefresh {
                     val aliases = questions.keys.mapIndexed { index, key -> "q$index" to key }.toMap()
                     val wire = JsonObject(aliases.mapValues { (_, key) -> SkillEngine.json.encodeToJsonElement(Question.serializer(), questions.getValue(key)) })
                     val screened = screen(guard.inspect(wire.toString(), sources = setOf(source)), key)
-                    if (screened == null || message && !messageBudget.take(at)) null else {
+                    if (screened == null || context.phoneLocked() ||
+                        UiConfigStore.shared(context.filesDir).state.value.config.homeSignalPolicy.localDecision(item) ||
+                        message && !messageBudget.take(at)) null else {
                         val reply = provider.decide(state, Json.parseToJsonElement(screened.value).jsonObject,
                             setOf(source) + if (CloudSource.HOME_STEERING in consent.sources) setOf(CloudSource.HOME_STEERING) else emptySet())
                         if (message && reply == null) messageBudget.backOff(at)

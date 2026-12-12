@@ -20,11 +20,15 @@ data class HomeSignalPolicy(
     val openWeight: Double = 0.35,
     val actionWeight: Double = 1.0,
     val instanceTtlHours: Map<String, Int> = emptyMap(),
+    val localDecisionSources: Set<String> = emptySet(),
 ) {
     fun validated(): HomeSignalPolicy {
         require(ttlHours.all { (key, hours) -> key in SOURCES && hours in 0..720 })
         require(instanceTtlHours.size <= 128 && instanceTtlHours.all { (key, hours) ->
             instanceKey(key.substringBefore('/'), key.substringAfter('/', "")) == key && hours in 0..720
+        })
+        require(localDecisionSources.size <= 128 && localDecisionSources.all { key ->
+            instanceKey(key.substringBefore('/'), key.substringAfter('/', "")) == key
         })
         require(openWeight in 0.0..2.0 && actionWeight in 0.0..2.0)
         return this
@@ -38,6 +42,15 @@ data class HomeSignalPolicy(
             0 -> null
             else -> hours
         }
+
+    fun localDecision(item: Item): Boolean = localDecision(item.source, identity(item))
+
+    internal fun localDecision(kind: String, id: String?): Boolean =
+        id != null && instanceKey(kind, id) in localDecisionSources
+
+    internal fun localDecision(notice: LumoNotificationItem): Boolean =
+        if (notice.isWebPreview) localDecision("web", WebMessages.sourceId(notice.key))
+        else localDecision("notification", notice.packageName)
 
     private fun cutoff(item: Item, hours: Int): Long? =
         item.at.takeIf { it > 0 && it <= Long.MAX_VALUE - hours * HOUR }?.let { it + hours * HOUR }
@@ -152,7 +165,7 @@ internal object HomeSignalPreview : AskPreview {
     }.filter { it.key != null }
 
     override val tool = AiTool("preview_home_signals",
-        "Preview Home freshness and learning settings, including one locally resolved app, web source or email account. No deletion or automatic apply.",
+        "Preview Home freshness, learning and automatic classification settings, including one locally resolved app, web source or email account. No deletion or automatic apply.",
         Json.parseToJsonElement("""{"type":"object","additionalProperties":false,"properties":{
           "notification":{"type":"integer","minimum":0,"maximum":720},
           "mail":{"type":"integer","minimum":0,"maximum":720},
@@ -162,18 +175,47 @@ internal object HomeSignalPreview : AskPreview {
           "source":{"type":"object","required":["kind","op"],"additionalProperties":false,"properties":{
             "kind":{"type":"string","enum":["notification","mail","web"]},
             "name":{"type":"string","description":"Exact source name typed by the user; omit if redacted. Never guess an ID."},
-            "op":{"type":"string","enum":["set","inherit"]},
+            "op":{"type":"string","enum":["set","inherit","local_decisions","inherit_decisions"]},
             "hours":{"type":"integer","minimum":0,"maximum":720}
           }}
         }}""") as JsonObject)
     override val instructions = """
         For an explicit request to tune Home freshness or learning, use preview_home_signals.
         Only include fields the user wants to change. For a specific app, connected site or email account, use source with its kind and exact user-typed name; never guess names or IDs. Omit name if the user-typed target was redacted; local resolution uses exactly one matching source. Do not use a whole-kind field for a single named source. For source.op set, provide hours; use 0 for no additional cap. For inherit, omit hours and remove that specific override. Native and web notification kinds default to 48 hours.
+        For a named source explicitly requesting on-device Home classification, use source.op local_decisions; inherit_decisions returns to the configured decision route and never grants new provider access. Omit hours in both cases. This changes only automatic Home classification, not Chat or the global provider settings.
         Signal weights are 0–2. Defaults: open 0.35, explicit action/reply 1. Scrolls, swipes, and impressions are neutral.
         A named conversation's importance is an editable launcher skill, not a whole-source freshness setting. Do not use unread volume or a lack of opens as evidence of importance or disinterest.
         A TTL only affects proactive Home suggestions based on the original source time. It cannot bring back items the source doesn't supply and does not change Inbox, Search, or underlying data.
         Propose, never imply a change was applied. An explicit alternative request to delete data is not a TTL request.
     """.trimIndent()
+
+    private val localCommand = Regex("(?i)keep (.{1,120}) home ranking local")
+    private val inheritCommand = Regex("(?i)restore usual home ranking for (.{1,120})")
+
+    fun directRequest(text: String): Pair<String, Boolean>? {
+        if (text.length > 155 || text.any(Char::isISOControl)) return null
+        val clean = text.trim().trimEnd('?', '.', '!')
+        for ((pattern, local) in listOf(localCommand to true, inheritCommand to false)) {
+            val name = pattern.matchEntire(clean)?.groupValues?.get(1)?.trim()?.takeIf(String::isNotEmpty)
+            if (name != null) return name to local
+        }
+        return null
+    }
+
+    fun directPreview(request: Pair<String, Boolean>, all: List<Source>, config: UiConfig): AskProtocol.Reply {
+        val (name, local) = request
+        val source = all.filter { it.key != null && it.aliases.any { alias -> alias.equals(name, ignoreCase = true) } }
+            .distinctBy(Source::key).singleOrNull()
+            ?: return AskProtocol.Reply("Use the exact name of one source. Nothing changed.", null)
+        val args = buildJsonObject {
+            put("source", buildJsonObject {
+                put("kind", source.kind)
+                put("name", name)
+                put("op", if (local) "local_decisions" else "inherit_decisions")
+            })
+        }
+        return reply(args, config, name) { listOf(source) }
+    }
 
     fun scoped(userText: String, sources: () -> List<Source>): AskPreview = object : AskPreview by this@HomeSignalPreview {
         override fun reply(args: JsonObject, config: UiConfig) = this@HomeSignalPreview.reply(args, config, userText, sources)
@@ -195,6 +237,7 @@ internal object HomeSignalPreview : AskPreview {
         val previous = config.homeSignalPolicy
         val ttl = previous.ttlHours.toMutableMap()
         val instances = previous.instanceTtlHours.toMutableMap()
+        val localDecisions = previous.localDecisionSources.toMutableSet()
         val lines = mutableListOf<String>()
         HomeSignalPolicy.SOURCES.forEach { source -> if (source in args) {
             val hours = args.primitive(source).intOrNull ?: error("hours")
@@ -230,11 +273,19 @@ internal object HomeSignalPreview : AskPreview {
                         instances.remove(key)
                         lines += AskProtocol.clean(source.label, 100) + ": use the default for this source type"
                     }
+                    "local_decisions", "inherit_decisions" -> {
+                        require("hours" !in change && args.size == 1)
+                        val local = change.string("op") == "local_decisions"
+                        if (local) localDecisions.add(key) else localDecisions.remove(key)
+                        lines += AskProtocol.clean(source.label, 100) +
+                            if (local) ": Home uses on-device rules, without a decision-model call"
+                            else ": Home may use the configured decision model when already permitted"
+                    }
                     else -> error("op")
                 }
-                result(previous, ttl, instances, args, lines, config)
+                result(previous, ttl, instances, localDecisions, args, lines, config)
             }
-        } else result(previous, ttl, instances, args, lines, config)
+        } else result(previous, ttl, instances, localDecisions, args, lines, config)
     } catch (_: IllegalArgumentException) {
         AskProtocol.Reply("Those Home settings are outside the supported limits. Nothing changed.", null)
     } catch (_: NoSuchElementException) {
@@ -243,14 +294,14 @@ internal object HomeSignalPreview : AskPreview {
         AskProtocol.Reply("I couldn’t read those Home settings. Nothing changed.", null)
     }
 
-    private fun result(previous: HomeSignalPolicy, ttl: Map<String, Int>, instances: Map<String, Int>, args: JsonObject,
+    private fun result(previous: HomeSignalPolicy, ttl: Map<String, Int>, instances: Map<String, Int>, localDecisions: Set<String>, args: JsonObject,
                        lines: MutableList<String>, config: UiConfig): AskProtocol.Reply {
         fun weight(key: String, label: String, old: Double): Double =
             if (key !in args) old else ((args[key] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: error("weight")).also {
                 require(it in 0.0..2.0); lines += "$label: $old → $it"
             }
         val next = HomeSignalPolicy(ttl, weight("openWeight", "Open", previous.openWeight),
-            weight("actionWeight", "Act or reply", previous.actionWeight), instances).validated()
+            weight("actionWeight", "Act or reply", previous.actionWeight), instances, localDecisions).validated()
         return if (next == previous) AskProtocol.Reply("Home already uses those settings. Nothing changed.", null)
         else AskProtocol.Reply(lines.joinToString("\n") + "\nThis changes Home suggestions only; nothing is deleted.", null, buildJsonObject {
             put("summary", "Updated Home freshness and learning")

@@ -149,3 +149,5 @@ Condensed from every earlier request (147 items, 19 Nov – 6 Dec). New work mus
 - **Memory.** Lumo's memories, skills and files are visible and editable in Settings; it learns skills from use.
 - **Design.** One coherent, polished design language (tokens), One UI-friendly, calm motion, every screen reviewed on the phone.
 - **Quality.** Clean, non-duplicated architecture and good performance on older phones. Build and install each fix on the S9 as soon as a matching-signed in-place update is ready. Verify the actual phone result; don't clear data or add a second installation to work around signing.
+
+Home automatic classification accepts a reviewed per-source on-device mode (local rules only); inherited mode retains existing provider consent. This does not yet learn the choice automatically or change direct Chat.

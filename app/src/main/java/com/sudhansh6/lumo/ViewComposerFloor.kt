@@ -54,11 +54,12 @@ internal object HomeFloor {
         val messageDecisions = !test && consent.enabled &&
             AiRouter.decisions(SettingsStore.read(context))?.kind in consent.providers
         val items = ContextBuilder.items(context, calendar, notices, now, test) {
-            messageDecisions && (if (it.isWebPreview) CloudSource.WEB_MESSAGES else CloudSource.NOTIFICATIONS) in consent.sources
+            messageDecisions && !config.homeSignalPolicy.localDecision(it) && (if (it.isWebPreview) CloudSource.WEB_MESSAGES else CloudSource.NOTIFICATIONS) in consent.sources
         }
         val currentTime = now.toInstant().toEpochMilli()
         val skills = UiConfigStore.all(context, config)
-        val decisions = MemoryStore.skillState(context).decisions
+        val localIds = items.asSequence().filter(config.homeSignalPolicy::localDecision).map(Item::id).toSet()
+        val decisions = MemoryStore.skillState(context).decisions.filterKeys { it !in localIds }
         val hits = SkillEngine.evaluate(items.filter { config.homeSignalPolicy.visible(it, currentTime) }, skills, currentTime, now.zone, decisions)
         val collections = if (test) emptyList() else FocusStore.list(context)
         val focusUnlocked = FocusRuntime.unlocked(context)
