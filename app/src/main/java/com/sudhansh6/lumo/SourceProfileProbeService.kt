@@ -39,7 +39,11 @@ class SourceProfileProbeService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
     private var used = false
-    private enum class Check { BOOT, PROFILE, DOCUMENT, EMPTY_A, COOKIE_A, EMPTY_B, COOKIE_B, REDIRECT, REOPEN, PRE_AUTH, STALE_PROFILE, AUTHOR, REVOKE, CLEAN }
+    private enum class Check {
+        BOOT, PROFILE, DOCUMENT, EMPTY_A, COOKIE_A, EMPTY_B, COOKIE_B, REDIRECT,
+        REOPEN, PRE_AUTH, STALE_PROFILE, AUTHOR, REVOKE, CLEAN,
+        EMPTY_ADDRESS, EMPTY_COOKIE_PRESENT, EMPTY_STORAGE_PRESENT, EMPTY_API_ERROR, EMPTY_NO_RESULT,
+    }
     private var checkpoint = Check.BOOT
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.what != SourceProfileProbe.COMMAND || msg.sendingUid != applicationInfo.uid) return@Handler false
@@ -243,8 +247,27 @@ class SourceProfileProbeService : Service() {
     private suspend fun evaluate(view: WebView, script: String): String? = suspendCancellableCoroutine { next ->
         view.evaluateJavascript(script) { if (next.isActive) next.resume(it) }
     }
-    private suspend fun empty(view: WebView): Boolean =
-        evaluate(view, "location.href==='$PAGE' && !document.cookie && localStorage.getItem('$KEY')===null") == "true"
+    private suspend fun empty(view: WebView): Boolean {
+        // Report the failing category only. Never return or log a cookie, storage value, or URL.
+        val result = evaluate(view, """(() => {
+            try {
+                if (location.href !== '$PAGE' || !isSecureContext) return 'EMPTY_ADDRESS';
+                if (typeof document.cookie !== 'string' || !window.localStorage) return 'EMPTY_API_ERROR';
+                if (document.cookie !== '') return 'EMPTY_COOKIE_PRESENT';
+                if (localStorage.getItem('$KEY') !== null) return 'EMPTY_STORAGE_PRESENT';
+                return 'EMPTY_OK';
+            } catch (_) { return 'EMPTY_API_ERROR'; }
+        })()""")
+        if (result == "\"EMPTY_OK\"") return true
+        checkpoint = when (result) {
+            "\"EMPTY_ADDRESS\"" -> Check.EMPTY_ADDRESS
+            "\"EMPTY_COOKIE_PRESENT\"" -> Check.EMPTY_COOKIE_PRESENT
+            "\"EMPTY_STORAGE_PRESENT\"" -> Check.EMPTY_STORAGE_PRESENT
+            "\"EMPTY_API_ERROR\"" -> Check.EMPTY_API_ERROR
+            else -> Check.EMPTY_NO_RESULT
+        }
+        return false
+    }
     private suspend fun write(view: WebView, value: String) {
         check(value == "alpha" || value == "beta")
         evaluate(view, "document.cookie='$KEY=$value; Path=/; Secure; SameSite=Strict; Max-Age=600'; localStorage.setItem('$KEY','$value'); true")
