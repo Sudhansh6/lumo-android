@@ -89,18 +89,19 @@ object ConnectorScheduler {
         websiteWork(app, source)
     }
 
-    private fun websiteWork(app: Context, source: WebSource): androidx.work.Operation? {
+    private fun websiteWork(app: Context, source: WebSource, routine: Boolean = false): androidx.work.Operation? {
         if (app.phoneLocked() || !WebSourceIds.isSafe(source.id) || source.id != WebSourceIds.forUrl(source.url)) return null
         val current = WebSources.get(app, source.id) ?: return null
         if (current.addedAt != source.addedAt || current.url != source.url || !WebUrls.permitsCapture(current.url)) return null
         val input = Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, source.id)
-            .putLong(MindSourceJobs.CREATED, System.currentTimeMillis()).putLong(MindSourceJobs.ADDED, source.addedAt).build()
+            .putLong(MindSourceJobs.CREATED, System.currentTimeMillis()).putLong(MindSourceJobs.ADDED, source.addedAt)
+            .putBoolean(MindSourceJobs.ROUTINE, routine).build()
         return WorkManager.getInstance(app).enqueueUniqueWork(manualName(source.id), ExistingWorkPolicy.KEEP, request(input))
     }
 
-    internal suspend fun requestWebsiteRefresh(context: Context, source: WebSource): Boolean {
+    internal suspend fun requestWebsiteRefresh(context: Context, source: WebSource, routine: Boolean = false): Boolean {
         return try {
-            val operation = websiteWork(context.applicationContext, source) ?: return false
+            val operation = websiteWork(context.applicationContext, source, routine) ?: return false
             operation.await()
             !context.phoneLocked()
         } catch (cancelled: CancellationException) {
@@ -192,7 +193,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val requestedAt = inputData.getLong(MindSourceJobs.CREATED, 0L)
         if (requestedAt != 0L) {
             if (!WebSourceIds.isSafe(onlyId) || onlyId == null || focusGrant != null) return@withContext Result.failure()
-            val job = MindSourceJobs.Job(id, requestedAt, inputData.getLong(MindSourceJobs.ADDED, 0L))
+            val job = MindSourceJobs.Job(id, requestedAt, inputData.getLong(MindSourceJobs.ADDED, 0L),
+                routine = inputData.getBoolean(MindSourceJobs.ROUTINE, false))
             return@withContext WebSyncLane.shared.run { syncMindJob(context, onlyId, job) }
         }
         fun allowed() = focusGrant == null || (onlyId != null && FocusRuntime.unlocked(context) &&
@@ -256,7 +258,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val targets = if (onlyId == null && job == null) dueTargets.filter { source ->
             if (readerConfig.authoredConnectors[source.id]?.publicLinkedAt != source.addedAt || source.addedAt <= 0) true
             else {
-                ConnectorScheduler.requestWebsiteRefresh(context, source)
+                ConnectorScheduler.requestWebsiteRefresh(context, source, routine = true)
                 false
             }
         } else dueTargets
@@ -351,6 +353,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             val diff = WebDiff.apply(before[target.id].orEmpty(), after, now)
             // Upsert every current item (SearchIndex skips unchanged rows), so an interrupted run cannot leave gaps.
             WebSourceIndex.apply(diff.copy(added = after, changed = emptyList()), { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
+            val currentReaderRevision = AuthoredConnectors.revision(liveReader)
+            val changed = diff.added.size + diff.changed.size + diff.removed.size
             WebSources.update(context, target.id) {
                 if (job != null && !MindSourceJobs.matches(job, it) ||
                     publicOutcomes.containsKey(target.id) && it.addedAt != target.addedAt) return@update it
@@ -368,11 +372,15 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     lastTriedAt = if (state == WebSourceState.WAITING_FOR_NETWORK) target.lastTriedAt else now,
                     lastSyncAt = if (state == WebSourceState.SYNCED) now else it.lastSyncAt,
                     publicReaderRepair = if (context.phoneLocked()) null else outcome?.repair,
+                    quietPublicRefreshes = WebSourceCadence.next(it.quietPublicRefreshes,
+                        routine = job?.routine == true,
+                        stablePublicRead = liveReader?.publicLinkedAt == it.addedAt && it.addedAt > 0 &&
+                            state == WebSourceState.SYNCED && it.readerRevision == currentReaderRevision && after.isNotEmpty(),
+                        changed = changed != 0),
                 )
                 MindSourceJobs.stamp(refreshed, job, MindSourceJobs.Phase.from(state))
             }
             LumoLog.record(LogEvent.WEB_PAGE, count = after.size, state = state)
-            val changed = diff.added.size + diff.changed.size + diff.removed.size
             fresh += changed
             if (changed > 0 && WebSites.match(profiles, target.url).messages) messages = true
             // Emit only what is new or changed.

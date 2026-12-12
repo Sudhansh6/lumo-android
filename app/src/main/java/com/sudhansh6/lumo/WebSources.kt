@@ -46,6 +46,7 @@ data class WebSource(
     val mindRefreshJob: String = "",
     val mindRefreshResult: String = "",
     val publicReaderRepair: AuthoredReaderRepair? = null,
+    val quietPublicRefreshes: Int = 0,
 )
 
 internal object WebHash {
@@ -281,7 +282,7 @@ internal object WebSchedule {
     private const val SLACK_MS = 2 * 60_000L
 
     fun due(source: WebSource, profile: WebSiteProfile, now: Long): Boolean =
-        now - maxOf(source.lastTriedAt, source.lastSyncAt) >= profile.refreshMinutes.coerceAtLeast(15) * 60_000L - SLACK_MS
+        now - maxOf(source.lastTriedAt, source.lastSyncAt) >= WebSourceCadence.interval(profile, source) - SLACK_MS
 
     /** Periodic/wake picks: never a source that waits for its sign-in (the user's Sign in / Link runs it). */
     fun pick(sources: List<WebSource>, profileOf: (WebSource) -> WebSiteProfile, scope: String, metered: Boolean, now: Long): List<WebSource> =

@@ -159,7 +159,9 @@ internal object SourceRegistry {
             source.state == WebSourceState.NEW -> Triple(SourceStatus.LINKED, "Added", "Not synced yet.")
             publicOnly -> Triple(SourceStatus.LINKED, "Public page only",
                 "Lumo read the public page. Sign in on the website to make account pages available.")
-            else -> Triple(SourceStatus.LINKED, if (needsAccount) "Linked" else "Following", "")
+            else -> Triple(SourceStatus.LINKED, if (needsAccount) "Linked" else "Following",
+                if (WebSourceCadence.slowed(source)) "The Mind spaces out automatic checks for this quiet website. Sync now checks right away."
+                else "")
         }
         val primary = when (status) {
             SourceStatus.NOT_LINKED -> link

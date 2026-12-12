@@ -12,9 +12,10 @@ internal object MindSourceJobs {
     const val MAX_AGE = LocalMindJob.MAX_AGE
     const val CREATED = "connector.mind_created"
     const val ADDED = "connector.mind_added"
+    const val ROUTINE = "connector.mind_routine"
     const val UPDATED = "mind.source.updated"
 
-    data class Job(val id: UUID, val created: Long, val added: Long) {
+    data class Job(val id: UUID, val created: Long, val added: Long, val routine: Boolean = false) {
         fun frame(kind: MindCompanionWire.Kind, now: Long) =
             LocalMindJob.frame(id.toString(), created, MindCompanionWire.Purpose.SOURCE_JOB, kind, now)
     }

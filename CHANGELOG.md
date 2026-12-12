@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Mind learns a slower schedule separately for each public reader after three unchanged routine refreshes. New results or a different reader reset the schedule. Sync now is unaffected, and signed-in or native event-driven sources keep their own cadence.
+
 - The public browser diagnostic can explicitly test a source’s existing desktop-site profile and distinguishes same-origin path changes from redirects to another origin. This does not sign in or enable a connector.
 
 - A due public authored reader runs through the same on-device Mind job as a manual refresh. If the saved mapping stops matching, the Mind can derive a replacement from the same anonymous page and save a review proposal. Agent reviews it with “review reader repair for [source]”; nothing is installed without Apply.
