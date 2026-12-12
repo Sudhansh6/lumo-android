@@ -18,6 +18,7 @@ internal object MindReasoning {
         CHAT_REPAIR(MindCompanionWire.Kind.REASON_REPAIR),
         HOME_MANUAL(MindCompanionWire.Kind.REASON_HOME_MANUAL),
         HOME_AUTO(MindCompanionWire.Kind.REASON_HOME_AUTO),
+        VOICE(MindCompanionWire.Kind.REASON_VOICE),
     }
 
     data class Plan(val id: UUID, val createdAt: Long, val stage: Stage) {
@@ -38,11 +39,24 @@ internal object MindReasoning {
         suspend fun eligible(): Boolean = withContext(Dispatchers.IO) {
             !app.phoneLocked() && stillCurrent() && runCatching { CloudEgress.gate.requireSources(sources) }.isSuccess
         }
+        return runAuthorized(app, stage, plan, ::eligible, provider)
+    }
+
+    /** Live audio has a distinct existing grant; never substitute Chat's text-consent category. */
+    suspend fun startVoice(context: Context, authorized: () -> Boolean, connect: () -> Unit): Result<Unit> {
+        val app = context.applicationContext
+        return runAuthorized(app, Stage.VOICE, null,
+            { !app.phoneLocked() && authorized() }, { connect() })
+    }
+
+    private suspend fun <T> runAuthorized(
+        app: Context, stage: Stage, plan: Plan?, eligible: suspend () -> Boolean, provider: suspend () -> T,
+    ): Result<T> {
         if (!eligible()) return Result.Unavailable
         val resolved = plan ?: Plan(UUID.randomUUID(), System.currentTimeMillis(), stage)
         if (resolved.stage != stage) return Result.Unavailable
         return MindDeviceRuntime.withLocalLease(app) {
-            execute(resolved, System::currentTimeMillis, ::eligible, { MindDeviceRuntime.localJobStep(app, it) }, provider)
+            execute(resolved, System::currentTimeMillis, eligible, { MindDeviceRuntime.localJobStep(app, it) }, provider)
         }
     }
 

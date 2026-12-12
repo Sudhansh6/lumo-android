@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hosted Voice opens its existing provider connection through the same durable on-device Mind plan as Chat and Home. The existing microphone and provider grants still apply; speech and transcripts never enter the plan.
+
 - The Mind now learns when routine source updates are uneventful. It spaces out those background checks after repeated no-change results and resets after useful work. Foreground, timed routines, config, and arrivals keep their own scheduling; live Home content still uses the immediate local path.
 
 - Chat, preview repair, and Home use one durable Mind plan before an approved reasoning stage can call the existing provider. An interrupted plan cannot issue its permit again. Prompts, model output, and grants stay in the existing Android privacy pipeline; local actions do not start reasoning.

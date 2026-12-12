@@ -66,7 +66,7 @@ const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
 const liveId = randomUUID();
 const liveFrame = `LM1|W|${liveId}|2|7|${expiry}|APP_WORK|HOME_REVIEW|FRESH`;
 const liveReceipt = `LM1|R|${liveId}|2|7|${expiry}|EVALUATED`;
-const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), chatPlan=randomUUID(), homePlan=randomUUID(), laterHome=randomUUID(), quietFirst=randomUUID(), quietSecond=randomUUID(), created = Date.now();
+const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), chatPlan=randomUUID(), homePlan=randomUUID(), laterHome=randomUUID(), quietFirst=randomUUID(), quietSecond=randomUUID(), voicePlan=randomUUID(), created = Date.now();
 const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|${kind.startsWith('REASON')?'REASON_JOB':kind.startsWith('HOME')?'HOME_JOB':kind.startsWith('MEMORY')?'MEMORY_JOB':'SOURCE_JOB'}|${kind}|FRESH`;
 const sourceStep = async (run, kind, job=jobId, time=created) => {
   const frame = jobFrame(kind,job,time);
@@ -97,6 +97,7 @@ try {
     assert.equal(await sourceStep(run,'HOME_QUIET',quietFirst),'HOME_QUIET');
     assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),null);
     assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_PERMIT');
+    assert.equal(await sourceStep(run,'REASON_VOICE',voicePlan),'REASON_PERMIT');
     assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_WITHHELD');
     assert.equal(await sourceStep(run,'REASON_HOME_AUTO',homePlan),'REASON_PERMIT');
     assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
@@ -125,6 +126,7 @@ try {
     const id2 = randomUUID();
     assert.equal(await wake(run,frame.replace(id,id2)),'NEW|' + receipt.replace(id,id2));
     assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_VOICE',voicePlan),'REASON_WITHHELD');
     assert.equal(await sourceStep(run,'REASON_HOME_AUTO',homePlan),'REASON_WITHHELD');
     assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
     assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),'REASON_RETURNED');

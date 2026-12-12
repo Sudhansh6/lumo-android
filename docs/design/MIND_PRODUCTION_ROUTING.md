@@ -48,3 +48,7 @@ Synthetic checks should exercise both app-stage adapters, consent changing befor
 ### Bounded adaptive wake policy
 
 The Mind gets only whether a completed source-only Home batch changed local decisions or warranted full planning. After three quiet batches (replayed acknowledgements never count twice), the Pi document chooses the 60-second routine batching window instead of 30 seconds. Useful work or a changed rule resets to normal. Clock-only activity cannot train the source cadence. Android enforces the maximum; arrivals/config can interrupt waiting, and the immediate local render and periodic/explicit schedule semantics are unchanged. No provider call teaches or evaluates the cadence. This is runtime feedback, not a rule about any app or person's messages.
+
+### Live transport integration
+
+An already authorized hosted Voice route obtains one typed permit before opening its socket, under its own existing microphone/provider grant rather than the Chat text grant. It rechecks the live session and connection epoch after the permit. Revocation or user cancellation still closes via the existing lifecycle. No raw audio, transcript, provider key, endpoint, or memory is added to the Pi conversation. This controls connection start; it does not replace provider-side realtime audio processing or change how many utterances an authorized session can contain.

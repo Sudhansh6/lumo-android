@@ -147,7 +147,17 @@ class SpeechTalkService : Service() {
                 if (!started) { fail(LiveFailure.MIC); return@launch }
             }
             if (state.connection == SpeechConversationState.Connection.ENDED) return@launch
-            if (session == null) startOffline() else connect(session)
+            if (session == null) startOffline() else {
+                val epoch = state.socketEpoch
+                val started = MindReasoning.startVoice(this@SpeechTalkService,
+                    authorized = { state.socketEpoch == epoch && state.connection == SpeechConversationState.Connection.CONNECTING &&
+                        authorized(session) },
+                    connect = { connect(session) })
+                if (started == MindReasoning.Result.Unavailable &&
+                    state.connection != SpeechConversationState.Connection.ENDED) {
+                    fail(if (authorized(session)) LiveFailure.MIND else LiveFailure.CONSENT)
+                }
+            }
         }
         return START_NOT_STICKY
     }

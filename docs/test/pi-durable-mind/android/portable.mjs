@@ -84,7 +84,7 @@ async function localJobStep(mind,frame,job,protocol) {
 }
 // Only this durable transaction may release a provider stage. The caller never receives a
 // second permit for the same plan, even if the original IPC reply or provider result was lost.
-const reasoningStarts = new Set(['REASON_CHAT','REASON_REPAIR','REASON_HOME_MANUAL','REASON_HOME_AUTO']);
+const reasoningStarts = new Set(['REASON_CHAT','REASON_REPAIR','REASON_HOME_MANUAL','REASON_HOME_AUTO','REASON_VOICE']);
 async function reasonJobStep(mind,frame,job) {
   const code=await mind.commit(async tx => {
     const now=Date.now();

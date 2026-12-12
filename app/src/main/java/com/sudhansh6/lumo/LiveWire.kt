@@ -21,7 +21,8 @@ internal enum class LiveFailure(val message: String) {
     OUTPUT("Couldn’t play Live audio."), MEDIA_MUTED("Media volume is muted. Turn it up and retry."),
     FOCUS("Live couldn’t get audio focus."), MIC("Couldn’t start the microphone."),
     CONSENT("Live microphone permission is off."), PROVIDER("Configure a Gemini key to use Live."),
-    BACKPRESSURE("Live audio couldn’t keep up.");
+    BACKPRESSURE("Live audio couldn’t keep up."),
+    MIND("The local Mind couldn’t start this voice session.");
 
     companion object {
         fun server(code: Int, reason: String = "", fallback: LiveFailure = REJECTED): LiveFailure {

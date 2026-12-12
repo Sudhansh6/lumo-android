@@ -11,8 +11,8 @@ class MindReasoningTest {
     private fun plan(stage: MindReasoning.Stage) = MindReasoning.Plan(UUID.randomUUID(), now - 5, stage)
     private fun at() = now
 
-    @Test fun chatAndHomeOnlyInvokeAnExistingProviderCallbackOncePerClaim() = runBlocking {
-        for (stage in listOf(MindReasoning.Stage.CHAT, MindReasoning.Stage.HOME_AUTO)) {
+    @Test fun eachClientOnlyInvokesItsExistingProviderOncePerClaim() = runBlocking {
+        for (stage in listOf(MindReasoning.Stage.CHAT, MindReasoning.Stage.HOME_AUTO, MindReasoning.Stage.VOICE)) {
             val plan = plan(stage)
             var calls = 0
             var claimed = false

@@ -11,7 +11,7 @@ export function parseWake(frame, now) {
     : bits[6] === 'SOURCE_JOB' ? ['SOURCE_BEGIN','SOURCE_SYNCED','SOURCE_BLOCKED','SOURCE_FAILED','SOURCE_SKIPPED'].includes(bits[7]) && bits[8] === 'FRESH'
     : bits[6] === 'HOME_JOB' ? ['HOME_BEGIN','HOME_APPLIED','HOME_QUIET','HOME_SUPERSEDED'].includes(bits[7]) && bits[8] === 'FRESH'
     : bits[6] === 'MEMORY_JOB' ? ['MEMORY_BEGIN','MEMORY_REVIEWED','MEMORY_SKIPPED'].includes(bits[7]) && bits[8] === 'FRESH'
-    : bits[6] === 'REASON_JOB' ? ['REASON_CHAT','REASON_REPAIR','REASON_HOME_MANUAL','REASON_HOME_AUTO','REASON_RETURNED','REASON_INTERRUPTED'].includes(bits[7]) && bits[8] === 'FRESH'
+    : bits[6] === 'REASON_JOB' ? ['REASON_CHAT','REASON_REPAIR','REASON_HOME_MANUAL','REASON_HOME_AUTO','REASON_VOICE','REASON_RETURNED','REASON_INTERRUPTED'].includes(bits[7]) && bits[8] === 'FRESH'
     : bits[7] === 'NONE' && bits[8] === 'UNKNOWN';
   if (!validKind) return null;
   const generation = canonicalNumber(bits[3]);
