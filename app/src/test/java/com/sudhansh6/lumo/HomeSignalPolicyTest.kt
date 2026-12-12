@@ -125,7 +125,7 @@ class HomeSignalPolicyTest {
         val policy = HomeSignalPolicy(localDecisionSources = setOf("notification/com.example.local"))
         assertFalse(policy.admitsAutomaticModel(notice.copy(app = "com.example.local")))
         assertTrue(policy.admitsAutomaticModel(notice.copy(app = "com.example.other")))
-        assertFalse(policy.admitsAutomaticModel(Item("record", "web", facts = setOf("authored_record"))))
+        assertFalse(policy.admitsAutomaticModel(Item("record", "web", at = now, facts = setOf("authored_record"))))
         assertFalse(policy.admitsCachedSummary(setOf("NOTIFICATIONS", "CALENDAR")))
         assertFalse(policy.admitsCachedSummary(setOf("UNKNOWN")))
         assertTrue(policy.admitsCachedSummary(setOf("CALENDAR")))

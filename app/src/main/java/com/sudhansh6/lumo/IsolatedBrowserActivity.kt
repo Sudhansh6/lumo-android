@@ -25,6 +25,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -39,6 +40,8 @@ import java.io.ByteArrayInputStream
 /** User-operated browser only. No JS bridge, DOM capture, background access, or sign-in automation. */
 class IsolatedBrowserActivity : ComponentActivity() {
     private val message = mutableStateOf("")
+    private val reviewLayout = mutableStateOf(false)
+    private val checkingLayout = mutableStateOf(false)
     private var web: WebView? = null
     private fun privateProcess() = Application.getProcessName() == "$packageName:isolated_source"
     private val handler = Handler(Looper.getMainLooper())
@@ -131,7 +134,12 @@ class IsolatedBrowserActivity : ComponentActivity() {
         }
         setContent {
             LumoTheme {
-                LumoPage("Isolated source browser", onBack = ::finish, scroll = false) {
+                LumoPage("Isolated source browser", onBack = ::finish, scroll = false, actions = {
+                    if (profile.extract.listLabel.isNotBlank()) {
+                        LumoComponents.PillButton("Check layout", LumoComponents.PillVariant.Quiet,
+                            onClick = { reviewLayout.value = true }, enabled = !checkingLayout.value)
+                    }
+                }) {
                     Column(Modifier.fillMaxSize()) {
                         Text("Sign in on the website yourself. No reader or background access is enabled.",
                             modifier = Modifier.padding(LumoSpace.inset), style = LumoType.footnote)
@@ -140,6 +148,30 @@ class IsolatedBrowserActivity : ComponentActivity() {
                         AndroidView(factory = { view }, modifier = Modifier.weight(1f))
                     }
                 }
+                if (reviewLayout.value) AlertDialog(
+                    onDismissRequest = { reviewLayout.value = false },
+                    title = { Text("Check this page’s layout?") },
+                    text = { Text("Lumo will count visible list rows on this phone. It won’t read or save messages, sign in, or send anything.") },
+                    confirmButton = {
+                        LumoComponents.PillButton("Check locally", LumoComponents.PillVariant.Primary, onClick = {
+                            reviewLayout.value = false
+                            checkingLayout.value = true
+                            lifecycleScope.launch {
+                                try {
+                                    message.value = IsolatedBrowserStructure.check(this@IsolatedBrowserActivity, view, state,
+                                        profile.extract.listLabel) {
+                                        active && web === view && !phoneLocked() &&
+                                            withContext(Dispatchers.IO) { stillAllowed(state) }
+                                    }
+                                } finally { checkingLayout.value = false }
+                            }
+                        })
+                    },
+                    dismissButton = {
+                        LumoComponents.PillButton("Cancel", LumoComponents.PillVariant.Quiet,
+                            onClick = { reviewLayout.value = false })
+                    },
+                )
             }
         }
         view.loadUrl(state.page)
