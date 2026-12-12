@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Moved the Mind health check into Settings → Diagnostics. Agent replies keep paragraph and list breaks and avoid unnecessary technical status details.
+
 - Interactive Chat and Voice reason requests can move ahead of queued background steps in the on-phone Mind. Source downloads and model streams do not hold the Mind admission queue.
 
 - The Mind decides when a routine website refresh is due. Sync progress still updates Sources, but only changed evidence wakes Home.

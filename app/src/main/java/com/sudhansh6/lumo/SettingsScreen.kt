@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -299,11 +300,33 @@ private fun DisplayPage(editor: SettingsEditor, onMessage: (String) -> Unit) {
 private fun DiagnosticsPage(settings: AiSettings, onRunBrain: () -> Unit, onActivity: () -> Unit, onClear: () -> Unit) {
     val context = LocalContext.current
     var showDeveloperCommands by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var checkingMind by remember { mutableStateOf(false) }
+    var mindHealth by remember { mutableStateOf<MindDeviceRuntime.Health?>(null) }
     DiagnosticRows()
     SettingsSection("Troubleshooting tools") {
         BrainRunRow("Run Home now", onRunBrain)
         SettingDivider()
         SettingActionRow("Background activity", "View", onClick = onActivity)
+        SettingDivider()
+        SettingActionRow("Check on-device Mind", if (checkingMind) "Checking…" else "Run",
+            onClick = if (checkingMind) null else ({
+                checkingMind = true
+                mindHealth = null
+                scope.launch {
+                    try {
+                        mindHealth = withContext(Dispatchers.IO) { MindDeviceRuntime.check(context) }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        LumoLog.record(LogEvent.MIND_DEVICE_RUNTIME_FAILED, failure = failure)
+                        mindHealth = MindDeviceRuntime.Health.UNAVAILABLE
+                    } finally {
+                        checkingMind = false
+                    }
+                }
+            }))
+        mindHealth?.let { SettingsFootnote(it.label) }
     }
     DeveloperSettingsSection(modelKeySet = listOf(settings.apiKey, settings.openAiKey, settings.openRouterKey).any { it.isNotBlank() }, decisionsKeySet = settings.openRouterKey.isNotBlank())
     SettingsSection("Advanced") {

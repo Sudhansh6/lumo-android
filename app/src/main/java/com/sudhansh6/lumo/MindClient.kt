@@ -49,13 +49,11 @@ internal object MindClient {
         }
     }
 
-    fun canHandle(text: String): Boolean = MindDeviceRuntime.accepts(text) || MindLocalCheckpoint.receiptQuery(text) ||
+    fun canHandle(text: String): Boolean = MindLocalCheckpoint.receiptQuery(text) ||
         MindMemoryJobs.isReviewRequest(text) || MindRecall.query(text) != null || parse(text) != null
 
     /** Caller must supply direct user input, never a model tool argument. */
-    suspend fun handle(context: Context, text: String, focusActive: Boolean, diagnosticsOnly: Boolean = false): String? {
-        if (MindDeviceRuntime.accepts(text)) return MindDeviceRuntime.check(context)
-        if (diagnosticsOnly) return null
+    suspend fun handle(context: Context, text: String, focusActive: Boolean): String? {
         if (MindLocalCheckpoint.receiptQuery(text)) return if (focusActive) null else MindLocalCheckpoint.summary(context)
         MindRecall.query(text)?.let { topic ->
             if (focusActive) return "Open Home to ask about memories outside this Focus."
@@ -80,7 +78,7 @@ internal object MindClient {
 
     /** Only exact locally linked records can enter this port; the worker rechecks the link generation again. */
     suspend fun refresh(context: Context, source: WebSource): String =
-        if (ConnectorScheduler.requestWebsiteRefresh(context, source)) "Website refresh requested. The Mind will finish it on this phone."
+        if (ConnectorScheduler.requestWebsiteRefresh(context, source)) "Refresh queued. You can check its progress in Sources."
         else "Couldn’t queue that website refresh. Check the connection in Sources."
 
     private suspend fun status(context: Context, source: WebSource): String {
@@ -99,8 +97,8 @@ internal object MindClient {
         val latest = WebSources.get(context, source.id)
         if (latest == null || context.phoneLocked() || latest.addedAt != source.addedAt) return "That source is no longer available."
         val completed = work.singleOrNull { it.id.toString() == latest.mindRefreshJob && it.state == WorkInfo.State.SUCCEEDED }
-        return if (completed == null) "No recent Mind refresh result for that website."
+        return if (completed == null) "No recent refresh result for that website."
         else MindSourceJobs.Phase.entries.firstOrNull { it.completion != null && it.name == latest.mindRefreshResult }?.label
-            ?: "No recent Mind refresh result for that website."
+            ?: "No recent refresh result for that website."
     }
 }

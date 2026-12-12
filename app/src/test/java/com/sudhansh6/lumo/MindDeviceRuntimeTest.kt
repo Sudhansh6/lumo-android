@@ -5,11 +5,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MindDeviceRuntimeTest {
-    @Test fun onlyExplicitHealthChecksInvokeLocalRuntime() {
-        assertTrue(MindDeviceRuntime.accepts(" Check   Mind runtime? "))
-        assertTrue(MindDeviceRuntime.accepts("Check local Mind runtime"))
-        assertFalse(MindDeviceRuntime.accepts("I don't want to check Mind runtime"))
-        assertFalse(MindDeviceRuntime.accepts("Check Mind runtime and send messages"))
-        assertFalse(MindDeviceRuntime.accepts("Show mind activity"))
+    @Test fun healthCheckPhrasesStayOutsideLocalChatRouting() {
+        assertFalse(MindClient.canHandle(" Check   Mind runtime? "))
+        assertFalse(MindClient.canHandle("Check local Mind runtime"))
+        assertFalse(MindClient.canHandle("I don't want to check Mind runtime"))
+        assertTrue(MindClient.canHandle("refresh the example website source"))
     }
 }

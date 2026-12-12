@@ -25,7 +25,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
-import java.util.Locale
 import java.util.UUID
 
 /** Local, content-free bridge to the single packaged Pi Durable conversation. */
@@ -51,13 +50,14 @@ internal object MindDeviceRuntime {
     const val BOOT = "boot"
     const val REPLAYED = "replayed"
 
-    fun accepts(input: String): Boolean = input.length <= 64 &&
-        input.trim().trimEnd('?', '.', '!').lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") in
-        setOf("check mind runtime", "check local mind runtime")
+    enum class Health(val label: String) {
+        READY("Working"), RECOVERED("Recovered after restart"), LOCKED("Unlock the phone to run this check."),
+        UNAVAILABLE("Couldn’t complete the check. Try again.")
+    }
 
-    suspend fun check(context: Context): String = checks.withLock {
+    suspend fun check(context: Context): Health = checks.withLock {
         val app = context.applicationContext
-        if (app.phoneLocked()) return "Unlock this phone to check the Mind."
+        if (app.phoneLocked()) return Health.LOCKED
         val now = System.currentTimeMillis()
         val prefs = app.getSharedPreferences("mind_device_check", Context.MODE_PRIVATE)
         val previousFrame = prefs.getString(FRAME, null)
@@ -67,23 +67,21 @@ internal object MindDeviceRuntime {
         }
         val wake = previous ?: MindCompanionWire.Wake(UUID.randomUUID().toString(), scope, now + 300_000,
             MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW, MindCompanionWire.Kind.NONE, MindCompanionWire.Freshness.UNKNOWN)
-        val frame = MindCompanionWire.renderWake(wake) ?: return unavailable
+        val frame = MindCompanionWire.renderWake(wake) ?: return Health.UNAVAILABLE
         val oldReceipt = prefs.getString("receipt", null).takeIf { previous != null }
         val oldBoot = prefs.getString(BOOT, null).takeIf { previous != null }
         if (previous == null && !withContext(Dispatchers.IO) {
             prefs.edit().clear().putString(FRAME, frame).commit()
-        }) return unavailable
-        val result = admission.run(MindAdmission.Lane.INTERACTIVE) { evaluate(app, frame) } ?: return unavailable
-        val reply = MindCompanionWire.receipt(result.frame) ?: return unavailable
-        if (app.phoneLocked()) return "Unlock this phone to check the Mind."
-        if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !receiptMatches(reply, wake, System.currentTimeMillis())) return unavailable
-        if (oldReceipt != null && (oldReceipt != result.frame || !result.replayed)) return unavailable
+        }) return Health.UNAVAILABLE
+        val result = admission.run(MindAdmission.Lane.INTERACTIVE) { evaluate(app, frame) } ?: return Health.UNAVAILABLE
+        val reply = MindCompanionWire.receipt(result.frame) ?: return Health.UNAVAILABLE
+        if (app.phoneLocked()) return Health.LOCKED
+        if (reply.outcome != MindCompanionWire.Outcome.EVALUATED || !receiptMatches(reply, wake, System.currentTimeMillis())) return Health.UNAVAILABLE
+        if (oldReceipt != null && (oldReceipt != result.frame || !result.replayed)) return Health.UNAVAILABLE
         if (!withContext(Dispatchers.IO) {
             prefs.edit().putString("receipt", result.frame).putString(BOOT, result.boot).commit()
-        }) return unavailable
-        if (oldReceipt == null) "The Mind completed a local persistence check. No network or paid model was used."
-        else if (oldBoot != null && oldBoot != result.boot) "The Mind recovered the same result after restarting. No duplicate work or network call."
-        else "The Mind returned the same local result. No duplicate work or network call."
+        }) return Health.UNAVAILABLE
+        if (oldReceipt != null && oldBoot != null && oldBoot != result.boot) Health.RECOVERED else Health.READY
     }
 
     /** Keep the private WebView alive only for the current bounded local job. Commands still
@@ -133,7 +131,6 @@ internal object MindDeviceRuntime {
         receipt.outcome.takeIf { !app.phoneLocked() && receiptMatches(receipt, wake, System.currentTimeMillis()) }
     }
 
-    private const val unavailable = "The on-phone Mind check didn’t complete. No network fallback was used."
     private data class Reply(val frame: String, val boot: String, val replayed: Boolean)
     private suspend fun evaluate(app: Context, frame: String): Reply? = withContext(Dispatchers.Main.immediate) {
         val response = CompletableDeferred<Reply?>()

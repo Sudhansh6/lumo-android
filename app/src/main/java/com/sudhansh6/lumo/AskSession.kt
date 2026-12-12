@@ -646,18 +646,17 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                 }
             }
             // Direct client controls stay local and precede the classifier/model. A generated tool call can't submit them.
-            if (presetAction == null && question.directlySubmitted && MindClient.canHandle(question.text)) {
+            if (presetAction == null && question.directlySubmitted && mode != AskMode.REASONING &&
+                !question.phonePrivate && MindClient.canHandle(question.text)) {
                 val local = withContext(Dispatchers.IO) {
-                    MindClient.handle(app, question.text, focusActive = turnFocus != null,
-                        diagnosticsOnly = mode == AskMode.REASONING || question.phonePrivate)
+                    MindClient.handle(app, question.text, focusActive = turnFocus != null)
                 }
                 if (local != null) {
                     replace(pending.id) { it.copy(text = local, localOnly = true, state = AskTurnState.DONE) }
                     return@launch
                 }
             }
-            if (searchFirst && !MindDeviceRuntime.accepts(question.text) &&
-                !MindLocalCheckpoint.receiptQuery(question.text)) {
+            if (searchFirst && !MindLocalCheckpoint.receiptQuery(question.text)) {
                 val results = prepareSubmittedSearch(app, question.id, question.text, turnFocus?.id)
                 if (results != null && focusScope?.id == turnFocus?.id && canShowSubmittedSearch()) {
                     val painted = kotlinx.coroutines.CompletableDeferred<Unit>()
