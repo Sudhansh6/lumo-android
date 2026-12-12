@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Native notification repaints and duplicate posts with the same source evidence redraw immediately without waking the Mind or starting an email refresh. New, changed, and withdrawn evidence retains its existing wake path.
+
 - Agent can review a per-source on-device Home ranking rule without a model call. Applied rules skip automatic decision-model calls for that source and stop reusing old model results in Home; Undo restores the previous setting. No change to provider grants or other clients.
 
 - Sources can link an explicitly labeled practice site and review, apply, refresh, undo, or unlink its locally learned reader. Unlink revokes reads and checks that the isolated test storage is clear. Live sources and existing browser sessions are unchanged.

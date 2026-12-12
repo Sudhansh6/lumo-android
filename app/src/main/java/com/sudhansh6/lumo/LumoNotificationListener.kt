@@ -66,6 +66,7 @@ data class LumoNotificationItem(
 
 class LumoNotificationListener : NotificationListenerService() {
     private val banners = BannerMemory()
+    private val ingress = NativeNoticeIngress()
     private val writer = ScheduledThreadPoolExecutor(1, { task ->
         Thread({
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
@@ -106,8 +107,10 @@ class LumoNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         launcherCueGate.notificationChanged(sbn.key)
         banners.forget(sbn.key)
-        if (sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
-        LumoBus.publish("notification.removed", "key" to sbn.key, "pkg" to sbn.packageName)
+        if (ingress.removed(sbn.key, feedItem(sbn))) {
+            if (sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
+            LumoBus.publish("notification.removed", "key" to sbn.key, "pkg" to sbn.packageName)
+        } else LumoBus.invalidateDisplay(NativeNoticeIngress.DISPLAY_CHANGED)
     }
 
     // Android can return null (or throw) if the listener isn't bound. That's not a successful empty read.
@@ -243,12 +246,13 @@ class LumoNotificationListener : NotificationListenerService() {
             return
         }
         if (!NotificationCapture.isChild(sbn.notification.flags)) return
-        // An ongoing status post (a battery meter repainting every few seconds) is device status, not a source input:
-        // the live feed views refresh, but Home, Focus and decisions never rebuild for it.
-        val status = sbn.notification.flags and Notification.FLAG_ONGOING_EVENT != 0 && feedItem(sbn)?.let(ContextBuilder::isSystemStatus) == true
-        LumoBus.publish(if (status) "notification.feed.changed" else "notification.posted", "key" to sbn.key, "pkg" to sbn.packageName)
-        if (!status && sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
-        if (sbn.notification.category == Notification.CATEGORY_EMAIL) ConnectorScheduler.onMailEvent(this)
+        // A duplicate or an ongoing device status still redraws the UI, but is not a new
+        // notification input for the Mind, Email refresh, or a classifier.
+        if (ingress.posted(feedItem(sbn))) {
+            LumoBus.publish("notification.posted", "key" to sbn.key, "pkg" to sbn.packageName)
+            if (sbn.user == Process.myUserHandle()) scheduleMindCheck(sbn.packageName)
+            if (sbn.notification.category == Notification.CATEGORY_EMAIL) ConnectorScheduler.onMailEvent(this)
+        } else LumoBus.invalidateDisplay(NativeNoticeIngress.DISPLAY_CHANGED)
 
         val flags = sbn.notification.flags
         if (flags and Notification.FLAG_ONGOING_EVENT != 0) return
@@ -268,6 +272,7 @@ class LumoNotificationListener : NotificationListenerService() {
     }
 
     private fun releaseFeed() {
+        ingress.clear()
         if (connected === this) {
             launcherCueGate.invalidate { it is LauncherEvidenceId.Notification }
             connected = null

@@ -13,7 +13,7 @@ import java.time.ZonedDateTime
 /** Only event and time triggers. Cheap decisions run per changed Item; reasoning runs slowly or on escalation. */
 internal object HomeRefresh {
     fun affectsFloor(topic: String) = (topic != "time.tick" && LauncherWake.from(topic) != null) ||
-        topic in setOf("view.updated", "ride.changed", "mind.changed", "app.opened")
+        topic in setOf("view.updated", "ride.changed", "mind.changed", "app.opened", NativeNoticeIngress.DISPLAY_CHANGED)
 
     /** Read immediately, then once per queued burst. A new event never cancels an active provider read. */
     suspend fun collectInvalidations(events: ReceiveChannel<Unit>, read: suspend () -> Unit) {

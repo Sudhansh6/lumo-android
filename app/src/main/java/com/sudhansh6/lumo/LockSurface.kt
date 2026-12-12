@@ -267,7 +267,7 @@ class LockSurfaceActivity : ComponentActivity() {
     }
 
     private companion object {
-        val refreshEvents = setOf("time.tick", "notification.posted", "notification.removed", "notification.feed.changed", "calendar.changed")
+        val refreshEvents = setOf("time.tick", "notification.posted", "notification.removed", "notification.feed.changed", NativeNoticeIngress.DISPLAY_CHANGED, "calendar.changed")
     }
 }
 

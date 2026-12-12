@@ -31,6 +31,8 @@ object LumoBus {
         flow.tryEmit(event)
     }
 
+    internal fun invalidateDisplay(type: String) { flow.tryEmit(LumoEvent(type)) }
+
     fun publish(type: String, vararg payload: Pair<String, String>) = publish(LumoEvent(type, payload.toMap()))
 }
 

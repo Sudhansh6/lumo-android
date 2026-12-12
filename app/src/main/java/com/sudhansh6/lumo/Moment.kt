@@ -80,7 +80,7 @@ object MomentStore {
     fun observe(context: Context): Flow<List<Moment>> = LumoBus.events
         .onSubscription { emit(LumoEvent("moments.changed")) }
         .filter { it.type in setOf("moments.changed", "notification.understanding.changed", "notification.posted",
-            "notification.removed", "notification.feed.changed", "notification.prefs.changed") }
+            "notification.removed", "notification.feed.changed", NativeNoticeIngress.DISPLAY_CHANGED, "notification.prefs.changed") }
         .transformLatest {
             while (true) {
                 val now = Instant.now()
