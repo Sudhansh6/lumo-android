@@ -279,21 +279,12 @@ internal object WebSchedule {
     const val WAKE = "wake"
     /** A mail notification arrived: Email accounts only. */
     const val MAIL_EVENT = "mail-event"
-    private const val SLACK_MS = 2 * 60_000L
+    fun due(source: WebSource, profile: WebSiteProfile, now: Long): Boolean = MindPolicy.websiteDue(source, profile, now)
 
-    fun due(source: WebSource, profile: WebSiteProfile, now: Long): Boolean =
-        now - maxOf(source.lastTriedAt, source.lastSyncAt) >= WebSourceCadence.interval(profile, source) - SLACK_MS
-
-    /** Periodic/wake picks: never a source that waits for its sign-in (the user's Sign in / Link runs it). */
+    /** Android provides the worker/network facts; the Mind decides what is due. */
     fun pick(sources: List<WebSource>, profileOf: (WebSource) -> WebSiteProfile, scope: String, metered: Boolean, now: Long): List<WebSource> =
-        sources.filter { source ->
-            val profile = profileOf(source)
-            source.state != WebSourceState.NEEDS_SIGN_IN && !profile.quotes && due(source, profile, now) && when (scope) {
-                UNMETERED -> true
-                ANY -> profile.anyNetwork
-                else -> profile.anyNetwork || !metered
-            }
-        }.sortedBy { it.lastTriedAt }
+        sources.filter { MindPolicy.automaticWebsiteRefresh(it, profileOf(it), scope, metered, now) }.sortedBy { it.lastTriedAt }
+
 }
 
 /** Runtime entry points (main process). */

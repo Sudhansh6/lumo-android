@@ -5,6 +5,30 @@ package com.sudhansh6.lumo
 internal object MindPolicy {
     private val hidden = setOf("system", "summary", "muted", "quiet")
 
+    /** A sync spinner, login status or duplicate notification is not new evidence for Home. */
+    fun launcherWake(topic: String): LauncherWake? = when (topic) {
+        "notification.posted", "notification.removed", "notification.feed.changed", "calendar.changed",
+        "note.saved", "note.edited", "notes.synced", "note.deleted", "notes.imported", "transcript.ready",
+        "battery.outing.changed", "recipes.changed", "context.web", "context.email" -> LauncherWake.SOURCE
+        "clock.changed", "time.tick" -> LauncherWake.CLOCK
+        "device.arrived" -> LauncherWake.ARRIVAL
+        "launcher.config.changed" -> LauncherWake.CONFIG
+        else -> null
+    }
+
+    fun websiteDue(source: WebSource, profile: WebSiteProfile, now: Long): Boolean {
+        val lastRead = maxOf(source.lastTriedAt, source.lastSyncAt)
+        return now >= lastRead && now - lastRead >= WebSourceCadence.interval(profile, source) - 2 * 60_000L
+    }
+
+    fun automaticWebsiteRefresh(source: WebSource, profile: WebSiteProfile, scope: String, metered: Boolean, now: Long): Boolean =
+        source.state != WebSourceState.NEEDS_SIGN_IN && !profile.quotes && websiteDue(source, profile, now) && when (scope) {
+            WebSchedule.UNMETERED -> !metered
+            WebSchedule.ANY -> profile.anyNetwork
+            WebSchedule.WAKE -> profile.anyNetwork || !metered
+            else -> false
+        }
+
     /** Same source and freshness contract for the decision model and deeper automatic reasoning.
      * Unknown provenance never becomes coarse location by default. */
     fun modelEvidence(item: Item, policy: HomeSignalPolicy, now: Long, selected: Set<CloudSource>): CloudSource? {

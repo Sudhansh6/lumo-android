@@ -25,6 +25,21 @@ class MindPolicyTest {
         assertNull(MindPolicy.modelEvidence(recent.copy(source = "web", facts = setOf("authored_record")), normal, now, everyone))
     }
 
+    @Test fun sourceProgressAndDuplicatesDoNotInvalidateHomeButChangedEvidenceDoes() {
+        assertNull(LauncherWake.from(WEB_SOURCES_EVENT))
+        assertNull(LauncherWake.from(NativeNoticeIngress.DISPLAY_CHANGED))
+        assertEquals(LauncherWake.SOURCE, LauncherWake.from("context.web"))
+        assertEquals(LauncherWake.SOURCE, LauncherWake.from("notification.removed"))
+        assertEquals(LauncherWake.SOURCE, LauncherWake.from("notification.posted"))
+    }
+
+    @Test fun websiteRefreshDoesNotTrustStaleNetworkOrUnknownWorker() {
+        val source = WebSource("test", "https://example.com/")
+        assertEquals(false, MindPolicy.automaticWebsiteRefresh(source, WebSites.DEFAULT, WebSchedule.UNMETERED, true, now))
+        assertEquals(false, MindPolicy.automaticWebsiteRefresh(source, WebSites.DEFAULT, "unknown", false, now))
+        assertEquals(false, MindPolicy.websiteDue(source.copy(lastTriedAt = now + 1), WebSites.DEFAULT, now))
+    }
+
     @Test fun routineWorkDoesNotNeedARedundantRefreshProbeAndCooldownWins() {
         fun unnecessary(): Boolean = error("No device read should be required")
         assertEquals(MindPolicy.Wake.QUIET, MindPolicy.homeWake(999, 7, true, true, true, ::unnecessary))

@@ -14,15 +14,7 @@ internal enum class LauncherWake {
     START, SOURCE, CLOCK, ARRIVAL, CONFIG;
 
     companion object {
-        fun from(topic: String): LauncherWake? = when (topic) {
-            "notification.posted", "notification.removed", "notification.feed.changed", "calendar.changed",
-            "note.saved", "note.edited", "notes.synced", "note.deleted", "notes.imported", "transcript.ready",
-            "battery.outing.changed", "recipes.changed", "context.web", "context.email", WEB_SOURCES_EVENT -> SOURCE
-            "clock.changed", "time.tick" -> CLOCK
-            "device.arrived" -> ARRIVAL
-            "launcher.config.changed" -> CONFIG
-            else -> null
-        }
+        fun from(topic: String): LauncherWake? = MindPolicy.launcherWake(topic)
     }
 }
 

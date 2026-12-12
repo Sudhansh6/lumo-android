@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Mind decides when a routine website refresh is due. Sync progress still updates Sources, but only changed evidence wakes Home.
+
 - Home classification and deeper reasoning now use one Mind rule for source permissions and freshness. Quiet updates still avoid deeper reasoning. Chat and offline voice use the same local entry point for Mind checks.
 
 - Normal Sources no longer offers a second sign-in for a connected website. Existing connections are unchanged. The experimental website layout check remains available in development builds and never reads messages or sends anything.
