@@ -1,6 +1,6 @@
 # Signed-in reader evidence acceptance
 
-This milestone is a local synthetic diagnostic, not a way to connect a real account. It keeps the previously tested named-profile boundary and the same on-phone Mind. There is no production login, session import, send action, or authenticated reader install.
+This milestone is a local synthetic diagnostic, not a way to connect a real account. It keeps the separate cold browser directory for each synthetic source and the same on-phone Mind. There is no production login, session import, send action, or authenticated reader install.
 
 1. On Android launch normal Agent from Home and enter **Check signed-in reader authoring**. A local Mind job admits the fixture check; no hosted or paid model is used.
 2. The worker refuses a new unsigned-in link generation, the same-origin profile signed in as a different fixture source, and a signed-out check on the right source. It grants read-only evidence only for the exact current window, origin/document, profile, and link generation, and rechecks them after asynchronous work.

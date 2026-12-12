@@ -596,11 +596,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         job = scope.launch {
             if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
                 val readerCheck = SourceProfileProbe.acceptsReader(question.text)
-                val directoryCheck = SourceProfileProbe.acceptsDirectory(question.text)
-                if (readerCheck || directoryCheck || SourceProfileProbe.accepts(question.text)) {
+                if (readerCheck || SourceProfileProbe.accepts(question.text)) {
                     val result = if (turnFocus != null) "Open Home to run the local browser check."
                         else if (readerCheck) SourceProfileProbe.checkReader(app)
-                        else if (directoryCheck) SourceProfileProbe.checkDirectory(app)
                         else SourceProfileProbe.check(app)
                     replace(question.id) { it.copy(localOnly = true) }
                     replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }

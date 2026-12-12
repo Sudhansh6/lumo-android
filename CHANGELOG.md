@@ -59,9 +59,9 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
-- Added a synthetic cold-process WebView storage check as an independent way to validate browser isolation. It doesn’t open accounts, copy sessions or change source connections.
+- The synthetic browser isolation and reader checks now use a separate cold browser directory per linked source. Named WebView profiles aren’t used for these checks after a fresh-profile isolation test failed on the S9. No accounts, sessions or source connections are modified.
 - Added a local check that learns and repairs a read-only mapping inside a synthetic signed-in browser profile. It requires the exact current session and does not save a reader or open any real account.
-- Added a local browser isolation check using made-up sources only. It tests separate storage and cookie jars across a restart without opening or moving existing signed-in sessions. Signed-in reader authoring is still disabled.
+- Signed-in reader authoring for existing accounts is still disabled.
 - Lumo can propose a reader from a linked static public website without a paid model or a new app build. The preview shows how many records passed validation before Apply; Undo restores the previous reader. This does not use signed-in sessions or support WhatsApp Web.
 - Chat can propose a local, reviewable evidence rule for Reply on a connected web messaging source. An applied rule is used on the next foreground or background scan without rebuilding the app. It narrows the existing reader; it does not author a new connector, discover browser structure, or send messages.
 - Submit once from the launcher or conversation to see local search results alongside the Agent reply. Typing stays a draft and no Search/Ask toggle is needed.

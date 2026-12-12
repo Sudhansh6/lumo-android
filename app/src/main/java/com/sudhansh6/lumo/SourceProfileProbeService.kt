@@ -16,9 +16,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.webkit.ProfileStore
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -60,30 +57,13 @@ class SourceProfileProbeService : Service() {
         job = work.launch {
             val outcome = try {
                 withTimeout(43_000) {
-                    val op = phase.directoryStep
-                    if (op != null) {
-                        val link = fixture[phase.directorySlot]
-                        // Must be the very first WebView access in this distinct cold worker.
-                        // All cookie access below is to this synthetic directory, not the app default.
-                        WebView.setDataDirectorySuffix("probe_cold_${link.profileName}")
-                        coldDirectoryProfile = link.profileName
-                        directoryPhase(link, phase.directorySlot, op)
-                        SourceProfileProbe.Outcome.OK
-                    } else {
-                        WebView.setDataDirectorySuffix("source_profile_probe")
-                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) SourceProfileProbe.Outcome.UNSUPPORTED
-                        else {
-                            when (phase) {
-                                SourceProfileProbe.Phase.SEED -> seed(fixture, proveRedirect = true)
-                                SourceProfileProbe.Phase.SEED_AUTHOR -> seed(fixture, proveRedirect = false)
-                                SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
-                                SourceProfileProbe.Phase.AUTHOR -> author(fixture)
-                                SourceProfileProbe.Phase.CLEAN -> clean(fixture)
-                                else -> error("Unexpected synthetic phase")
-                            }
-                            SourceProfileProbe.Outcome.OK
-                        }
-                    }
+                    val link = fixture[phase.directorySlot]
+                    // Must be the very first WebView access in this distinct cold worker.
+                    // These APIs see only this synthetic directory, never the app default.
+                    WebView.setDataDirectorySuffix("probe_cold_${link.profileName}")
+                    coldDirectoryProfile = link.profileName
+                    directoryPhase(fixture, link, phase.directorySlot, phase.directoryStep)
+                    SourceProfileProbe.Outcome.OK
                 }
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                 SourceProfileProbe.Outcome.FAILED
@@ -102,8 +82,8 @@ class SourceProfileProbeService : Service() {
     private fun privateProcess() = Application.getProcessName() == "$packageName:source_profile_probe"
     override fun onBind(intent: Intent): IBinder = inbox.binder
     override fun onUnbind(intent: Intent): Boolean {
-        // ProfileStore cannot delete profiles loaded in this process. Verify/clean in a new one,
-        // and never stop the app or the ordinary connector process.
+        // Each source directory may be loaded only in a fresh synthetic worker.
+        // Never stop the app or the ordinary connector process.
         job?.cancel()
         if (privateProcess()) main.postDelayed({ Process.killProcess(Process.myPid()) }, 130)
         return false
@@ -119,79 +99,15 @@ class SourceProfileProbeService : Service() {
         }) }
     }
 
-    private suspend fun seed(fixture: List<SourceProfileScope>, proveRedirect: Boolean) {
-        fixtureView(fixture[0]) { view, _ ->
-            checkpoint = Check.EMPTY_A
-            check(empty(view))
-            checkpoint = Check.COOKIE_A
-            write(view, "alpha")
-            check(owns(view, "alpha"))
-        }
-        fixtureView(fixture[1]) { view, _ ->
-            checkpoint = Check.EMPTY_B
-            check(empty(view))
-            checkpoint = Check.COOKIE_B
-            write(view, "beta")
-            check(owns(view, "beta"))
-        }
-        if (proveRedirect) fixtureView(fixture[0]) { view, guard ->
-            checkpoint = Check.REDIRECT
-            check(owns(view, "alpha"))
-            // Deliberately request an outside navigation from the fixture; native must stop it.
-            evaluate(view, "location.replace('$OUTSIDE'); true")
-            repeat(45) {
-                if (guard.blocked) return@repeat
-                delay(80)
-            }
-            check(guard.blocked && owns(view, "alpha"))
-        }
-        delay(5_500) // Give Chromium’s asynchronous web storage transaction time to settle before cold restart.
-    }
-
-    private suspend fun reopen(fixture: List<SourceProfileScope>) {
-        fixtureView(fixture[0]) { view, _ -> checkpoint = Check.REOPEN; check(owns(view, "alpha")) }
-        fixtureView(fixture[1]) { view, _ -> checkpoint = Check.REOPEN; check(owns(view, "beta")) }
-        fixtureView(fixture[2]) { view, _ -> checkpoint = Check.REOPEN; check(empty(view)) }
-    }
-
-    private suspend fun author(fixture: List<SourceProfileScope>) {
-        val script = assets.open("connectors/discover.js").bufferedReader().use { it.readText() }
-        val now = System::currentTimeMillis
-        val grant = requireNotNull(SignedReaderEvidence.open(fixture[0], PAGE, now()))
-        // Empty relink is not allowed even though the underlying domain is identical.
-        fixtureView(fixture[2]) { view, _ ->
-            checkpoint = Check.PRE_AUTH
-            check(empty(view))
-            check(grant.discover(script, { active(view, fixture[2], "alpha") }, now) { evaluate(view, it) } == null)
-        }
-        // The other source has its own positive login marker, not authority over A.
-        fixtureView(fixture[1]) { view, _ ->
-            checkpoint = Check.STALE_PROFILE
-            check(owns(view, "beta"))
-            check(grant.discover(script, { active(view, fixture[1], "beta") }, now) { evaluate(view, it) } == null)
-        }
-        fixtureView(fixture[0], evidenceShell = true) { view, _ ->
-            checkpoint = Check.AUTHOR
-            check(owns(view, "alpha"))
-            check(grant.discover(script, { active(view, fixture[0], "beta") }, now) { evaluate(view, it) } == null)
-            SignedReaderFixture.exercise(fixture[0], PAGE, script,
-                active = { active(view, fixture[0], "alpha") }, evaluate = { evaluate(view, it) })
-            checkpoint = Check.REVOKE
-            check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
-            check(empty(view))
-            check(grant.discover(script, { active(view, fixture[0], "alpha") }, now) { evaluate(view, it) } == null)
-        }
-    }
-
     private suspend fun active(view: WebView, scope: SourceProfileScope, marker: String): SignedReaderEvidence.Active? {
-        if (phoneLocked() || view.url != PAGE) return null
-        return SignedReaderEvidence.Active(scope, WebViewCompat.getProfile(view).name, PAGE, owns(view, marker))
+        if (phoneLocked() || view.url != PAGE || coldDirectoryProfile != scope.profileName) return null
+        return SignedReaderEvidence.Active(scope, scope.profileName, PAGE, owns(view, marker))
     }
 
-    private suspend fun directoryPhase(scope: SourceProfileScope, slot: Int, step: SourceProfileProbe.Step) {
+    private suspend fun directoryPhase(fixture: List<SourceProfileScope>, scope: SourceProfileScope, slot: Int, step: SourceProfileProbe.Step) {
         check(coldDirectoryProfile == scope.profileName)
         val marker = if (slot == 0) "alpha" else "beta"
-        fixtureView(scope) { view, guard ->
+        fixtureView(scope, evidenceShell = step == SourceProfileProbe.Step.AUTHOR) { view, guard ->
             when (step) {
                 SourceProfileProbe.Step.SEED -> {
                     checkpoint = Check.EMPTY_A
@@ -216,6 +132,27 @@ class SourceProfileProbeService : Service() {
                     checkpoint = Check.PRE_AUTH
                     check(empty(view))
                 }
+                SourceProfileProbe.Step.CHECK_FOREIGN -> {
+                    checkpoint = Check.STALE_PROFILE
+                    check(owns(view, "beta"))
+                    val grant = requireNotNull(SignedReaderEvidence.open(fixture[0], PAGE, System.currentTimeMillis()))
+                    check(grant.discover("not-executable", { active(view, scope, "beta") }, System::currentTimeMillis) {
+                        error("A different source must not reach the browser evaluator.")
+                    } == null)
+                }
+                SourceProfileProbe.Step.AUTHOR -> {
+                    checkpoint = Check.AUTHOR
+                    check(owns(view, "alpha"))
+                    val script = assets.open("connectors/discover.js").bufferedReader().use { it.readText() }
+                    SignedReaderFixture.exercise(scope, PAGE, script, { active(view, scope, "alpha") }, { evaluate(view, it) })
+                    checkpoint = Check.REVOKE
+                    check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
+                    check(empty(view))
+                    val grant = requireNotNull(SignedReaderEvidence.open(scope, PAGE, System.currentTimeMillis()))
+                    check(grant.discover("not-executable", { active(view, scope, "alpha") }, System::currentTimeMillis) {
+                        error("A signed-out source must not reach the browser evaluator.")
+                    } == null)
+                }
                 SourceProfileProbe.Step.ERASE -> {
                     checkpoint = Check.CLEAN
                     check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
@@ -226,31 +163,13 @@ class SourceProfileProbeService : Service() {
         }
     }
 
-    private fun clean(fixture: List<SourceProfileScope>) {
-        checkpoint = Check.CLEAN
-        val store = ProfileStore.getInstance()
-        fixture.forEach {
-            if (it.profileName in store.allProfileNames) check(store.deleteProfile(it.profileName))
-        }
-        check(fixture.none { it.profileName in store.allProfileNames })
-    }
-
     private suspend fun fixtureView(scope: SourceProfileScope, evidenceShell: Boolean = false, block: suspend (WebView, Guard) -> Unit) {
         check(!phoneLocked() && scope.permits(PAGE) && !scope.permits(OUTSIDE))
         checkpoint = Check.PROFILE
         val view = WebView(this)
         try {
-            // Bind before settings, navigation, or any profile read. Never use the default profile.
-            val boundDirectory = coldDirectoryProfile
-            val cookies = if (boundDirectory != null) {
-                check(boundDirectory == scope.profileName)
-                CookieManager.getInstance()
-            } else {
-                WebViewCompat.setProfile(view, scope.profileName)
-                val p = WebViewCompat.getProfile(view)
-                check(p.name == scope.profileName)
-                p.cookieManager
-            }
+            check(coldDirectoryProfile == scope.profileName)
+            val cookies = CookieManager.getInstance()
             view.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
