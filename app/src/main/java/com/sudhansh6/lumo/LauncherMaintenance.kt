@@ -31,7 +31,7 @@ internal class LauncherMaintenance(private val directory: File) {
     @Serializable
     data class State(
         val generation: Long = 0, val completed: Long = 0, val reasons: Set<LauncherWake> = emptySet(),
-        val verifiedRevision: Long? = null, val active: Active? = null
+        val verifiedRevision: Long? = null, val active: Active? = null, val mindAppliedAt: Long? = null
     )
     @Serializable
     data class Active(val generation: Long, val reasons: Set<LauncherWake>, val id: String, val created: Long,
@@ -58,11 +58,12 @@ internal class LauncherMaintenance(private val directory: File) {
         return work
     }
 
-    @Synchronized fun complete(work: Work, revision: Long) {
+    @Synchronized fun complete(work: Work, revision: Long, appliedAt: Long? = null) {
         check(work.generation == running)
         val before = state()
         save(before.copy(completed = work.generation,
             verifiedRevision = revision.takeIf { it >= 0 } ?: before.verifiedRevision, active = null,
+            mindAppliedAt = appliedAt ?: before.mindAppliedAt,
             reasons = if (work.generation == before.generation) emptySet() else before.reasons))
         running = null
     }
@@ -114,7 +115,8 @@ internal class LauncherMaintenance(private val directory: File) {
                 MindCompanionWire.Outcome.HOME_APPLIED, MindCompanionWire.Outcome.HOME_SUPERSEDED -> {
                     val terminal = active.completion ?: return Progress.WAITING
                     if (admitted.name != terminal.name) return Progress.WAITING
-                    complete(work, if (admitted == MindCompanionWire.Outcome.HOME_APPLIED) active.revision else -1)
+                    val applied = admitted == MindCompanionWire.Outcome.HOME_APPLIED
+                    complete(work, if (applied) active.revision else -1, appliedAt = now().takeIf { applied })
                     return Progress.ADVANCED
                 }
                 MindCompanionWire.Outcome.RUN_LOCAL -> Unit
@@ -135,7 +137,8 @@ internal class LauncherMaintenance(private val directory: File) {
             }
             if (!unlocked()) return Progress.WAITING
             if (step(frame(terminal))?.name != terminal.name) return Progress.WAITING
-            complete(work, if (terminal == MindCompanionWire.Kind.HOME_APPLIED) active.revision else -1)
+            val applied = terminal == MindCompanionWire.Kind.HOME_APPLIED
+            complete(work, if (applied) active.revision else -1, appliedAt = now().takeIf { applied })
             return Progress.ADVANCED
         } finally {
             release(work)
@@ -164,7 +167,7 @@ internal class LauncherMaintenance(private val directory: File) {
             Json.decodeFromString<State>(file.readText()).also {
                 require(it.completed in 0..it.generation && it.generation < Long.MAX_VALUE &&
                     (it.generation > it.completed) == it.reasons.isNotEmpty() &&
-                    (it.verifiedRevision == null || it.verifiedRevision >= 0))
+                    (it.verifiedRevision == null || it.verifiedRevision >= 0) && (it.mindAppliedAt == null || it.mindAppliedAt > 0))
                 it.active?.let { row ->
                     require(row.generation in (it.completed + 1)..it.generation && row.reasons.isNotEmpty() &&
                         row.reasons.all { reason -> reason in it.reasons } && row.created > 0 && row.revision >= 0 &&

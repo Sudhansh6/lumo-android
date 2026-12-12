@@ -42,6 +42,7 @@ class LauncherMindRecoveryTest {
         }) { _, _ -> error("Completed launcher work must not repeat") }
         assertEquals(LauncherMaintenance.Progress.ADVANCED, advanced)
         assertNull(reopened.state().active)
+        assertEquals(now, reopened.state().mindAppliedAt)
         assertTrue(reopened.state().generation > reopened.state().completed)
         assertEquals(1, calls)
     }
