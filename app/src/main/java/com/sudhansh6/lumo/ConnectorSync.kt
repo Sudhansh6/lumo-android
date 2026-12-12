@@ -287,6 +287,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
         // People messages (WhatsApp Web) feed the Inbox (WebMessages); it rebuilds on this event.
         if (messages) LumoBus.publish("notification.feed.changed")
+        if (fresh > 0) MindWork.enqueue(context, MindWorkContract.Event.SOURCES,
+            UiConfigStore.shared(context.filesDir).state.value.revision)
         return if (waiting) Result.retry() else Result.success()
     }
 

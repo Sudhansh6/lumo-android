@@ -6,8 +6,8 @@ internal object MindCompanionWire {
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
     private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
-    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW }
-    enum class Kind { NOTICE, NONE }
+    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW, APP_WORK }
+    enum class Kind { NOTICE, NONE, HOME_REVIEW, SOURCE_REFRESH, CHAT_EDIT }
     enum class Freshness { FRESH, UNKNOWN }
     enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE }
 
@@ -33,6 +33,8 @@ internal object MindCompanionWire {
         val freshness = enumCode<Freshness>(row[8]) ?: return null
         if (purpose == Purpose.NATIVE_NOTICE_REVIEW && (kind != Kind.NOTICE || freshness != Freshness.FRESH)) return null
         if (purpose == Purpose.RECIPE_HEALTH_REVIEW && (kind != Kind.NONE || freshness != Freshness.UNKNOWN)) return null
+        if (purpose == Purpose.APP_WORK && (kind !in setOf(Kind.HOME_REVIEW, Kind.SOURCE_REFRESH, Kind.CHAT_EDIT) ||
+                freshness != Freshness.FRESH)) return null
         return Wake(row[2], scope(row) ?: return null, number(row[5]) ?: return null, purpose, kind, freshness)
     }
 

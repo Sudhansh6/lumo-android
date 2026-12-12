@@ -69,14 +69,25 @@ export async function lumoPiWake(frame,generation,revision) {
     });
     if (!prior || !parseWake(frame,Date.now())) return null;
     if (prior.receipt) return 'REPLAY|' + prior.receipt;
-    const submission = await mind.submit({type:'input',requestId:'mind:bridge:'+occurrence,
-      content:'Review this metadata-only event: '+purpose+'. Reply with exactly one code: EVALUATED, NEEDS_REVIEW, or NO_CHANGE.'},ctx);
-    const done = await submission.wait(ctx);
-    if (done.status !== 'done' || done.type !== 'input' || !parseWake(frame,Date.now())) return null;
-    const entry = await mind.commit(tx => tx.entry(AssistantEntry,done.answer),ctx);
-    const parts = entry.model?.[0]?.content?.filter(x => x.type==='text') ?? [];
-    const code = parts.length===1 ? parts[0].text : null;
-    if (!responseCodes.has(code) || !parseWake(frame,Date.now())) return null;
+    let code;
+    if (purpose === 'APP_WORK') {
+      // Production work is a typed passive entry in Pi's persistent root, not a model turn.
+      // Pi request IDs stop a restart between this write and receipt acknowledgment from duplicating it.
+      const admitted = await mind.submit({type:'write',requestId:'mind:bridge:'+occurrence,
+        entry:{kind:'lumo.work',data:{event:first.kind,revision}}},ctx);
+      const done = await admitted.wait(ctx);
+      if (done.status !== 'done' || done.type !== 'write' || !parseWake(frame,Date.now())) return null;
+      code = 'EVALUATED';
+    } else {
+      const submission = await mind.submit({type:'input',requestId:'mind:bridge:'+occurrence,
+        content:'Review this metadata-only event: '+purpose+'. Reply with exactly one code: EVALUATED, NEEDS_REVIEW, or NO_CHANGE.'},ctx);
+      const done = await submission.wait(ctx);
+      if (done.status !== 'done' || done.type !== 'input' || !parseWake(frame,Date.now())) return null;
+      const entry = await mind.commit(tx => tx.entry(AssistantEntry,done.answer),ctx);
+      const parts = entry.model?.[0]?.content?.filter(x => x.type==='text') ?? [];
+      code = parts.length===1 ? parts[0].text : null;
+      if (!responseCodes.has(code) || !parseWake(frame,Date.now())) return null;
+    }
     const receipt = ['LM1','R',occurrence,generation,revision,expiry,code].join('|');
     await receipts(db,store => store.put({...prior,receipt},occurrence));
     return 'NEW|' + receipt;

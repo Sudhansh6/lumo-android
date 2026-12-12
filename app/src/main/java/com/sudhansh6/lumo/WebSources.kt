@@ -368,10 +368,13 @@ internal object WebSources {
         }
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to "1")
         if (update.first > 0) {
+            MindWork.enqueue(context, MindWorkContract.Event.SOURCES, configRevision(context))
             LumoBus.publish("context.web", "connector" to id, "count" to update.first.toString())
             if (update.second) LumoBus.publish("notification.feed.changed")
         }
     }
+
+    private fun configRevision(context: Context) = UiConfigStore.shared(context.filesDir).state.value.revision
 
     /** Remove: deletes the source, its items and its search rows; forgets its sign-in in the WebView profile. */
     fun remove(context: Context, id: String): Boolean {

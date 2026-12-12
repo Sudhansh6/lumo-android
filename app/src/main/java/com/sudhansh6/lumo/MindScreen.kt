@@ -237,6 +237,13 @@ private fun MindHome(model: MindReadModel?, skills: List<MindSkillRow>, onBack: 
 private fun MindActivity(model: MindReadModel?, workflowRuns: Boolean, onBack: () -> Unit, open: (MindPage) -> Unit) {
     val context = LocalContext.current
     val days = MindTree.activityDays(model?.files.orEmpty())
+    var localWork by remember { mutableStateOf<List<Pair<MindWorkContract.Event, Long>>>(emptyList()) }
+    LaunchedEffect(context) {
+        localWork = withContext(Dispatchers.IO) { MindWork.latest(context) }
+        LumoBus.events.collect { event ->
+            if (event.type == "mind.work.updated") localWork = withContext(Dispatchers.IO) { MindWork.latest(context) }
+        }
+    }
     var receipts by remember(days) { mutableStateOf<List<MindActivityReceipt>?>(null) }
     LaunchedEffect(model, days) {
         receipts = withContext(Dispatchers.IO) {
@@ -251,6 +258,12 @@ private fun MindActivity(model: MindReadModel?, workflowRuns: Boolean, onBack: (
             workers.forEachIndexed { i, agent ->
                 if (i > 0) MindDivider()
                 MindInfoRow(agent.title, agent.statusSentence, mark = agent.state == MindAgentState.WAITING_FOR_YOU)
+            }
+        }
+        if (localWork.isNotEmpty() && !context.phoneLocked()) MindSection("On-phone work") {
+            localWork.forEachIndexed { index, (event, at) ->
+                if (index > 0) MindDivider()
+                MindInfoRow(event.label, shortDate(at), mark = false)
             }
         }
         MindSection("Recent changes") {

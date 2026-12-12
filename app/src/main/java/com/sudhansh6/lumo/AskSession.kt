@@ -425,6 +425,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             if (next.state == AskEditState.APPLIED) {
                 // Brain's Done state: one centered confirmation, one dark pill (Undo).
                 replace(turnId) { it.copy(card = AskCard(typed = TypedCard.Done(next.summary, "You can undo this change.", CardCta("Undo", action = "ask.undo", id = turnId.toString())))) }
+                MindWork.enqueue(app, MindWorkContract.Event.CHAT, interfaceStore.state.value.revision)
                 LumoBus.publish("view.updated", "source" to "interface")
             }
         }
@@ -443,7 +444,10 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             setEdit(turnId, next)
             if (next.state == AskEditState.APPLIED) return@launch // Still locked. Keep Undo available after unlock.
             replace(turnId) { turn -> if (turn.card?.typed is TypedCard.Done) turn.copy(card = null) else turn }
-            if (next.state == AskEditState.UNDONE) LumoBus.publish("view.updated", "source" to "interface")
+            if (next.state == AskEditState.UNDONE) {
+                MindWork.enqueue(app, MindWorkContract.Event.CHAT, interfaceStore.state.value.revision)
+                LumoBus.publish("view.updated", "source" to "interface")
+            }
         }
     }
 

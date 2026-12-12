@@ -28,9 +28,10 @@ import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.UUID
 
-/** A deliberately local, content-free check of the packaged Pi Durable runtime. */
+/** Local, content-free bridge to the single packaged Pi Durable conversation. */
 internal object MindDeviceRuntime {
     private val checks = Mutex()
+    internal const val WORK_GENERATION = 2L
     private val scope = MindCompanionWire.Scope(1, 1)
     const val WAKE = 1
     const val RESULT = 2
@@ -72,6 +73,19 @@ internal object MindDeviceRuntime {
         if (oldReceipt == null) "The Mind completed a local persistence check. No network or paid model was used."
         else if (oldBoot != null && oldBoot != result.boot) "The Mind recovered the same result after restarting. No duplicate work or network call."
         else "The Mind returned the same local result. No duplicate work or network call."
+    }
+
+    /** The admitted frame is bounded and contains no user text, source ID or permission. */
+    suspend fun admitWork(context: Context, wake: MindCompanionWire.Wake): Boolean = checks.withLock {
+        val app = context.applicationContext
+        if (app.phoneLocked() || wake.scope.generation != WORK_GENERATION || wake.purpose != MindCompanionWire.Purpose.APP_WORK)
+            return false
+        val frame = MindCompanionWire.renderWake(wake) ?: return false
+        val result = evaluate(app, frame) ?: return false
+        val receipt = MindCompanionWire.receipt(result.frame) ?: return false
+        !app.phoneLocked() && receipt.outcome == MindCompanionWire.Outcome.EVALUATED &&
+            MindCompanionWire.matches(receipt, wake, wake.scope, wake.expiry - MindWorkContract.TTL_MS,
+                System.currentTimeMillis(), alreadyConsumed = false)
     }
 
     private const val unavailable = "The on-phone Mind check didn’t complete. No network fallback was used."
@@ -121,8 +135,15 @@ class MindDeviceService : Service() {
         val frame = message.data.getString(MindDeviceRuntime.FRAME).orEmpty()
         val wake = MindCompanionWire.wake(frame)
         val now = System.currentTimeMillis()
-        if (waiting != null || phoneLocked() || wake == null || wake.scope != MindCompanionWire.Scope(1, 1) ||
-            wake.purpose != MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW || wake.expiry !in (now + 1)..(now + 300_000)) {
+        val permitted = when (wake?.purpose) {
+            MindCompanionWire.Purpose.RECIPE_HEALTH_REVIEW ->
+                wake.scope == MindCompanionWire.Scope(1, 1) && wake.expiry in (now + 1)..(now + 300_000)
+            MindCompanionWire.Purpose.APP_WORK ->
+                wake.scope.generation == MindDeviceRuntime.WORK_GENERATION &&
+                    wake.expiry in (now + 1)..(now + MindWorkContract.TTL_MS)
+            else -> false
+        }
+        if (waiting != null || phoneLocked() || wake == null || !permitted) {
             send(peer, null)
             return@Handler true
         }
@@ -213,7 +234,7 @@ class MindDeviceService : Service() {
         val code = "(function(){if(typeof globalThis.lumoPiWake!=='function')return false;" +
             "globalThis.__lumoPiRun=$run;globalThis.__lumoPiResult=null;" +
             "const save=r=>{if(globalThis.__lumoPiRun===$run)globalThis.__lumoPiResult=typeof r==='string'?r:''};" +
-            "Promise.resolve(globalThis.lumoPiWake($arg,1,1)).then(save,()=>save(''));return true;})()"
+            "Promise.resolve(globalThis.lumoPiWake($arg,${req.wake.scope.generation},${req.wake.scope.revision})).then(save,()=>save(''));return true;})()"
         view.evaluateJavascript(code) { if (waiting === req) { if (it == "true") poll(req) else fail(Failure.DISPATCH_REJECTED) } }
     }
 

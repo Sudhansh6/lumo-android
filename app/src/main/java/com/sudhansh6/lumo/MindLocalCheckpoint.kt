@@ -20,11 +20,18 @@ internal object MindLocalCheckpoint {
             val store = UiConfigStore.shared(context.filesDir)
             val snapshot = runBlocking { store.load() }
             if (snapshot.config.nativeNoticeWorkflows.isEmpty() || context.phoneLocked()) return
-            // Same evaluator that drives Home; this only records the result, never opens or copies a notification.
-            NativeNoticeWorkflowDevice.results(context, snapshot.config.nativeNoticeWorkflows, snapshot.config,
-                System.currentTimeMillis(), inspect = NativeNoticeWorkflowDevice.Inspect(
-                    WorkflowReceipts.Origin.MIND_BACKGROUND, snapshot.revision))
+            MindWork.enqueue(context, MindWorkContract.Event.HOME, snapshot.revision)
         }
+    }
+
+    /** Same evaluator Home uses, now executed only after the on-device Mind has admitted the job. */
+    suspend fun runAdmittedHomeReview(context: Context, revision: Long): Boolean {
+        val snapshot = UiConfigStore.shared(context.filesDir).load()
+        if (snapshot.revision != revision || snapshot.config.nativeNoticeWorkflows.isEmpty() || context.phoneLocked()) return false
+        NativeNoticeWorkflowDevice.results(context, snapshot.config.nativeNoticeWorkflows, snapshot.config,
+            System.currentTimeMillis(), inspect = NativeNoticeWorkflowDevice.Inspect(
+                WorkflowReceipts.Origin.MIND_BACKGROUND, snapshot.revision))
+        return !context.phoneLocked() && UiConfigStore.shared(context.filesDir).state.value.revision == revision
     }
 
     fun summary(context: Context): String {
@@ -38,13 +45,15 @@ internal object MindLocalCheckpoint {
             .firstOrNull { (_, row) -> row.origin == WorkflowReceipts.Origin.MIND_BACKGROUND &&
                 row.configRevision == snapshot.revision }?.second
         if (context.phoneLocked()) return "Unlock this phone to see Mind activity."
-        return when (receipt?.state) {
+        val latest = MindWork.latest(context).firstOrNull()?.first
+        val activity = latest?.let { " Latest work recorded on this phone: ${it.label}." }.orEmpty()
+        return (when (receipt?.state) {
             WorkflowReceipts.State.EVALUATED -> "The Mind checked active notifications locally. " +
                 "${receipt.metrics.eligible} of ${receipt.metrics.active} matched your Home rule. No model was called."
             WorkflowReceipts.State.UNAVAILABLE -> "The Mind couldn't verify an active notification snapshot."
             WorkflowReceipts.State.OVER_LIMIT -> "The Mind skipped a notification check because the snapshot exceeded its limit."
             WorkflowReceipts.State.SOURCE_CHANGED -> "The Mind stopped a notification check because the source changed."
             null -> "No recent background Mind check for an enabled notification workflow."
-        }
+        }) + activity
     }
 }
