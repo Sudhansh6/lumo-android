@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.os.Process
+import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -39,6 +40,7 @@ class SourceProfileProbeService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
     private var used = false
+    private var coldDirectoryProfile: String? = null
     private enum class Check {
         BOOT, PROFILE, DOCUMENT, EMPTY_A, COOKIE_A, EMPTY_B, COOKIE_B, REDIRECT,
         REOPEN, PRE_AUTH, STALE_PROFILE, AUTHOR, REVOKE, CLEAN,
@@ -58,17 +60,29 @@ class SourceProfileProbeService : Service() {
         job = work.launch {
             val outcome = try {
                 withTimeout(43_000) {
-                    WebView.setDataDirectorySuffix("source_profile_probe")
-                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) SourceProfileProbe.Outcome.UNSUPPORTED
-                    else {
-                        when (phase) {
-                            SourceProfileProbe.Phase.SEED -> seed(fixture, proveRedirect = true)
-                            SourceProfileProbe.Phase.SEED_AUTHOR -> seed(fixture, proveRedirect = false)
-                            SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
-                            SourceProfileProbe.Phase.AUTHOR -> author(fixture)
-                            SourceProfileProbe.Phase.CLEAN -> clean(fixture)
-                        }
+                    val op = phase.directoryStep
+                    if (op != null) {
+                        val link = fixture[phase.directorySlot]
+                        // Must be the very first WebView access in this distinct cold worker.
+                        // All cookie access below is to this synthetic directory, not the app default.
+                        WebView.setDataDirectorySuffix("probe_cold_${link.profileName}")
+                        coldDirectoryProfile = link.profileName
+                        directoryPhase(link, phase.directorySlot, op)
                         SourceProfileProbe.Outcome.OK
+                    } else {
+                        WebView.setDataDirectorySuffix("source_profile_probe")
+                        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) SourceProfileProbe.Outcome.UNSUPPORTED
+                        else {
+                            when (phase) {
+                                SourceProfileProbe.Phase.SEED -> seed(fixture, proveRedirect = true)
+                                SourceProfileProbe.Phase.SEED_AUTHOR -> seed(fixture, proveRedirect = false)
+                                SourceProfileProbe.Phase.REOPEN -> reopen(fixture)
+                                SourceProfileProbe.Phase.AUTHOR -> author(fixture)
+                                SourceProfileProbe.Phase.CLEAN -> clean(fixture)
+                                else -> error("Unexpected synthetic phase")
+                            }
+                            SourceProfileProbe.Outcome.OK
+                        }
                     }
                 }
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
@@ -174,6 +188,44 @@ class SourceProfileProbeService : Service() {
         return SignedReaderEvidence.Active(scope, WebViewCompat.getProfile(view).name, PAGE, owns(view, marker))
     }
 
+    private suspend fun directoryPhase(scope: SourceProfileScope, slot: Int, step: SourceProfileProbe.Step) {
+        check(coldDirectoryProfile == scope.profileName)
+        val marker = if (slot == 0) "alpha" else "beta"
+        fixtureView(scope) { view, guard ->
+            when (step) {
+                SourceProfileProbe.Step.SEED -> {
+                    checkpoint = Check.EMPTY_A
+                    check(empty(view))
+                    checkpoint = Check.COOKIE_A
+                    write(view, marker)
+                    check(owns(view, marker))
+                    // localStorage is committed asynchronously; fixture process is cold after reply.
+                    delay(5_500)
+                }
+                SourceProfileProbe.Step.CHECK -> {
+                    checkpoint = Check.REOPEN
+                    check(owns(view, marker))
+                    if (slot == 0) {
+                        checkpoint = Check.REDIRECT
+                        evaluate(view, "location.replace('$OUTSIDE'); true")
+                        repeat(40) { if (!guard.blocked) delay(100) }
+                        check(guard.blocked && owns(view, marker))
+                    }
+                }
+                SourceProfileProbe.Step.EMPTY -> {
+                    checkpoint = Check.PRE_AUTH
+                    check(empty(view))
+                }
+                SourceProfileProbe.Step.ERASE -> {
+                    checkpoint = Check.CLEAN
+                    check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
+                    check(empty(view))
+                    delay(5_500)
+                }
+            }
+        }
+    }
+
     private fun clean(fixture: List<SourceProfileScope>) {
         checkpoint = Check.CLEAN
         val store = ProfileStore.getInstance()
@@ -189,9 +241,16 @@ class SourceProfileProbeService : Service() {
         val view = WebView(this)
         try {
             // Bind before settings, navigation, or any profile read. Never use the default profile.
-            WebViewCompat.setProfile(view, scope.profileName)
-            val p = WebViewCompat.getProfile(view)
-            check(p.name == scope.profileName)
+            val boundDirectory = coldDirectoryProfile
+            val cookies = if (boundDirectory != null) {
+                check(boundDirectory == scope.profileName)
+                CookieManager.getInstance()
+            } else {
+                WebViewCompat.setProfile(view, scope.profileName)
+                val p = WebViewCompat.getProfile(view)
+                check(p.name == scope.profileName)
+                p.cookieManager
+            }
             view.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -201,7 +260,7 @@ class SourceProfileProbeService : Service() {
                 setSupportMultipleWindows(false)
                 safeBrowsingEnabled = false // Only the packaged synthetic document can load.
             }
-            p.cookieManager.setAcceptThirdPartyCookies(view, false)
+            cookies.setAcceptThirdPartyCookies(view, false)
             val guard = Guard(scope, evidenceShell)
             view.webViewClient = guard
             checkpoint = Check.DOCUMENT
@@ -214,7 +273,7 @@ class SourceProfileProbeService : Service() {
             }
             block(view, guard)
             check(!guard.gone && !phoneLocked())
-            p.cookieManager.flush()
+            cookies.flush()
         } finally { view.destroy() }
     }
 

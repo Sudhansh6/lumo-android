@@ -59,6 +59,7 @@
 - Home is the only default tab on a fresh installation. Existing Focuses are kept. Home and Focus use the same scoped Journal editor, and nearby Focus pages now track horizontal swipes and settle in both directions.
 
 ### Agent, Mind, and Sources
+- Added a synthetic cold-process WebView storage check as an independent way to validate browser isolation. It doesn’t open accounts, copy sessions or change source connections.
 - Added a local check that learns and repairs a read-only mapping inside a synthetic signed-in browser profile. It requires the exact current session and does not save a reader or open any real account.
 - Added a local browser isolation check using made-up sources only. It tests separate storage and cookie jars across a restart without opening or moving existing signed-in sessions. Signed-in reader authoring is still disabled.
 - Lumo can propose a reader from a linked static public website without a paid model or a new app build. The preview shows how many records passed validation before Apply; Undo restores the previous reader. This does not use signed-in sessions or support WhatsApp Web.

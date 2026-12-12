@@ -29,7 +29,14 @@ internal object SourceProfileProbe {
     const val BOOT = "fixture-boot"
     const val COMMAND = 1
     const val REPLY = 2
-    enum class Phase { SEED, SEED_AUTHOR, REOPEN, AUTHOR, CLEAN }
+    enum class Step { SEED, CHECK, EMPTY, ERASE }
+    enum class Phase(val directorySlot: Int = -1, val directoryStep: Step? = null) {
+        SEED, SEED_AUTHOR, REOPEN, AUTHOR, CLEAN,
+        DIRECTORY_A_SEED(0, Step.SEED), DIRECTORY_B_SEED(1, Step.SEED),
+        DIRECTORY_A_CHECK(0, Step.CHECK), DIRECTORY_B_CHECK(1, Step.CHECK),
+        DIRECTORY_RELINK(2, Step.EMPTY), DIRECTORY_A_ERASE(0, Step.ERASE),
+        DIRECTORY_B_ERASE(1, Step.ERASE), DIRECTORY_A_EMPTY(0, Step.EMPTY), DIRECTORY_B_EMPTY(1, Step.EMPTY),
+    }
     enum class Outcome { OK, UNSUPPORTED, FAILED }
     data class Reply(val outcome: Outcome, val boot: String)
 
@@ -38,6 +45,41 @@ internal object SourceProfileProbe {
 
     fun acceptsReader(text: String): Boolean = text.length < 80 &&
         text.trim().trimEnd('?', '!', '.').lowercase(Locale.ROOT) == "check signed-in reader authoring"
+
+    fun acceptsDirectory(text: String): Boolean = text.length < 80 &&
+        text.trim().trimEnd('?', '!', '.').lowercase(Locale.ROOT) == "check browser storage isolation"
+
+    suspend fun checkDirectory(context: Context): String = one.withLock {
+        val app = context.applicationContext
+        if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to check local browser storage isolation."
+        val prefs = app.getSharedPreferences("source_directory_probe_pending", Context.MODE_PRIVATE)
+        val boots = hashSetOf<String>()
+        suspend fun runStep(id: String, phase: Phase): Boolean {
+            val reply = step(app, id, phase)
+            delay(750)
+            return reply != null && reply.outcome == Outcome.OK && boots.add(reply.boot)
+        }
+        suspend fun clean(id: String): Boolean {
+            val a = runStep(id, Phase.DIRECTORY_A_ERASE)
+            val b = runStep(id, Phase.DIRECTORY_B_ERASE)
+            val aChecked = a && runStep(id, Phase.DIRECTORY_A_EMPTY)
+            val bChecked = b && runStep(id, Phase.DIRECTORY_B_EMPTY)
+            return aChecked && bChecked
+        }
+        val stranded = withContext(Dispatchers.IO) { prefs.getString(RUN, null) }
+        if (stranded != null && (SourceProfileScope.fixture(stranded) == null || !clean(stranded)))
+            return "An earlier synthetic storage check hasn’t been cleaned up. No accounts were opened."
+        val id = UUID.randomUUID().toString()
+        if (!withContext(Dispatchers.IO) { prefs.edit().putString(RUN, id).commit() })
+            return "Couldn’t start the synthetic storage check."
+        val checked = listOf(Phase.DIRECTORY_A_SEED, Phase.DIRECTORY_B_SEED, Phase.DIRECTORY_A_CHECK,
+            Phase.DIRECTORY_B_CHECK, Phase.DIRECTORY_RELINK).all { runStep(id, it) }
+        val cleaned = clean(id)
+        if (cleaned) withContext(Dispatchers.IO) { prefs.edit().remove(RUN).commit() }
+        if (!cleaned) "The browser storage check didn’t finish; synthetic cleanup is pending. No accounts were opened."
+        else if (!checked) "The browser storage isolation check didn’t pass. No accounts were opened."
+        else "Cold browser storage isolation passed locally: separate cookies and storage, new link empty, off-site navigation blocked, and synthetic cleanup verified. No accounts were opened."
+    }
 
     suspend fun checkReader(context: Context): String {
         val app = context.applicationContext
