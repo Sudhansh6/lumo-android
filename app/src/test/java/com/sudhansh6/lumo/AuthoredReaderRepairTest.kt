@@ -1,6 +1,7 @@
 package com.sudhansh6.lumo
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
 import org.junit.Test
 

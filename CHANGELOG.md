@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The public browser diagnostic can explicitly test a source’s existing desktop-site profile and distinguishes same-origin path changes from redirects to another origin. This does not sign in or enable a connector.
+
 - A due public authored reader runs through the same on-device Mind job as a manual refresh. If the saved mapping stops matching, the Mind can derive a replacement from the same anonymous page and save a review proposal. Agent reviews it with “review reader repair for [source]”; nothing is installed without Apply.
 
 - Agent can check a supported source’s public sign-in screen in a fresh phone browser without opening an existing session. It reports a visible sign-in gate, a browser warning, a blocked redirect, or an inconclusive result. It does not connect an account or test signed-in features.

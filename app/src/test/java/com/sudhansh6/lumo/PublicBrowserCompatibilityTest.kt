@@ -8,7 +8,10 @@ class PublicBrowserCompatibilityTest {
         publicBrowserCheckHosts = setOf("static.example.test"))
 
     @Test fun commandResolvesExactlyOneBundledProfileAndNeverAnArbitraryUrl() {
-        assertEquals("Example Chat", PublicBrowserCompatibility.target("check browser compatibility for Example Chat"))
+        assertEquals(PublicBrowserCompatibility.Request("Example Chat", false),
+            PublicBrowserCompatibility.target("check browser compatibility for Example Chat"))
+        assertEquals(PublicBrowserCompatibility.Request("Example Chat", true),
+            PublicBrowserCompatibility.target("check desktop browser compatibility for Example Chat"))
         assertEquals(source, PublicBrowserCompatibility.profile(listOf(source), "Example Chat"))
         assertNull(PublicBrowserCompatibility.profile(listOf(source), "https://chat.example.test/"))
         assertNull(PublicBrowserCompatibility.profile(listOf(source, source), "Example Chat"))

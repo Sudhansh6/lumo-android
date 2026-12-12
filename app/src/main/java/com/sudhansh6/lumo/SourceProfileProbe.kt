@@ -28,6 +28,7 @@ internal object SourceProfileProbe {
     const val OUTCOME = "fixture-outcome"
     const val BOOT = "fixture-boot"
     const val COMPAT_HOST = "compat-host"
+    const val COMPAT_DESKTOP = "compat-desktop"
     const val COMMAND = 1
     const val REPLY = 2
     enum class Step { SEED, CHECK, EMPTY, ERASE, AUTHOR, CHECK_FOREIGN, PREVIEW, APPLY, REFRESH, UNDO, REMOVED, PUBLIC_COMPAT }
@@ -41,7 +42,7 @@ internal object SourceProfileProbe {
         LIFECYCLE_REFRESH(0, Step.REFRESH), LIFECYCLE_UNDO(0, Step.UNDO), LIFECYCLE_REMOVED(0, Step.REMOVED),
         PUBLIC_COMPATIBILITY(0, Step.PUBLIC_COMPAT),
     }
-    enum class Outcome { OK, FAILED, COMPAT_SIGN_IN, COMPAT_UNSUPPORTED, COMPAT_REDIRECT, COMPAT_INCONCLUSIVE }
+    enum class Outcome { OK, FAILED, COMPAT_SIGN_IN, COMPAT_UNSUPPORTED, COMPAT_REDIRECT, COMPAT_ROUTE, COMPAT_INCONCLUSIVE }
     data class Reply(val outcome: Outcome, val boot: String)
 
     fun accepts(text: String): Boolean = text.length < 80 &&
@@ -183,21 +184,24 @@ internal object SourceProfileProbe {
         else "Cold browser storage isolation passed locally: separate cookies and storage, new link empty, off-site navigation blocked, and synthetic cleanup verified. No accounts were opened."
     }
 
-    suspend fun compatibility(context: Context, name: String): String = one.withLock {
+    suspend fun compatibility(context: Context, request: PublicBrowserCompatibility.Request): String = one.withLock {
         val app = context.applicationContext
         if (app.phoneLocked() || TestData.shown(app)) return "Open Home on the unlocked phone to check browser compatibility."
-        val profile = PublicBrowserCompatibility.profile(WebSites.all(app), name)
-            ?: return "There is no isolated public browser check for that source. No account was opened."
-        val result = step(app, UUID.randomUUID().toString(), Phase.PUBLIC_COMPATIBILITY, profile.host)?.outcome
+        val profile = PublicBrowserCompatibility.profile(WebSites.all(app), request.source)
+            ?.takeIf { !request.desktop || it.desktop }
+            ?: return "There is no isolated public browser check for that source in this mode. No account was opened."
+        val result = step(app, UUID.randomUUID().toString(), Phase.PUBLIC_COMPATIBILITY, profile.host, request.desktop)?.outcome
         when (result) {
             Outcome.COMPAT_SIGN_IN -> "The public sign-in screen loaded in a fresh phone browser. No account was linked; signed-in reads and replies weren’t tested."
             Outcome.COMPAT_UNSUPPORTED -> "The site displayed a browser support warning in a fresh phone browser. No account was opened."
-            Outcome.COMPAT_REDIRECT -> "The public page redirected outside the isolated check. No account was opened; browser support isn’t verified."
+            Outcome.COMPAT_REDIRECT -> "The public page redirected to another origin. The check stopped before sign-in; no account was opened."
+            Outcome.COMPAT_ROUTE -> "The public page redirected to a different path on the same site. The check stopped before sign-in; no account was opened."
             else -> "The isolated browser check couldn’t verify the public sign-in screen. No account was opened."
         }
     }
 
-    private suspend fun step(app: Context, run: String, phase: Phase, compatHost: String? = null): Reply? = withContext(Dispatchers.Main.immediate) {
+    private suspend fun step(app: Context, run: String, phase: Phase, compatHost: String? = null,
+                             desktop: Boolean = false): Reply? = withContext(Dispatchers.Main.immediate) {
         if (app.phoneLocked()) return@withContext null
         val result = CompletableDeferred<Reply?>()
         val receiver = Messenger(Handler(Looper.getMainLooper()) { msg ->
@@ -212,7 +216,7 @@ internal object SourceProfileProbe {
                 if (result.isCompleted) return
                 val message = Message.obtain(null, COMMAND).apply {
                     replyTo = receiver
-                    data = Bundle().apply { putString(RUN, run); putString(PHASE, phase.name); compatHost?.let { putString(COMPAT_HOST, it) } }
+                    data = Bundle().apply { putString(RUN, run); putString(PHASE, phase.name); compatHost?.let { putString(COMPAT_HOST, it); putBoolean(COMPAT_DESKTOP, desktop) } }
                 }
                 if (runCatching { Messenger(binder).send(message) }.isFailure) result.complete(null)
             }

@@ -19,10 +19,13 @@ import kotlin.coroutines.resume
 
 /** Optional signed-out compatibility check for a bundled source. It never opens a user's session. */
 internal object PublicBrowserCompatibility {
-    private val command = Regex("(?i)check browser compatibility for (.{1,100})")
+    private val command = Regex("(?i)check (desktop )?browser compatibility for (.{1,100})")
+    data class Request(val source: String, val desktop: Boolean)
 
-    fun target(text: String): String? = text.takeIf { it.length <= 140 && it.none(Char::isISOControl) }
-        ?.trim()?.trimEnd('?', '!', '.')?.let { command.matchEntire(it)?.groupValues?.get(1)?.trim() }
+    fun target(text: String): Request? = text.takeIf { it.length <= 145 && it.none(Char::isISOControl) }
+        ?.trim()?.trimEnd('?', '!', '.')?.let(command::matchEntire)?.let {
+            Request(it.groupValues[2].trim(), it.groupValues[1].isNotEmpty())
+        }
 
     fun profile(profiles: List<WebSiteProfile>, requested: String): WebSiteProfile? =
         profiles.singleOrNull { it.publicBrowserCheckHosts.isNotEmpty() &&
@@ -45,8 +48,8 @@ internal object PublicBrowserCompatibility {
         return if (main) address == profile.url else host == profile.host || host in profile.publicBrowserCheckHosts
     }
 
-    suspend fun run(context: Context, profile: WebSiteProfile): SourceProfileProbe.Outcome {
-        check(vetted(profile) && !context.phoneLocked())
+    suspend fun run(context: Context, profile: WebSiteProfile, desktop: Boolean): SourceProfileProbe.Outcome {
+        check(vetted(profile) && !context.phoneLocked() && (!desktop || profile.desktop))
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(false)
         ServiceWorkerController.getInstance().serviceWorkerWebSettings.blockNetworkLoads = true
@@ -61,14 +64,20 @@ internal object PublicBrowserCompatibility {
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = false
                 safeBrowsingEnabled = true
-                // Test the real phone WebView; don't masquerade as a supported desktop browser.
+                // Explicitly compare the source's existing desktop-site profile; no automatic fallback
+                // and no session reuse. This never sets a login or grants a source capability.
+                if (desktop) {
+                    userAgentString = WebSites.desktopUserAgent(userAgentString)
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                }
                 setGeolocationEnabled(false)
             }
             cookies.setAcceptThirdPartyCookies(view, false)
             view.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val allowed = allowed(profile, request.url.toString(), request.isForMainFrame, request.method)
-                    if (!allowed && request.isForMainFrame) result = SourceProfileProbe.Outcome.COMPAT_REDIRECT
+                    if (!allowed && request.isForMainFrame) result = redirect(profile, request.url.toString())
                     return !allowed
                 }
 
@@ -78,7 +87,7 @@ internal object PublicBrowserCompatibility {
 
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     if (url != profile.url) {
-                        result = SourceProfileProbe.Outcome.COMPAT_REDIRECT
+                        result = redirect(profile, url)
                         view.stopLoading()
                     }
                 }
@@ -111,6 +120,9 @@ internal object PublicBrowserCompatibility {
             WebStorage.getInstance().deleteAllData()
         }
     }
+
+    private fun redirect(profile: WebSiteProfile, address: String) =
+        if (host(address) == profile.host) SourceProfileProbe.Outcome.COMPAT_ROUTE else SourceProfileProbe.Outcome.COMPAT_REDIRECT
 
     private suspend fun evaluate(view: WebView): String? = suspendCancellableCoroutine { call ->
         view.evaluateJavascript("""(() => {

@@ -49,6 +49,7 @@ class SourceProfileProbeService : Service() {
         val sender = msg.replyTo ?: return@Handler true
         val runId = msg.data.getString(SourceProfileProbe.RUN).orEmpty()
         val compatHost = msg.data.getString(SourceProfileProbe.COMPAT_HOST).orEmpty()
+        val compatDesktop = msg.data.getBoolean(SourceProfileProbe.COMPAT_DESKTOP)
         val fixture = SourceProfileScope.fixture(runId)
         val phase = SourceProfileProbe.Phase.entries.firstOrNull { it.name == msg.data.getString(SourceProfileProbe.PHASE) }
         if (used || fixture == null || phase == null || phoneLocked() || !privateProcess()) {
@@ -63,7 +64,7 @@ class SourceProfileProbeService : Service() {
                         val profile = PublicBrowserCompatibility.profile(WebSites.all(this@SourceProfileProbeService), compatHost)
                             ?: return@withTimeout SourceProfileProbe.Outcome.FAILED
                         WebView.setDataDirectorySuffix("compat_public_$runId")
-                        return@withTimeout PublicBrowserCompatibility.run(this@SourceProfileProbeService, profile)
+                        return@withTimeout PublicBrowserCompatibility.run(this@SourceProfileProbeService, profile, compatDesktop)
                     }
                     val link = fixture[phase.directorySlot]
                     // Must be the very first WebView access in this distinct cold worker.
