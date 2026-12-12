@@ -107,7 +107,9 @@ class SourceProfileProbeService : Service() {
     private suspend fun directoryPhase(fixture: List<SourceProfileScope>, scope: SourceProfileScope, slot: Int, step: SourceProfileProbe.Step) {
         check(coldDirectoryProfile == scope.profileName)
         val marker = if (slot == 0) "alpha" else "beta"
-        fixtureView(scope, evidenceShell = step == SourceProfileProbe.Step.AUTHOR) { view, guard ->
+        val lifecycle = step in setOf(SourceProfileProbe.Step.PREVIEW, SourceProfileProbe.Step.APPLY,
+            SourceProfileProbe.Step.REFRESH, SourceProfileProbe.Step.UNDO, SourceProfileProbe.Step.REMOVED)
+        fixtureView(scope, evidenceShell = lifecycle || step == SourceProfileProbe.Step.AUTHOR) { view, guard ->
             when (step) {
                 SourceProfileProbe.Step.SEED -> {
                     checkpoint = Check.EMPTY_A
@@ -131,6 +133,7 @@ class SourceProfileProbeService : Service() {
                 SourceProfileProbe.Step.EMPTY -> {
                     checkpoint = Check.PRE_AUTH
                     check(empty(view))
+                    check(SignedReaderFixtureStore(noBackupFilesDir, scope, PAGE).absent())
                 }
                 SourceProfileProbe.Step.CHECK_FOREIGN -> {
                     checkpoint = Check.STALE_PROFILE
@@ -153,8 +156,18 @@ class SourceProfileProbeService : Service() {
                         error("A signed-out source must not reach the browser evaluator.")
                     } == null)
                 }
+                SourceProfileProbe.Step.PREVIEW, SourceProfileProbe.Step.APPLY, SourceProfileProbe.Step.REFRESH,
+                SourceProfileProbe.Step.UNDO, SourceProfileProbe.Step.REMOVED -> {
+                    checkpoint = Check.AUTHOR
+                    check(slot == 0)
+                    val script = assets.open("connectors/discover.js").bufferedReader().use { it.readText() }
+                    val store = SignedReaderFixtureStore(noBackupFilesDir, scope, PAGE)
+                    SignedReaderFixture.lifecycle(step, scope, PAGE, script, store,
+                        { active(view, scope, marker) }, { evaluate(view, it) })
+                }
                 SourceProfileProbe.Step.ERASE -> {
                     checkpoint = Check.CLEAN
+                    if (slot == 0) SignedReaderFixtureStore(noBackupFilesDir, scope, PAGE).remove()
                     check(evaluate(view, "document.cookie='$KEY=; Path=/; Secure; Max-Age=0'; localStorage.removeItem('$KEY'); true") == "true")
                     check(empty(view))
                     delay(5_500)

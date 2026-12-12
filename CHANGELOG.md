@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a synthetic signed-in reader check in Chat: review a mapping learned from a practice site, apply it, refresh in a cold isolated browser, then undo. It does not connect a real account or change production reader behavior.
+
 - Hosted Voice opens its existing provider connection through the same durable on-device Mind plan as Chat and Home. The existing microphone and provider grants still apply; speech and transcripts never enter the plan.
 
 - The Mind now learns when routine source updates are uneventful. It spaces out those background checks after repeated no-change results and resets after useful work. Foreground, timed routines, config, and arrivals keep their own scheduling; live Home content still uses the immediate local path.

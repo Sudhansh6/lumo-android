@@ -29,13 +29,15 @@ internal object SourceProfileProbe {
     const val BOOT = "fixture-boot"
     const val COMMAND = 1
     const val REPLY = 2
-    enum class Step { SEED, CHECK, EMPTY, ERASE, AUTHOR, CHECK_FOREIGN }
+    enum class Step { SEED, CHECK, EMPTY, ERASE, AUTHOR, CHECK_FOREIGN, PREVIEW, APPLY, REFRESH, UNDO, REMOVED }
     enum class Phase(val directorySlot: Int, val directoryStep: Step) {
         DIRECTORY_A_SEED(0, Step.SEED), DIRECTORY_B_SEED(1, Step.SEED),
         DIRECTORY_A_CHECK(0, Step.CHECK), DIRECTORY_B_CHECK(1, Step.CHECK),
         DIRECTORY_RELINK(2, Step.EMPTY), DIRECTORY_A_ERASE(0, Step.ERASE),
         DIRECTORY_B_ERASE(1, Step.ERASE), DIRECTORY_A_EMPTY(0, Step.EMPTY), DIRECTORY_B_EMPTY(1, Step.EMPTY),
         DIRECTORY_B_FOREIGN(1, Step.CHECK_FOREIGN), DIRECTORY_A_AUTHOR(0, Step.AUTHOR),
+        LIFECYCLE_PREVIEW(0, Step.PREVIEW), LIFECYCLE_APPLY(0, Step.APPLY),
+        LIFECYCLE_REFRESH(0, Step.REFRESH), LIFECYCLE_UNDO(0, Step.UNDO), LIFECYCLE_REMOVED(0, Step.REMOVED),
     }
     enum class Outcome { OK, FAILED }
     data class Reply(val outcome: Outcome, val boot: String)
@@ -59,6 +61,66 @@ internal object SourceProfileProbe {
         if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
             return "The Mind couldn’t finish the synthetic reader check."
         return result
+    }
+
+    enum class Lifecycle(val command: String, val phase: Phase) {
+        REVIEW("review synthetic reader", Phase.LIFECYCLE_PREVIEW),
+        APPLY("apply synthetic reader", Phase.LIFECYCLE_APPLY),
+        REFRESH("refresh synthetic reader", Phase.LIFECYCLE_REFRESH),
+        UNDO("undo synthetic reader", Phase.LIFECYCLE_UNDO),
+    }
+
+    fun lifecycleRequest(text: String): Lifecycle? = text.takeIf { it.length < 80 }
+        ?.trim()?.trimEnd('?', '!', '.')?.lowercase(Locale.ROOT)?.let { value ->
+            Lifecycle.entries.singleOrNull { it.command == value }
+        }
+
+    suspend fun lifecycle(context: Context, action: Lifecycle): String = one.withLock {
+        val app = context.applicationContext
+        if (app.phoneLocked() || TestData.shown(app)) return "Unlock the phone to check the synthetic reader."
+        val prefs = app.getSharedPreferences("synthetic_reader_lifecycle", Context.MODE_PRIVATE)
+        val previous = withContext(Dispatchers.IO) { prefs.getString(RUN, null) }
+        if (previous != null && SourceProfileScope.fixture(previous) == null) return "The synthetic check couldn’t be resumed."
+        if (previous == null && action != Lifecycle.REVIEW) return "No synthetic reader is saved or awaiting review."
+        if (previous != null && action == Lifecycle.REVIEW)
+            return "A synthetic reader check is already open. Run “undo synthetic reader” before starting another."
+        val id = previous ?: UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        val job = MindSourceJobs.Job(UUID.randomUUID(), now, now)
+        if (MindDeviceRuntime.localJobStep(app, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
+            MindCompanionWire.Outcome.RUN_LOCAL) return "The Mind couldn’t start the synthetic check."
+
+        val boots = hashSetOf<String>()
+        suspend fun cold(phase: Phase): Boolean {
+            val outcome = step(app, id, phase)
+            delay(750)
+            return !app.phoneLocked() && outcome != null && outcome.outcome == Outcome.OK && boots.add(outcome.boot)
+        }
+        suspend fun prepare(): Boolean = withContext(Dispatchers.IO) {
+            prefs.edit().putString(RUN, id).commit()
+        } && cold(Phase.DIRECTORY_A_SEED)
+        // Undo is also a recovery path after a crash before a draft was written or after it was removed.
+        val success = when (action) {
+            Lifecycle.REVIEW -> prepare() && cold(action.phase)
+            Lifecycle.APPLY, Lifecycle.REFRESH -> cold(action.phase)
+            Lifecycle.UNDO -> {
+                val removed = cold(action.phase)
+                val verified = cold(Phase.LIFECYCLE_REMOVED)
+                // Erase only this run's synthetic directory, even if interrupted before authorization.
+                val cleaned = cold(Phase.DIRECTORY_A_ERASE) && cold(Phase.DIRECTORY_A_EMPTY)
+                cleaned && withContext(Dispatchers.IO) { prefs.edit().remove(RUN).commit() } && (removed || verified)
+            }
+        }
+        val done = if (success) MindCompanionWire.Kind.SOURCE_SYNCED else MindCompanionWire.Kind.SOURCE_FAILED
+        if (MindDeviceRuntime.localJobStep(app, job.frame(done, System.currentTimeMillis()))?.name != done.name)
+            return "The Mind couldn’t finish recording the synthetic check. You can run “undo synthetic reader” to clean up."
+        if (!success) return "The synthetic reader check didn’t pass. Apply must finish before refresh. You can run “undo synthetic reader” to clean up."
+        when (action) {
+            Lifecycle.REVIEW -> "Synthetic reader ready for review. It found 3 practice records and matched 4 new ones. Nothing is active yet. Run “apply synthetic reader” to save it, or “undo synthetic reader” to discard it."
+            Lifecycle.APPLY -> "Synthetic reader saved locally. Run “refresh synthetic reader” to use it in a fresh browser process."
+            Lifecycle.REFRESH -> "Saved synthetic reader found 4 new practice records after a cold browser restart. No model or real account was used."
+            Lifecycle.UNDO -> "Synthetic reader removed. A fresh browser confirmed cleanup. No real accounts were opened."
+        }
     }
 
     private const val READER_OK = "Synthetic signed-in reader passed locally:"
