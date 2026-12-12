@@ -5,19 +5,41 @@
   if (!config || typeof config.url !== 'string' || !['discover', 'verify', 'read'].includes(config.mode)) return null;
   let url, source;
   try { url = new URL(config.url); source = new URL(config.source || config.url); } catch (_) { return null; }
-  const frame = url.href === 'https://lumo-reader.invalid/snapshot' &&
-    globalThis.location.href === url.href && location.href === 'about:srcdoc';
-  if (url.protocol !== 'https:' || url.username || url.password || (!frame && url.href !== location.href) ||
-      document.readyState === 'loading' || source.protocol !== 'https:' || source.username || source.password ||
+  // HTML is parsed into inert template contents. No foreign node is ever attached to the document.
+  const markup = typeof LUMO_PUBLIC_HTML === 'string' ? LUMO_PUBLIC_HTML : null;
+  let evidence = document;
+  if (markup !== null) {
+    if (url.href !== 'https://lumo-reader.invalid/snapshot' || !document.getElementById('lumo-reader-proof') ||
+        markup.length < 1 || markup.length > 163840) return null;
+    const template = document.createElement('template');
+    template.innerHTML = markup;
+    evidence = template.content;
+    // Static mode cannot confirm CSS-hidden membership when an inline sheet hides rows.
+    if ([...evidence.querySelectorAll('style')].some(el =>
+      /(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0\b)/i.test(el.textContent))) return null;
+  } else if (url.href !== location.href) return null;
+  if (url.protocol !== 'https:' || url.username || url.password || document.readyState === 'loading' ||
+      source.protocol !== 'https:' || source.username || source.password ||
       (source.href !== url.href && url.href !== 'https://lumo-reader.invalid/snapshot')) return null;
-  if ([...document.querySelectorAll('input[type=password]')].some(el => el.getClientRects().length > 0)) return null;
+  if ([...evidence.querySelectorAll('input[type=password]')]
+      .some(el => markup !== null || el.getClientRects().length > 0)) return null;
   const tagPattern = /^[a-z][a-z0-9-]{0,23}$/;
   const classPattern = /^[a-zA-Z_][a-zA-Z0-9_-]{0,23}$/;
   const oneSelector = /^(?:[a-z][a-z0-9-]{0,23}|\.[a-zA-Z_][a-zA-Z0-9_-]{0,23})$/;
   const rowSelector = /^(?:main |article |section )?(?:[a-z][a-z0-9-]{0,23}|\.[a-zA-Z_][a-zA-Z0-9_-]{0,23})$/;
   const blocked = 'header,footer,nav,aside,form,[role=navigation],[aria-hidden=true],[inert],[hidden]';
-  const presented = el => !!el && Array.from(el.getClientRects()).some(r => r.width > 0 && r.height > 0) &&
-    !el.closest(blocked) && getComputedStyle(el).visibility === 'visible';
+  const presented = el => {
+    if (!el || el.closest(blocked)) return false;
+    if (markup === null) return Array.from(el.getClientRects()).some(r => r.width > 0 && r.height > 0) &&
+      getComputedStyle(el).visibility === 'visible';
+    for (let current = el; current; current = current.parentElement) {
+      const text = current.getAttribute('style') || '';
+      const style = text.replace(/\/\*[\s\S]*?\*\//g, '').toLowerCase();
+      if (style.includes('\\') ||
+          /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0+)?)(?:\s*!important)?\s*(?:;|$)/.test(style)) return false;
+    }
+    return true;
+  };
   const selectors = el => {
     const tag = el.tagName.toLowerCase();
     // No dynamic IDs, attributes, text, URLs, wildcard or nested selectors. Bounded semantic tokens only.
@@ -38,7 +60,7 @@
   function verify(mapping, records = false) {
     if (!mapping || !rowSelector.test(mapping.row || '') || !oneSelector.test(mapping.title || '') ||
         !oneSelector.test(mapping.link || '') || mapping.preview || mapping.time) return null;
-    const rows = [...document.querySelectorAll(mapping.row)];
+    const rows = [...evidence.querySelectorAll(mapping.row)];
     if (rows.length < 3 || rows.length > 50 || rows.some(el => !presented(el))) return null;
     let parent;
     const extracted = [];
@@ -67,13 +89,13 @@
     return verified ? {version: 1, verified} : null;
   }
 
-  const root = document.querySelector('main') || document.body;
-  if (!root || !presented(root)) return null;
+  const root = evidence.querySelector('main') || (markup === null ? document.body : evidence);
+  if (!root || (root.nodeType === 1 && !presented(root))) return null;
   const groups = [root, ...Array.from(root.querySelectorAll('ul,ol,section,article,div')).slice(0, 140)];
   const proposals = [];
   const tested = new Set();
   for (const group of groups) {
-    if (!presented(group) || group.children.length < 3 || group.children.length > 50) continue;
+    if ((group.nodeType === 1 && !presented(group)) || group.children.length < 3 || group.children.length > 50) continue;
     const entries = [...group.children];
     if (entries.some(el => !presented(el))) continue;
     const first = entries[0];
@@ -89,7 +111,7 @@
       if (tested.size > 48) return null;
       const size = verify(primary);
       if (size !== entries.length) continue;
-      const set = [...document.querySelectorAll(row)];
+      const set = [...evidence.querySelectorAll(row)];
       if (set.every(el => el.parentElement === group)) proposals.push({primary, group, count: size});
     }
   }

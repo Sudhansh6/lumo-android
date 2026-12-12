@@ -77,7 +77,7 @@ class ReaderBrowserService : Service() {
         android.webkit.CookieManager.getInstance().setAcceptCookie(false)
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame || request.url.toString() != "about:srcdoc"
+                true
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
                 WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
@@ -87,43 +87,35 @@ class ReaderBrowserService : Service() {
                 return true
             }
         }
-        // Do not start an HTTPS request merely to intercept it. Android Q can reject that request
-        // before the interceptor runs with network loads blocked. The browser gets local bytes,
-        // and the original page is an escaped attribute of a no-scripts sandbox, not top-level HTML.
-        val content = android.text.TextUtils.htmlEncode(html)
-        view.loadDataWithBaseURL(SNAPSHOT, """<!doctype html><meta charset="utf-8">
-            <meta http-equiv="Content-Security-Policy" content="$csp">
-            <meta http-equiv="x-dns-prefetch-control" content="off">
-            <iframe id="evidence" sandbox="allow-same-origin" referrerpolicy="no-referrer"
-                style="width:100%;height:100vh;border:0" srcdoc="$content"></iframe>
-        """.trimIndent(), "text/html", "UTF-8", null)
-        awaitSnapshot(view, url, script, reader)
+        // Only an app-owned inert root is navigated to. Untrusted bytes are never a page, frame,
+        // script argument, or URL until base64-decoded inside the packaged probe's inert template.
+        val shell = """<!doctype html><meta charset="utf-8">
+            <meta http-equiv="Content-Security-Policy" content="$csp"><div id="lumo-reader-proof"></div>"""
+        val data = android.util.Base64.encodeToString(shell.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val evidence = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        view.loadData(data, "text/html", "base64")
+        awaitSnapshot(view, url, script, reader, evidence)
     }
 
-    private fun awaitSnapshot(view: WebView, url: String, script: String, reader: AuthoredConnector?) {
+    private fun awaitSnapshot(view: WebView, url: String, script: String, reader: AuthoredConnector?, evidence: String) {
         if (view !== web) return
         if (phoneLocked()) { fail(Problem.LOCKED); return }
-        val ready = """(() => globalThis.location.href==='$SNAPSHOT' &&
-            document.getElementById('evidence')?.contentDocument?.URL==='about:srcdoc' &&
-            document.getElementById('evidence').contentDocument.readyState==='complete')()"""
+        val ready = "Boolean(document.getElementById('lumo-reader-proof')) && document.readyState !== 'loading'"
         view.evaluateJavascript(ready) { result ->
             if (view !== web) return@evaluateJavascript
             if (result != "true") {
-                main.postDelayed({ awaitSnapshot(view, url, script, reader) }, 120)
-            } else runProbe(view, url, script, reader)
+                main.postDelayed({ awaitSnapshot(view, url, script, reader, evidence) }, 120)
+            } else runProbe(view, url, script, reader, evidence)
         }
     }
 
-    private fun runProbe(view: WebView, url: String, script: String, reader: AuthoredConnector?) {
+    private fun runProbe(view: WebView, url: String, script: String, reader: AuthoredConnector?, evidence: String) {
         fun evaluate(mode: String, fields: ConnectorFields? = null, callback: (String?) -> Unit) {
             val recipe = fields?.let { Json.encodeToString(ConnectorFields.serializer(), it) } ?: "null"
             val address = JSONObject.quote(SNAPSHOT)
             val source = JSONObject.quote(url)
             val invocation = """(() => {
-                const frame = globalThis.document.getElementById('evidence');
-                const page = frame?.contentWindow;
-                if (!page || page.location.href !== 'about:srcdoc') return null;
-                const document = page.document, location = page.location, getComputedStyle = page.getComputedStyle.bind(page);
+                const LUMO_PUBLIC_HTML = new TextDecoder().decode(Uint8Array.from(atob('$evidence'), c => c.charCodeAt(0)));
                 const LUMO_DISCOVERY = {url:$address,source:$source,mode:'$mode',recipe:$recipe};
                 return $script;})()"""
             view.evaluateJavascript(invocation) {

@@ -1,1 +1,1 @@
-default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'self' about:; object-src 'none'
+default-src 'none'; script-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'

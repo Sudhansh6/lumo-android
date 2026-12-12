@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless synthetic test for browser-derived, not supplied, reader recipes."""
 import argparse
-import html
+import base64
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -95,38 +95,29 @@ with sync_playwright() as pw:
                                                recipe=observed["recipe"]["primary"])) + ";\n"+candidate
     ) is None
     assert requested == [snapshot], requested
-    # Exercise the exact Android local-byte document shape: inherited CSP, an
-    # escaped no-scripts iframe, and a probe scoped to the child DOM.
+    # The production renderer navigates only to a trusted data: shell. App-provided
+    # bytes are inspected in inert template contents and never appear in its DOM.
     local = browser.new_page()
     local_fetches = []
     csp = (assets / "snapshot.csp").read_text().strip()
-    html_attr = html.escape(hostile + page_of(["01","02","03"]), quote=True)
-    shell = f"""<!doctype html><meta charset="utf-8">
-       <meta http-equiv="Content-Security-Policy" content="{csp}">
-       <meta http-equiv="x-dns-prefetch-control" content="off">
-       <iframe id="evidence" sandbox="allow-same-origin" referrerpolicy="no-referrer"
-           style="width:100%;height:100vh;border:0" srcdoc="{html_attr}"></iframe>"""
-    def local_payload(route):
-        local_fetches.append(route.request.url)
-        if route.request.url == snapshot:
-            route.fulfill(status=200, content_type="text/html", body=shell)
-        else:
-            route.abort()
-    local.route("**/*", local_payload)
-    local.goto(snapshot)
-    def local_probe(mode, recipe=None):
+    shell = f'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{csp}"><div id="lumo-reader-proof"></div>'
+    local.route("**/*", lambda route: (local_fetches.append(route.request.url), route.abort()))
+    local.goto("data:text/html;base64," + base64.b64encode(shell.encode()).decode())
+    def local_probe(mode, recipe=None, markup=None):
         cfg = json.dumps(dict(mode=mode, url=snapshot, source=url, recipe=recipe))
+        evidence = base64.b64encode((markup or hostile + page_of(["01","02","03"])).encode()).decode()
         return local.evaluate(f"""(() => {{
-            const frame = globalThis.document.getElementById('evidence');
-            const page = frame?.contentWindow;
-            if (!page || page.location.href !== 'about:srcdoc') return null;
-            const document = page.document, location = page.location, getComputedStyle = page.getComputedStyle.bind(page);
+            const LUMO_PUBLIC_HTML = new TextDecoder().decode(Uint8Array.from(atob('{evidence}'), c => c.charCodeAt(0)));
             const LUMO_DISCOVERY = {cfg};
             return {candidate};}})()""")
-    assert local_probe("discover") == learned
-    assert local_probe("verify", learned["recipe"]["primary"])["verified"] == 3
-    assert len(local_probe("read", learned["recipe"]["primary"])["rows"]) == 3
-    assert not local.evaluate("Boolean(document.getElementById('evidence').contentWindow.probePwned)")
-    assert local_fetches == [snapshot], local_fetches
+    static_recipe = local_probe("discover")
+    assert static_recipe and static_recipe["verified"] == 3
+    assert local_probe("verify", static_recipe["recipe"]["primary"])["verified"] == 3
+    assert len(local_probe("read", static_recipe["recipe"]["primary"])["rows"]) == 3
+    assert local_probe("discover", markup=page_of(["01","02","bad"])) is None
+    assert local_probe("discover", markup=page_of(["01","02","03"]).replace('<article class="inventory-row">','<article class="inventory-row" style="display:none">',1)) is None
+    assert local_probe("discover", markup='<form><input type=password></form>'+page_of(["01","02","03"])) is None
+    assert not local.evaluate("Boolean(window.probePwned) || !!document.querySelector('article,img,iframe')")
+    assert local_fetches == [], local_fetches
     browser.close()
 print("Observed ordinary browser markup, derived selectors, proved held-out extraction, rejected wrong scopes and re-derived after layout change.")
