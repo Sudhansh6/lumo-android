@@ -49,11 +49,16 @@ internal object MindClient {
         }
     }
 
-    fun canHandle(text: String): Boolean = MindLocalCheckpoint.receiptQuery(text) || parse(text) != null
+    fun canHandle(text: String): Boolean = MindLocalCheckpoint.receiptQuery(text) ||
+        MindMemoryJobs.isReviewRequest(text) || parse(text) != null
 
     /** Caller must supply direct user input, never a model tool argument. */
     suspend fun handle(context: Context, text: String, focusActive: Boolean): String? {
         if (MindLocalCheckpoint.receiptQuery(text)) return if (focusActive) null else MindLocalCheckpoint.summary(context)
+        if (MindMemoryJobs.isReviewRequest(text)) {
+            if (focusActive) return "Open Home or Mind settings to review memories outside this Focus."
+            return MindMemoryJobs.requestFromClient(context)
+        }
         val request = parse(text) ?: return null
         if (focusActive) return if (request.explicitWebsite) "Open Home or Sources to refresh a linked website outside this Focus." else null
         if (context.phoneLocked() || TestData.shown(context)) return "Website refresh isn’t available here."

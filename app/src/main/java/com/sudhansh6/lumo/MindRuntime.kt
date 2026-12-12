@@ -172,7 +172,10 @@ object MindRuntime {
         }
     }
 
-    suspend fun setLearningPaused(context: Context, paused: Boolean) = change(context, Unit) { MindFiles.setPaused(it, paused) }
+    suspend fun setLearningPaused(context: Context, paused: Boolean) = change(context, Unit) {
+        if (paused && !MindFiles.learningPaused(it)) MindMemoryJobs.revoke(context)
+        MindFiles.setPaused(it, paused)
+    }
     suspend fun forgetSource(context: Context, source: MindSource): Int = change(context, 0) { files ->
         val calendar = if (source == MindSource.CALENDAR) ContextStore.calendarEventIds(context) else null
         val removed = MindFiles.forgetSourceIds(files, source, calendarIds = calendar)
@@ -216,14 +219,12 @@ object MindRuntime {
     suspend fun confirmSkill(context: Context, id: String): Boolean = change(context, false) { MindSkills.approve(MindFiles.readyRoot(it), id) }
     suspend fun editSkillTitle(context: Context, id: String, title: String): Boolean = change(context, false) { MindSkills.rename(MindFiles.readyRoot(it), id, title) }
 
-    internal suspend fun consolidateNow(context: Context): String = if (!unlocked(context)) "Unlock your phone to review memories."
-        else review(context)?.receipt() ?: "Review couldn’t finish."
+    internal suspend fun consolidateNow(context: Context): String = MindMemoryJobs.requestFromClient(context)
 
-    internal suspend fun curate(context: Context): Boolean = review(context) != null
-
-    private suspend fun review(context: Context): MindConsolidation? = withContext(Dispatchers.IO) {
+    internal suspend fun reviewForJob(context: Context, epoch: Long): MindConsolidation? = withContext(Dispatchers.IO) {
         mutations.withLock {
-            if (MindFiles.learningPaused(context.filesDir)) return@withLock MindConsolidation(emptyMap(), null)
+            if (!unlocked(context) || MindFiles.learningPaused(context.filesDir) ||
+                MindMemoryJobs.epoch(context) != epoch) return@withLock null
             curatorRunning = true
             refresh()
             try { safely { MindLearning.curate(context) } }
@@ -322,5 +323,5 @@ object MindRuntime {
 }
 
 class MindCuratorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = if (MindRuntime.curate(applicationContext)) Result.success() else Result.retry()
+    override suspend fun doWork(): Result = if (MindMemoryJobs.enqueueNightly(applicationContext)) Result.success() else Result.retry()
 }

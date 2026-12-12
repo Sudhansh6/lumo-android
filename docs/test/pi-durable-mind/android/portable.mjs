@@ -46,7 +46,8 @@ const LocalJobs = defineDoc({
 const JOB_AGE=86_400_000, JOB_LIMIT=128;
 const localJobProtocols = Object.freeze({
   SOURCE_JOB:{begin:'SOURCE_BEGIN',end:new Set(['SOURCE_SYNCED','SOURCE_BLOCKED','SOURCE_FAILED','SOURCE_SKIPPED'])},
-  HOME_JOB:{begin:'HOME_BEGIN',end:new Set(['HOME_APPLIED','HOME_SUPERSEDED'])}
+  HOME_JOB:{begin:'HOME_BEGIN',end:new Set(['HOME_APPLIED','HOME_SUPERSEDED'])},
+  MEMORY_JOB:{begin:'MEMORY_BEGIN',end:new Set(['MEMORY_REVIEWED','MEMORY_SKIPPED'])}
 });
 async function localJobStep(mind,frame,job,protocol) {
   const code = await mind.commit(async tx => {
@@ -61,11 +62,11 @@ async function localJobStep(mind,frame,job,protocol) {
       if (row) return row.phase;
       // Home owns one serial Android ledger. Retire its previous terminal before starting the next
       // without evicting, or consuming the separate budget for, the manual website jobs.
-      if (job.purpose === 'HOME_JOB') {
-        for (const [id,old] of Object.entries(jobs)) if (old.purpose === 'HOME_JOB' && old.phase !== 'RUN_LOCAL') delete jobs[id];
+      if (job.purpose !== 'SOURCE_JOB') {
+        for (const [id,old] of Object.entries(jobs)) if (old.purpose === job.purpose && old.phase !== 'RUN_LOCAL') delete jobs[id];
       }
       const inLane = Object.values(jobs).filter(entry => (entry.purpose ?? 'SOURCE_JOB') === job.purpose).length;
-      if (inLane >= (job.purpose === 'HOME_JOB' ? 8 : JOB_LIMIT)) return null;
+      if (inLane >= (job.purpose === 'SOURCE_JOB' ? JOB_LIMIT : 8)) return null;
       jobs[job.occurrence]={created:job.revision,phase:'RUN_LOCAL',purpose:job.purpose};
       return 'RUN_LOCAL';
     }

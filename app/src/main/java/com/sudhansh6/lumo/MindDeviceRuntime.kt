@@ -37,7 +37,7 @@ internal object MindDeviceRuntime {
     fun ttl(wake: MindCompanionWire.Wake): Long =
         when (wake.purpose) {
             MindCompanionWire.Purpose.APP_WORK -> MindWorkContract.TTL_MS
-            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB -> LocalMindJob.TRANSPORT_TTL
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB -> LocalMindJob.TRANSPORT_TTL
             else -> CHECK_TTL_MS
         }
 
@@ -83,6 +83,29 @@ internal object MindDeviceRuntime {
         if (oldReceipt == null) "The Mind completed a local persistence check. No network or paid model was used."
         else if (oldBoot != null && oldBoot != result.boot) "The Mind recovered the same result after restarting. No duplicate work or network call."
         else "The Mind returned the same local result. No duplicate work or network call."
+    }
+
+    /** Keep the private WebView alive only for the current bounded local job. Commands still
+     * go through the locked and validated individual handshakes, not this lifetime binding. */
+    suspend fun <T> withLocalLease(context: Context, block: suspend () -> T): T {
+        val app = context.applicationContext
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) = Unit
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+        }
+        var bound = false
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                bound = !app.phoneLocked() && runCatching {
+                    app.bindService(Intent(app, MindDeviceService::class.java), connection, Context.BIND_AUTO_CREATE)
+                }.getOrDefault(false)
+            }
+            return block()
+        } finally {
+            if (bound) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) {
+                runCatching { app.unbindService(connection) }
+            }
+        }
     }
 
     /** The admitted frame is bounded and contains no user text, source ID or permission. */
@@ -159,7 +182,7 @@ class MindDeviceService : Service() {
             MindCompanionWire.Purpose.APP_WORK ->
                 wake.scope.generation == MindDeviceRuntime.WORK_GENERATION &&
                     wake.expiry in (now + 1)..(now + MindWorkContract.TTL_MS)
-            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB -> LocalMindJob.accepts(wake, now)
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB -> LocalMindJob.accepts(wake, now)
             else -> false
         }
         if (waiting != null || phoneLocked() || wake == null || !permitted) {

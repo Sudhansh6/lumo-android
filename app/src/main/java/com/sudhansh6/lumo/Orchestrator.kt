@@ -259,6 +259,7 @@ object OrchestratorRuntime {
             started = true
             val ledger = LauncherMaintenance(File(app.filesDir, "agents"))
             val wakes = Channel<Unit>(Channel.CONFLATED)
+            val budget = HomeWakeBudget()
             fun request(reason: LauncherWake) {
                 try {
                     ledger.request(reason)
@@ -273,14 +274,22 @@ object OrchestratorRuntime {
                     delay(250) // Startup and source bursts become one reconciliation, not one call per post.
                     while (true) {
                         try {
-                            val result = ledger.runInMind(UiConfigStore.shared(app.filesDir),
-                                unlocked = { !app.phoneLocked() }, now = System::currentTimeMillis,
-                                step = { MindDeviceRuntime.localJobStep(app, it) }) { snapshot, reasons ->
-                                if (reasons.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK }) {
-                                    AuthoredConnectors.reconcile(app, snapshot.config)
-                                    MessageReaders.reconcile(app, snapshot.config)
+                            val state = ledger.state()
+                            if (state.generation == state.completed || app.phoneLocked()) break
+                            val reasons = state.active?.reasons ?: state.reasons
+                            delay(budget.waitFor(reasons, android.os.SystemClock.elapsedRealtime()))
+                            if (app.phoneLocked()) break
+                            budget.started(android.os.SystemClock.elapsedRealtime())
+                            val result = MindDeviceRuntime.withLocalLease(app) {
+                                ledger.runInMind(UiConfigStore.shared(app.filesDir),
+                                    unlocked = { !app.phoneLocked() }, now = System::currentTimeMillis,
+                                    step = { MindDeviceRuntime.localJobStep(app, it) }) { snapshot, batch ->
+                                    if (batch.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK }) {
+                                        AuthoredConnectors.reconcile(app, snapshot.config)
+                                        MessageReaders.reconcile(app, snapshot.config)
+                                    }
+                                    HomeRefresh.reconcile(app, snapshot.config, batch)
                                 }
-                                HomeRefresh.reconcile(app, snapshot.config, reasons)
                             }
                             if (result != LauncherMaintenance.Progress.ADVANCED) break
                         } catch (cancelled: CancellationException) {
@@ -295,7 +304,10 @@ object OrchestratorRuntime {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 LumoBus.events.collect { rawEvent ->
                     val context = this@OrchestratorRuntime.context ?: return@collect
-                    LauncherWake.from(rawEvent.type)?.let(::request)
+                    if (budget.shouldSignal(rawEvent.type, android.os.SystemClock.elapsedRealtime()))
+                        LauncherWake.from(rawEvent.type)?.let(::request)
+                    if (rawEvent.type == "screen.on" || rawEvent.type == "screen.changed" && !context.phoneLocked())
+                        wakes.trySend(Unit) // Reconsider an already queued job; do not invent another clock event.
                     MindRuntime.recordEvent(context, rawEvent.type, rawEvent.at)
                     val event = when (rawEvent.type) {
                         "note.saved", "note.edited" -> enrichNoteEvent(context, rawEvent)
