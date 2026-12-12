@@ -37,7 +37,7 @@ internal object MindDeviceRuntime {
     fun ttl(wake: MindCompanionWire.Wake): Long =
         when (wake.purpose) {
             MindCompanionWire.Purpose.APP_WORK -> MindWorkContract.TTL_MS
-            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB -> LocalMindJob.TRANSPORT_TTL
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB, MindCompanionWire.Purpose.REASON_JOB -> LocalMindJob.TRANSPORT_TTL
             else -> CHECK_TTL_MS
         }
 
@@ -182,7 +182,7 @@ class MindDeviceService : Service() {
             MindCompanionWire.Purpose.APP_WORK ->
                 wake.scope.generation == MindDeviceRuntime.WORK_GENERATION &&
                     wake.expiry in (now + 1)..(now + MindWorkContract.TTL_MS)
-            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB -> LocalMindJob.accepts(wake, now)
+            MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB, MindCompanionWire.Purpose.REASON_JOB -> LocalMindJob.accepts(wake, now)
             else -> false
         }
         if (waiting != null || phoneLocked() || wake == null || !permitted) {

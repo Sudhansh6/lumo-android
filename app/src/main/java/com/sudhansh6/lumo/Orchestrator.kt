@@ -288,7 +288,9 @@ object OrchestratorRuntime {
                                         AuthoredConnectors.reconcile(app, snapshot.config)
                                         MessageReaders.reconcile(app, snapshot.config)
                                     }
-                                    HomeRefresh.reconcile(app, snapshot.config, batch)
+                                    val active = checkNotNull(ledger.state().active)
+                                    HomeRefresh.reconcile(app, snapshot.config, batch,
+                                        MindReasoning.backgroundPlan(active.id, active.created))
                                 }
                             }
                             if (result != LauncherMaintenance.Progress.ADVANCED) break
@@ -476,10 +478,15 @@ class AgentWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 val action = ActionPolicy.HOME_VIEW_UPDATE
                 if (ActionPolicy.decide(action) == ActionDisposition.APPROVE) {
                     OrchestratorStore.propose(files, skill, "Refresh Home", "Refresh the generated home view.", action)
-                } else when (BrainRunner.run(applicationContext, inputData.getBoolean("ensure_fresh", false), OrchestratorRuntime.viewPriority(inputData))) {
-                    BrainRunStatus.UPDATED -> AgentOutcomeStore.record(files, action, skill, "Updated Home", "Refreshed the generated view from current context.", "home-view", listOf("view.json", "view/current.json", "view/current.html"))
-                    BrainRunStatus.SKIPPED -> Unit
-                    BrainRunStatus.KEPT_LAST_GOOD -> error("Kept the previous Home view")
+                } else {
+                    val priority = OrchestratorRuntime.viewPriority(inputData)
+                    val origin = homeUsageTag(priority).origin
+                    when (BrainRunner.run(applicationContext, inputData.getBoolean("ensure_fresh", false), priority, origin,
+                        reasoningPlan = MindReasoning.workerPlan(applicationContext, id, runAttemptCount, origin))) {
+                        BrainRunStatus.UPDATED -> AgentOutcomeStore.record(files, action, skill, "Updated Home", "Refreshed the generated view from current context.", "home-view", listOf("view.json", "view/current.json", "view/current.html"))
+                        BrainRunStatus.SKIPPED -> Unit
+                        BrainRunStatus.KEPT_LAST_GOOD -> error("Kept the previous Home view")
+                    }
                 }
             }
         }

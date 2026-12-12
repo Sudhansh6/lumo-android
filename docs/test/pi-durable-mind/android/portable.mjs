@@ -76,6 +76,37 @@ async function localJobStep(mind,frame,job,protocol) {
   },ctx);
   return code ? ['NEW','LM1','R',job.occurrence,job.generation,job.revision,job.expiry,code].join('|') : null;
 }
+// Only this durable transaction may release a provider stage. The caller never receives a
+// second permit for the same plan, even if the original IPC reply or provider result was lost.
+const reasoningStarts = new Set(['REASON_CHAT','REASON_REPAIR','REASON_HOME_MANUAL','REASON_HOME_AUTO']);
+async function reasonJobStep(mind,frame,job) {
+  const code=await mind.commit(async tx => {
+    const now=Date.now();
+    if (!parseWake(frame,now)) return null;
+    const {jobs}=await tx.doc(LocalJobs,mind.id);
+    for (const [id,row] of Object.entries(jobs))
+      if (row.purpose === 'REASON_JOB' && now-row.created >= 600_000) delete jobs[id];
+    const row=jobs[job.occurrence];
+    if (row && (row.purpose !== job.purpose || row.created !== job.revision)) return null;
+    if (reasoningStarts.has(job.kind)) {
+      if (row) return 'REASON_WITHHELD';
+      const recent=Object.values(jobs).filter(x => x.purpose === 'REASON_JOB');
+      if (recent.length >= 256) return 'REASON_WITHHELD';
+      // A restart must not amplify a background Home job with an unknown provider outcome.
+      // Foreground, explicitly requested work keeps its existing native limits.
+      if (job.kind === 'REASON_HOME_AUTO' && recent.some(x =>
+        x.stage === 'REASON_HOME_AUTO' && x.phase === 'claimed' && now-x.created < 120_000))
+        return 'REASON_WITHHELD';
+      jobs[job.occurrence]={created:job.revision,purpose:job.purpose,stage:job.kind,phase:'claimed'};
+      return 'REASON_PERMIT';
+    }
+    if (!row || !['REASON_RETURNED','REASON_INTERRUPTED'].includes(job.kind)) return null;
+    if (row.phase!=='claimed' && row.phase!==job.kind) return null;
+    row.phase=job.kind;
+    return row.phase;
+  },ctx);
+  return code ? ['NEW','LM1','R',job.occurrence,job.generation,job.revision,job.expiry,code].join('|') : null;
+}
 async function init() {
   const db = await openReceipts();
   const storage = await IndexedDbStorage.open('lumo-pi-harness-v1');
@@ -93,6 +124,7 @@ export async function lumoPiWake(frame,generation,revision) {
     const {db,mind} = await (ready ??= init());
     if (!parseWake(frame,Date.now())) return null;
     const {occurrence,expiry,purpose} = first;
+    if (purpose === 'REASON_JOB') return reasonJobStep(mind,frame,first);
     if (Object.hasOwn(localJobProtocols,purpose)) return localJobStep(mind,frame,first,localJobProtocols[purpose]);
     const prior = await receipts(db,(store,keys,values) => {
       let previous, count = 0;

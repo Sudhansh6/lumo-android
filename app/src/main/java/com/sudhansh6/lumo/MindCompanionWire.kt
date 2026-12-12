@@ -6,10 +6,10 @@ internal object MindCompanionWire {
     private const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
     private val uuid = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
-    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW, APP_WORK, SOURCE_JOB, HOME_JOB, MEMORY_JOB }
-    enum class Kind { NOTICE, NONE, HOME_REVIEW, SOURCE_REFRESH, CHAT_EDIT, SOURCE_BEGIN, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_BEGIN, HOME_APPLIED, HOME_SUPERSEDED, MEMORY_BEGIN, MEMORY_REVIEWED, MEMORY_SKIPPED }
+    enum class Purpose { NATIVE_NOTICE_REVIEW, RECIPE_HEALTH_REVIEW, APP_WORK, SOURCE_JOB, HOME_JOB, MEMORY_JOB, REASON_JOB }
+    enum class Kind { NOTICE, NONE, HOME_REVIEW, SOURCE_REFRESH, CHAT_EDIT, SOURCE_BEGIN, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_BEGIN, HOME_APPLIED, HOME_SUPERSEDED, MEMORY_BEGIN, MEMORY_REVIEWED, MEMORY_SKIPPED, REASON_CHAT, REASON_REPAIR, REASON_HOME_MANUAL, REASON_HOME_AUTO, REASON_RETURNED, REASON_INTERRUPTED }
     enum class Freshness { FRESH, UNKNOWN }
-    enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE, RUN_LOCAL, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_APPLIED, HOME_SUPERSEDED, MEMORY_REVIEWED, MEMORY_SKIPPED }
+    enum class Outcome { EVALUATED, NEEDS_REVIEW, NO_CHANGE, RUN_LOCAL, SOURCE_SYNCED, SOURCE_BLOCKED, SOURCE_FAILED, SOURCE_SKIPPED, HOME_APPLIED, HOME_SUPERSEDED, MEMORY_REVIEWED, MEMORY_SKIPPED, REASON_PERMIT, REASON_WITHHELD, REASON_RETURNED, REASON_INTERRUPTED }
 
     private val sourceJobKinds = setOf(Kind.SOURCE_BEGIN, Kind.SOURCE_SYNCED, Kind.SOURCE_BLOCKED,
         Kind.SOURCE_FAILED, Kind.SOURCE_SKIPPED)
@@ -17,6 +17,9 @@ internal object MindCompanionWire {
     private val homeJobKinds = setOf(Kind.HOME_BEGIN, Kind.HOME_APPLIED, Kind.HOME_SUPERSEDED)
 
     private val memoryJobKinds = setOf(Kind.MEMORY_BEGIN, Kind.MEMORY_REVIEWED, Kind.MEMORY_SKIPPED)
+
+    private val reasonJobKinds = setOf(Kind.REASON_CHAT, Kind.REASON_REPAIR, Kind.REASON_HOME_MANUAL,
+        Kind.REASON_HOME_AUTO, Kind.REASON_RETURNED, Kind.REASON_INTERRUPTED)
 
     data class Scope(val generation: Long, val revision: Long)
     data class Wake(val occurrence: String, val scope: Scope, val expiry: Long, val purpose: Purpose, val kind: Kind, val freshness: Freshness)
@@ -45,6 +48,7 @@ internal object MindCompanionWire {
         if (purpose == Purpose.SOURCE_JOB && (kind !in sourceJobKinds || freshness != Freshness.FRESH)) return null
         if (purpose == Purpose.HOME_JOB && (kind !in homeJobKinds || freshness != Freshness.FRESH)) return null
         if (purpose == Purpose.MEMORY_JOB && (kind !in memoryJobKinds || freshness != Freshness.FRESH)) return null
+        if (purpose == Purpose.REASON_JOB && (kind !in reasonJobKinds || freshness != Freshness.FRESH)) return null
         return Wake(row[2], scope(row) ?: return null, number(row[5]) ?: return null, purpose, kind, freshness)
     }
 

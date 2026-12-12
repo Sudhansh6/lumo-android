@@ -66,8 +66,8 @@ const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
 const liveId = randomUUID();
 const liveFrame = `LM1|W|${liveId}|2|7|${expiry}|APP_WORK|HOME_REVIEW|FRESH`;
 const liveReceipt = `LM1|R|${liveId}|2|7|${expiry}|EVALUATED`;
-const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), created = Date.now();
-const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|${kind.startsWith('HOME')?'HOME_JOB':kind.startsWith('MEMORY')?'MEMORY_JOB':'SOURCE_JOB'}|${kind}|FRESH`;
+const jobId = randomUUID(), homeId=randomUUID(), memoryId=randomUUID(), chatPlan=randomUUID(), homePlan=randomUUID(), laterHome=randomUUID(), created = Date.now();
+const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|${kind.startsWith('REASON')?'REASON_JOB':kind.startsWith('HOME')?'HOME_JOB':kind.startsWith('MEMORY')?'MEMORY_JOB':'SOURCE_JOB'}|${kind}|FRESH`;
 const sourceStep = async (run, kind, job=jobId, time=created) => {
   const frame = jobFrame(kind,job,time);
   const reply = await wake(run,frame,3,time);
@@ -93,7 +93,13 @@ try {
     assert.equal(await sourceStep(run,'HOME_BEGIN',jobId),null);
     assert.equal(await sourceStep(run,'MEMORY_REVIEWED',memoryId),null);
     assert.equal(await sourceStep(run,'MEMORY_BEGIN',memoryId),'RUN_LOCAL'); // an occurrence cannot change capability
-    assert.equal(await count(run),2); // deterministic job is not a model submission
+    assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),null);
+    assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_PERMIT');
+    assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',homePlan),'REASON_PERMIT');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN',chatPlan),null);
+    assert.equal(await count(run),2); // plan transitions do not call a model
   }, 'SIGKILL');
   await browser(async run => {
     assert.equal(await wake(run,frame),'REPLAY|' + receipt);
@@ -110,6 +116,12 @@ try {
     assert.equal(await wake(run,frame.replace('NATIVE_NOTICE_REVIEW|NOTICE|FRESH','RECIPE_HEALTH_REVIEW|NONE|UNKNOWN')),null);
     const id2 = randomUUID();
     assert.equal(await wake(run,frame.replace(id,id2)),'NEW|' + receipt.replace(id,id2));
+    assert.equal(await sourceStep(run,'REASON_CHAT',chatPlan),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',homePlan),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_RETURNED',chatPlan),'REASON_RETURNED');
+    assert.equal(await sourceStep(run,'REASON_INTERRUPTED',homePlan),'REASON_INTERRUPTED');
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_PERMIT');
     assert.equal(await count(run),3);
   }, 'SIGKILL');
   await browser(async run => {
@@ -121,6 +133,10 @@ try {
     assert.equal(await sourceStep(run,'MEMORY_BEGIN',memoryId),'MEMORY_REVIEWED');
     assert.equal(await sourceStep(run,'MEMORY_SKIPPED',memoryId),null);
     assert.equal(await sourceStep(run,'SOURCE_BEGIN',randomUUID(),created-86_400_000),null);
+    assert.equal(await sourceStep(run,'REASON_HOME_AUTO',laterHome),'REASON_WITHHELD');
+    assert.equal(await sourceStep(run,'REASON_INTERRUPTED',chatPlan),null);
+    assert.equal(await sourceStep(run,'REASON_CHAT',randomUUID(),created-600_000),null);
+    assert.equal(await sourceStep(run,'REASON_HOME_MANUAL',randomUUID()),'REASON_PERMIT');
     assert.equal(await count(run),3);
   });
   assert.deepEqual(blocked.filter(path => path !== '/favicon.ico'), []);

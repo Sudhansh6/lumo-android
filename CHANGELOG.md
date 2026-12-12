@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Chat, preview repair, and Home use one durable Mind plan before an approved reasoning stage can call the existing provider. An interrupted plan cannot issue its permit again. Prompts, model output, and grants stay in the existing Android privacy pipeline; local actions do not start reasoning.
+
 - Chat and offline Voice can answer “what do you remember about …?” from the same current memory store used by the Mind’s curator, without a model call. Expired or deleted memories aren’t returned; a Focus can’t read the global memory store through this command.
 
 - Batch routine Home wakes and reuse the offline Mind process during an active job. Chat, offline Voice, Mind Learning, and the nightly schedule now share the real on-device memory review job. Learning pauses invalidate pending reviews; no new provider calls.

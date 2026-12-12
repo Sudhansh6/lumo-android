@@ -38,3 +38,9 @@ Routine Home signals are batched before admission and Android minute pulses are 
 ### Read the current shared memory locally
 
 Direct Chat and offline Voice questions about what the Mind remembers use a bounded local topic lookup over the authoritative active memory files. They don't export profiles, retrieved snippets, or even the query to a classifier or a reasoning provider. A Focus cannot widen into global memory. Forgetting and expiry take effect on the next lookup, even if a stale row remains in the broader search index. This establishes a reusable memory read for multiple clients; it is distinct from a general model's consent-gated context assembly.
+
+### Shared provider reasoning plan
+
+After the existing privacy preflight and typed local fast paths, ordinary Chat, its bounded preview repair, and Home's provider composition ask one Pi conversation to claim the specific provider stage. Only the initial transaction returns a permit; a timeout, renderer death, replay or duplicate denial never calls the provider again for that stage. Background Home derives the plan ID from the durable parent or WorkManager cycle. A separate automatic Home plan waits when a recent provider result is unknown. Android retains the existing Egress checks, configured providers, narrowly authorized continuation/repair and typed approval UI. Nothing about the user's prompt, sources, answer, credentials or grants enters the Pi plan. A returned callback means the existing provider code returned, not that its output was successful or a proposed change was applied.
+
+Synthetic checks should exercise both app-stage adapters, consent changing before the native provider call, lost start/completion acknowledgments, restart and rejected duplicate, no second paid call, independent source/memory jobs, and existing preview behavior. Do not use a live billed provider for engineering QA.

@@ -14,6 +14,7 @@ internal object AskPreviewRecovery {
         approve: suspend (String) -> GuardedText?,
         stillCurrent: suspend () -> Boolean,
         started: () -> Unit = {},
+        dispatch: suspend (suspend () -> Unit) -> Boolean = { run -> run(); true },
     ): AskPreviewTurn? {
         val author = turn.repairTool(issue) ?: return null
         val replay = turn.replay ?: return null
@@ -31,9 +32,11 @@ internal object AskPreviewRecovery {
                 }, approved),
             tools = listOf(author.tool),
         )
-        started()
         try {
-            provider.stream(repairRequest).collect { repaired.accept(it) }
+            if (!dispatch {
+                started()
+                provider.stream(repairRequest).collect { repaired.accept(it) }
+            }) return null
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

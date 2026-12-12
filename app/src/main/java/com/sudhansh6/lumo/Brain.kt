@@ -199,11 +199,11 @@ object BrainRunner {
     }
 
     internal suspend fun run(context: Context, ensureFresh: Boolean = false, priority: GeminiPriority = GeminiPriority.USER,
-                             origin: UsageOrigin? = null): BrainRunStatus {
+                             origin: UsageOrigin? = null, reasoningPlan: MindReasoning.Plan? = null): BrainRunStatus {
         val caller = origin ?: homeUsageTag(priority).origin
         val result = gate.run(caller) {
             try {
-                withContext(Dispatchers.IO) { compose(context, ensureFresh, priority, caller) }
+                withContext(Dispatchers.IO) { compose(context, ensureFresh, priority, caller, reasoningPlan) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
@@ -304,7 +304,8 @@ object BrainRunner {
         return readable.takeUnless { it != selected && it.none(inputs::contains) }
     }
 
-    private suspend fun compose(context: Context, ensureFresh: Boolean, priority: GeminiPriority, origin: UsageOrigin): BrainRunState {
+    private suspend fun compose(context: Context, ensureFresh: Boolean, priority: GeminiPriority, origin: UsageOrigin,
+                                reasoningPlan: MindReasoning.Plan?): BrainRunState {
         fun locked() = origin == UsageOrigin.USER && context.phoneLocked()
         if (locked()) return BrainRunState.LOCKED
         if (ActionPolicy.decide(ActionPolicy.HOME_VIEW_UPDATE) != ActionDisposition.AUTO) return BrainRunState.APPROVAL_REQUIRED
@@ -336,7 +337,17 @@ object BrainRunner {
         if (locked()) return BrainRunState.LOCKED
         val request = AiRequest("", BrainResponseParser.instructions, listOf(AiMessage.User(prompt)),
             sources = approved.sources, json = true, tag = homeUsageTag(priority))
-        val composed = HomeCompose.generate(routes, request, gate::detail)
+        val stage = MindReasoning.homeStage(origin)
+        val composed = when (val thought = MindReasoning.run(context, stage, approved.sources, plan = reasoningPlan,
+            stillCurrent = { ActionPolicy.decide(ActionPolicy.HOME_VIEW_UPDATE) == ActionDisposition.AUTO }) {
+            HomeCompose.generate(routes, request, gate::detail)
+        }) {
+            is MindReasoning.Result.Returned -> thought.value
+            MindReasoning.Result.Unavailable -> {
+                gate.detail("The local Mind couldn’t start the model. Home kept its current view.")
+                return BrainRunState.FAILED
+            }
+        }
         if (locked()) return BrainRunState.LOCKED
         val outcome = when (composed) {
             is HomeCompose.Result.Output -> {
@@ -365,9 +376,13 @@ object BrainRunner {
 }
 
 class BrainWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = when (BrainRunner.run(applicationContext, inputData.getBoolean("ensure_fresh", false))) {
-        BrainRunStatus.UPDATED, BrainRunStatus.SKIPPED -> Result.success()
-        BrainRunStatus.KEPT_LAST_GOOD -> Result.failure()
+    override suspend fun doWork(): Result {
+        val origin = homeUsageTag(GeminiPriority.USER).origin
+        return when (BrainRunner.run(applicationContext, inputData.getBoolean("ensure_fresh", false),
+            reasoningPlan = MindReasoning.workerPlan(applicationContext, id, runAttemptCount, origin))) {
+            BrainRunStatus.UPDATED, BrainRunStatus.SKIPPED -> Result.success()
+            BrainRunStatus.KEPT_LAST_GOOD -> Result.failure()
+        }
     }
 
     companion object {

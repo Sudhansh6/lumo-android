@@ -128,7 +128,7 @@ internal object HomeRefresh {
         return escalated
     }
 
-    suspend fun reconcile(context: Context, config: UiConfig, reasons: Set<LauncherWake>) {
+    suspend fun reconcile(context: Context, config: UiConfig, reasons: Set<LauncherWake>, reasoningPlan: MindReasoning.Plan) {
         val now = ZonedDateTime.now()
         val escalated = decideItems(context, now, config)
         val consent = SettingsStore.cloudConsent(context)
@@ -143,7 +143,7 @@ internal object HomeRefresh {
         if (elapsed < 15 * 60000 || !(escalated || LauncherWake.ARRIVAL in reasons || morning || slow || scheduled)) return
         // The attempt is the run: one that finds nothing approvable must not restart on every later source event.
         MemoryStore.updateSkillState(context) { it.copy(agentAt = System.currentTimeMillis()) }
-        BrainRunner.run(context, priority = GeminiPriority.SIGNIFICANT, origin = UsageOrigin.HOME)
+        BrainRunner.run(context, priority = GeminiPriority.SIGNIFICANT, origin = UsageOrigin.HOME, reasoningPlan = reasoningPlan)
     }
 }
 

@@ -7,7 +7,7 @@ internal object LocalMindJob {
     const val MAX_AGE = 86_400_000L
 
     fun accepts(wake: MindCompanionWire.Wake, now: Long): Boolean =
-        wake.purpose in setOf(MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB) &&
+        wake.purpose in setOf(MindCompanionWire.Purpose.SOURCE_JOB, MindCompanionWire.Purpose.HOME_JOB, MindCompanionWire.Purpose.MEMORY_JOB, MindCompanionWire.Purpose.REASON_JOB) &&
             wake.scope.generation == GENERATION && live(wake.scope.revision, now) &&
             wake.expiry in (now + 1)..(now + TRANSPORT_TTL)
 

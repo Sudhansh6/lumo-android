@@ -816,12 +816,20 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val streaming = provider
         if (request != null && streaming != null) {
             val proposal = launcherBase?.let { AskPreviewTurn(previews) }
-            streaming.stream(request).collect { delta ->
-                val wasProposal = proposal?.called == true
-                proposal?.accept(delta)
-                // Once the model chooses a layout, its prose cannot serve as a receipt. Publish the validated preview instead.
-                if (proposal?.called != true) replace(pending.id) { AskStreamReducer.apply(it, delta) }
-                else if (!wasProposal) replace(pending.id) { it.copy(text = "", card = null, state = AskTurnState.STREAMING) }
+            val thought = MindReasoning.run(app, MindReasoning.Stage.CHAT, request.sources,
+                stillCurrent = { focusScope?.id == turnFocus?.id }) {
+                streaming.stream(request).collect { delta ->
+                    val wasProposal = proposal?.called == true
+                    proposal?.accept(delta)
+                    // Once the model chooses a layout, its prose cannot serve as a receipt. Publish the validated preview instead.
+                    if (proposal?.called != true) replace(pending.id) { AskStreamReducer.apply(it, delta) }
+                    else if (!wasProposal) replace(pending.id) { it.copy(text = "", card = null, state = AskTurnState.STREAMING) }
+                }
+            }
+            if (thought == MindReasoning.Result.Unavailable) {
+                replace(pending.id) { it.copy(text = "The local Mind couldn’t start this answer. No model was called for this step.",
+                    state = AskTurnState.DONE, localOnly = true) }
+                return
             }
             val base = launcherBase
             if (proposal?.called == true && base != null) {
@@ -840,6 +848,10 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                         started = {
                             LumoLog.record(LogEvent.ASK_PREVIEW_REPAIR, state = issue)
                             replace(pending.id) { it.copy(steps = it.steps + AskStep("Repairing the preview"), state = AskTurnState.STREAMING) }
+                        },
+                        dispatch = { run ->
+                            MindReasoning.run(app, MindReasoning.Stage.CHAT_REPAIR, request.sources,
+                                stillCurrent = ::samePreviewContext, provider = run) is MindReasoning.Result.Returned
                         })
                     withContext(Dispatchers.IO) { repaired?.validate(base.config) }?.also { retry ->
                         retry.issue?.let { LumoLog.record(LogEvent.ASK_PREVIEW_REJECTED, state = it) }
