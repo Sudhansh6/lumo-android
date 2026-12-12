@@ -7,9 +7,33 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebLinkTest {
+    @Test
+    fun independentPublicReadersDoNotBlockEachOtherOrShareAWritingScope() = runBlocking {
+        withTimeout(3_000) {
+            val lane = WebSyncLane()
+            val release = CompletableDeferred<Unit>()
+            val first = launch(start = CoroutineStart.UNDISPATCHED) {
+                lane.scoped("source-a", { true }) { isolated ->
+                    assertTrue(isolated)
+                    release.await()
+                }
+            }
+            val again = launch(start = CoroutineStart.UNDISPATCHED) {
+                lane.scoped("source-a", { false }) { isolated -> assertFalse(isolated) }
+            }
+            assertFalse(again.isCompleted)
+            assertTrue(lane.scoped("source-b", { true }) { it })
+            assertFalse(first.isCompleted)
+            release.complete(Unit)
+            again.join()
+        }
+    }
+
     @Test
     fun postSignInReadWaitsForTheOldReadAndStatusWrite() = runBlocking {
         withTimeout(2_000) {

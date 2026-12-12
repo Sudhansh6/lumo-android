@@ -13,14 +13,17 @@ import android.os.Messenger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.ZoneId
 
-/** One browser lane for public website evidence; nobody can pass in markup from a signed-in WebView. */
+/** Bounded anonymous downloads; one offline parser at a time. Signed-in markup never enters here. */
 internal object ReaderBrowser {
-    private val lane = Mutex()
+    private val downloads = Semaphore(2)
+    private val parser = Mutex()
 
     fun eligible(context: Context, source: WebSource): Boolean =
         source.addedAt > 0 && source.id == WebSourceIds.forUrl(source.url) &&
@@ -62,9 +65,10 @@ internal object ReaderBrowser {
         withContext(Dispatchers.IO) {
             val app = context.applicationContext
             withTimeoutOrNull(34_000) {
-                lane.withLock {
-                    if (!current(app, source)) return@withLock null
-                    val html = PublicReaderSnapshot.fetch(source.url) ?: return@withLock null
+                val html = downloads.withPermit {
+                    if (current(app, source)) PublicReaderSnapshot.fetch(source.url) else null
+                } ?: return@withTimeoutOrNull null
+                parser.withLock {
                     if (!current(app, source)) return@withLock null
                     read(app, html).takeIf { current(app, source) }
                 }

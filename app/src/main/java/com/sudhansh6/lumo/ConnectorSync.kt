@@ -51,7 +51,6 @@ object ConnectorScheduler {
     private const val WAKE_NAME = "lumo-web-context-wake"
     private const val MAIL_EVENT_NAME = "lumo-email-event"
     private const val MANUAL_PREFIX = "lumo-web-context-manual-"
-    private const val AFTER_SIGN_IN_PREFIX = "lumo-web-context-after-sign-in-"
 
     @Volatile private var scheduled = false
 
@@ -89,19 +88,25 @@ object ConnectorScheduler {
         websiteWork(app, source)
     }
 
-    private fun websiteWork(app: Context, source: WebSource, routine: Boolean = false): androidx.work.Operation? {
+    private fun websiteWork(
+        app: Context, source: WebSource, routine: Boolean = false,
+        network: NetworkType = NetworkType.CONNECTED, afterSignIn: Boolean = false,
+    ): androidx.work.Operation? {
         if (app.phoneLocked() || !WebSourceIds.isSafe(source.id) || source.id != WebSourceIds.forUrl(source.url)) return null
         val current = WebSources.get(app, source.id) ?: return null
         if (current.addedAt != source.addedAt || current.url != source.url || !WebUrls.permitsCapture(current.url)) return null
         val input = Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, source.id)
             .putLong(MindSourceJobs.CREATED, System.currentTimeMillis()).putLong(MindSourceJobs.ADDED, source.addedAt)
             .putBoolean(MindSourceJobs.ROUTINE, routine).build()
-        return WorkManager.getInstance(app).enqueueUniqueWork(manualName(source.id), ExistingWorkPolicy.KEEP, request(input))
+        val policy = if (afterSignIn) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        return WorkManager.getInstance(app).enqueueUniqueWork(manualName(source.id), policy, request(input, network))
     }
 
-    internal suspend fun requestWebsiteRefresh(context: Context, source: WebSource, routine: Boolean = false): Boolean {
+    internal suspend fun requestWebsiteRefresh(
+        context: Context, source: WebSource, routine: Boolean = false, network: NetworkType = NetworkType.CONNECTED,
+    ): Boolean {
         return try {
-            val operation = websiteWork(context.applicationContext, source, routine) ?: return false
+            val operation = websiteWork(context.applicationContext, source, routine, network) ?: return false
             operation.await()
             !context.phoneLocked()
         } catch (cancelled: CancellationException) {
@@ -119,8 +124,9 @@ object ConnectorScheduler {
     /** The completed sign-in needs a fresh read, even when an earlier sync was interrupted by the login screen. */
     fun syncAfterSignIn(context: Context, sourceId: String) {
         if (!WebSourceIds.isSafe(sourceId)) return
-        enqueue(context, AFTER_SIGN_IN_PREFIX + sourceId,
-            Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, sourceId).build(), ExistingWorkPolicy.APPEND_OR_REPLACE)
+        val app = context.applicationContext
+        val source = WebSources.get(app, sourceId) ?: return
+        websiteWork(app, source, afterSignIn = true)
     }
 
     /**
@@ -136,9 +142,9 @@ object ConnectorScheduler {
         enqueue(context, WAKE_NAME, Data.Builder().putString(ConnectorSyncWorker.KEY_SCOPE, WebSchedule.WAKE).build())
     }
 
-    private fun request(input: Data) = OneTimeWorkRequestBuilder<ConnectorSyncWorker>()
+    private fun request(input: Data, network: NetworkType = NetworkType.CONNECTED) = OneTimeWorkRequestBuilder<ConnectorSyncWorker>()
         .setInputData(input)
-        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
         .build()
 
     private fun enqueue(context: Context, name: String, input: Data, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
@@ -177,10 +183,23 @@ internal object WebNetwork {
         )) WebSourceState.WAITING_FOR_NETWORK else WebSourceState.FAILED
 }
 
-/** Serialize the entire web read and status write, not just service starts. Email runs independently. */
+/** One writer per website. Authenticated/legacy reads also share one WebView, while isolated
+ * public snapshots need neither that WebView nor its lock. */
 internal class WebSyncLane {
-    private val mutex = Mutex()
-    suspend fun <T> run(block: suspend () -> T): T = mutex.withLock { block() }
+    private val legacy = Mutex()
+    private data class Scope(val lock: Mutex = Mutex(), var requests: Int = 0)
+    private val active = mutableMapOf<String, Scope>()
+
+    suspend fun <T> run(block: suspend () -> T): T = legacy.withLock { block() }
+
+    suspend fun <T> scoped(id: String, isolatedPublic: () -> Boolean, block: suspend (Boolean) -> T): T {
+        val scope = synchronized(active) { active.getOrPut(id, ::Scope).also { it.requests++ } }
+        return try {
+            scope.lock.withLock { if (isolatedPublic()) block(true) else run { block(false) } }
+        } finally {
+            synchronized(active) { if (--scope.requests == 0) active.remove(id) }
+        }
+    }
 
     companion object { val shared = WebSyncLane() }
 }
@@ -195,7 +214,9 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             if (!WebSourceIds.isSafe(onlyId) || onlyId == null || focusGrant != null) return@withContext Result.failure()
             val job = MindSourceJobs.Job(id, requestedAt, inputData.getLong(MindSourceJobs.ADDED, 0L),
                 routine = inputData.getBoolean(MindSourceJobs.ROUTINE, false))
-            return@withContext WebSyncLane.shared.run { syncMindJob(context, onlyId, job) }
+            return@withContext WebSyncLane.shared.scoped(onlyId, { publicReader(context, onlyId) }) { isolated ->
+                syncMindJob(context, onlyId, job, isolated)
+            }
         }
         fun allowed() = focusGrant == null || (onlyId != null && FocusRuntime.unlocked(context) &&
             FocusConnectorSource.current(context, onlyId)?.canRun(focusGrant, retry = runAttemptCount > 0) == true)
@@ -212,10 +233,36 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             if (onlyId != null) return@withContext if (ok) Result.success() else Result.retry()
             if (scope == WebSchedule.MAIL_EVENT) return@withContext Result.success()
         }
-        WebSyncLane.shared.run { if (allowed()) syncWeb(context, onlyId, scope) else Result.failure() }
+        if (onlyId == null) return@withContext scheduleWeb(context, scope)
+        WebSyncLane.shared.scoped(onlyId, { publicReader(context, onlyId) }) { isolated ->
+            if (allowed()) syncWeb(context, onlyId, isolatedPublic = isolated) else Result.failure()
+        }
     }
 
-    private suspend fun syncMindJob(context: Context, onlyId: String, job: MindSourceJobs.Job): Result {
+    private fun publicReader(context: Context, id: String): Boolean {
+        val source = WebSources.get(context, id) ?: return false
+        val reader = UiConfigStore.shared(context.filesDir).state.value.config.authoredConnectors[id]
+        return source.addedAt > 0 && reader?.publicLinkedAt == source.addedAt
+    }
+
+    private suspend fun scheduleWeb(context: Context, scope: String?): Result {
+        if (context.phoneLocked()) return Result.retry()
+        val profiles = WebSites.all(context)
+        val metered = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
+        val now = System.currentTimeMillis()
+        val mode = scope ?: WebSchedule.UNMETERED
+        val targets = WebSchedule.pick(WebSources.all(context).filter { WebUrls.permitsCapture(it.url) },
+            { WebSites.match(profiles, it.url) }, mode, metered, now).take(MAX_PER_RUN)
+        var submitted = true
+        for (source in targets) {
+            val profile = WebSites.match(profiles, source.url)
+            if (!ConnectorScheduler.requestWebsiteRefresh(context, source, routine = true,
+                network = MindPolicy.websiteWorkNetwork(mode, profile))) submitted = false
+        }
+        return if (submitted) Result.success() else Result.retry()
+    }
+
+    private suspend fun syncMindJob(context: Context, onlyId: String, job: MindSourceJobs.Job, isolatedPublic: Boolean): Result {
         val now = System.currentTimeMillis()
         if (!MindSourceJobs.valid(job, now)) return Result.success()
         if (context.phoneLocked()) return Result.retry()
@@ -231,7 +278,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             !MindSourceJobs.matches(job, current) -> MindSourceJobs.Phase.SKIPPED
             else -> MindSourceJobs.saved(current, job) ?: run {
                 if (context.phoneLocked()) return Result.retry()
-                syncWeb(context, onlyId, null, job)
+                syncWeb(context, onlyId, job, isolatedPublic)
                 if (context.phoneLocked()) return Result.retry()
                 current = WebSources.get(context, onlyId)
                 if (!MindSourceJobs.matches(job, current)) MindSourceJobs.Phase.SKIPPED
@@ -244,25 +291,18 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             else Result.retry()
     }
 
-    private suspend fun syncWeb(context: Context, onlyId: String?, scope: String?, job: MindSourceJobs.Job? = null): Result {
+    private suspend fun syncWeb(context: Context, id: String, job: MindSourceJobs.Job? = null,
+                                isolatedPublic: Boolean = false): Result {
+        val target = WebSources.get(context, id)?.takeIf {
+            WebUrls.permitsCapture(it.url) && (job == null || MindSourceJobs.matches(job, it))
+        } ?: return Result.success()
         val profiles = WebSites.all(context)
-        val sources = WebSources.all(context).filter { WebUrls.permitsCapture(it.url) }
-        val dueTargets = if (onlyId != null) sources.filter { it.id == onlyId && (job == null || MindSourceJobs.matches(job, it)) } else {
-            val metered = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
-            WebSchedule.pick(sources, { WebSites.match(profiles, it.url) }, scope ?: WebSchedule.UNMETERED, metered, System.currentTimeMillis())
-        }.take(MAX_PER_RUN)
-        if (dueTargets.isEmpty()) return Result.success()
         val readerConfig = UiConfigStore.shared(context.filesDir).load().config
-        // Scheduled public authored readers use the same durable lane as Sources and Chat.
-        // Never broaden an explicit Focus sync or invoke the shared legacy WebView for these rows.
-        val targets = if (onlyId == null && job == null) dueTargets.filter { source ->
-            if (readerConfig.authoredConnectors[source.id]?.publicLinkedAt != source.addedAt || source.addedAt <= 0) true
-            else {
-                ConnectorScheduler.requestWebsiteRefresh(context, source, routine = true)
-                false
-            }
-        } else dueTargets
-        if (targets.isEmpty()) return Result.success()
+        // A reader changed while waiting. Re-enter with the real lane rather than using
+        // a signed-in/shared WebView without the legacy lock or routing a stale generation.
+        val configuredPublic = readerConfig.authoredConnectors[id]?.publicLinkedAt?.let { it > 0 } == true
+        if (isolatedPublic && !configuredPublic) return Result.retry()
+        val targets = listOf(target)
         val messageReaders = targets.associate { it.id to MessageReaders.forSource(readerConfig, it.id, it.url) }
         val readers = readerConfig.authoredConnectors.filterKeys { id ->
             targets.any { it.id == id && AuthoredConnectors.eligible(it.url, WebSites.match(profiles, it.url)) }
@@ -278,7 +318,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
             return Result.retry()
         }
-        runCatching { setForeground(foregroundInfo()) }
+        if (!configuredPublic) runCatching { setForeground(foregroundInfo()) }
         val before = targets.associate { it.id to ContextStore.webItems(context, it.id) }
         // lastTriedAt now: a run that dies (a renderer crash) still waits a full interval before the next try.
         targets.forEach { target -> WebSources.update(context, target.id) { it.copy(state = WebSourceState.SYNCING, lastTriedAt = started) } }

@@ -9,6 +9,15 @@ class MindPolicyTest {
     private val normal = HomeSignalPolicy()
     private val everyone = CloudSource.entries.toSet()
 
+    @Test fun queuedRoutineRefreshKeepsTheSelectingNetworkRestriction() {
+        val mobile = WebSites.DEFAULT.copy(network = "any")
+        val wifi = WebSites.DEFAULT.copy(network = "wifi")
+        assertEquals(androidx.work.NetworkType.UNMETERED, MindPolicy.websiteWorkNetwork(WebSchedule.UNMETERED, mobile))
+        assertEquals(androidx.work.NetworkType.UNMETERED, MindPolicy.websiteWorkNetwork(WebSchedule.WAKE, wifi))
+        assertEquals(androidx.work.NetworkType.CONNECTED, MindPolicy.websiteWorkNetwork(WebSchedule.WAKE, mobile))
+        assertEquals(androidx.work.NetworkType.CONNECTED, MindPolicy.websiteWorkNetwork(WebSchedule.ANY, mobile))
+    }
+
     @Test fun modelEvidenceUsesExactScopeAndNeverFallsBackForUnknownSources() {
         val native = Item("notification:1", "notification", at = now - 1, facts = setOf("home_message"))
         val mail = Item("mail:1", "mail", at = now - 1)

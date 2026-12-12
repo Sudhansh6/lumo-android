@@ -29,6 +29,10 @@ internal object MindPolicy {
             else -> false
         }
 
+    fun websiteWorkNetwork(scope: String, profile: WebSiteProfile): androidx.work.NetworkType =
+        if (scope == WebSchedule.UNMETERED || !profile.anyNetwork) androidx.work.NetworkType.UNMETERED
+        else androidx.work.NetworkType.CONNECTED
+
     /** Same source and freshness contract for the decision model and deeper automatic reasoning.
      * Unknown provenance never becomes coarse location by default. */
     fun modelEvidence(item: Item, policy: HomeSignalPolicy, now: Long, selected: Set<CloudSource>): CloudSource? {
