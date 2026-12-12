@@ -144,6 +144,17 @@ class FocusedNotificationActivity : ComponentActivity() {
         }
     }
 
+    internal fun refreshWebSource() = act { live ->
+        if (!live.isWebPreview) return@act
+        val result = withContext(Dispatchers.IO) {
+            if (!available()) return@withContext null
+            val source = WebMessages.sourceId(live.key)?.let { WebSources.get(this@FocusedNotificationActivity, it) }
+            if (source == null || !WebMessages.authorized(source)) null
+            else MindClient.refresh(this@FocusedNotificationActivity, source)
+        }
+        if (available()) notice = result ?: "That source is no longer available."
+    }
+
     internal fun openProviderApp() = act { live ->
         if (!appFallback) return@act
         if (!withContext(Dispatchers.IO) { available() && LumoNotificationListener.openProviderApp(this@FocusedNotificationActivity, live) })

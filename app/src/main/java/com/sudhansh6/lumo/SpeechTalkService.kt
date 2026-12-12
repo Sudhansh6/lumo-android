@@ -380,10 +380,8 @@ class SpeechTalkService : Service() {
                     else if (MindDeviceRuntime.accepts(user)) {
                         val answer = MindDeviceRuntime.check(app)
                         LiveOfflineReply(answer, answer)
-                    } else if (MindLocalCheckpoint.receiptQuery(user)) {
-                        val answer = MindLocalCheckpoint.summary(app)
-                        LiveOfflineReply(answer, answer)
-                    } else LiveOfflineReply.focus(user) { FocusTool.items(app, it, allowCloud = false) }
+                    } else MindClient.handle(app, user, focusActive = false)?.let { answer -> LiveOfflineReply(answer, answer) }
+                        ?: LiveOfflineReply.focus(user) { FocusTool.items(app, it, allowCloud = false) }
                         ?: if (LiveLocalTools.locked(app)) null else LiveOfflineReply.search(AskLocal.search(app, user))
                 }
                 if (state.outputEpoch != turn || state.connection != SpeechConversationState.Connection.OFFLINE) return@launch

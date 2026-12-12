@@ -26,6 +26,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -85,11 +86,30 @@ object ConnectorScheduler {
             WorkManager.getInstance(app).enqueueUniqueWork(manualName(sourceId), ExistingWorkPolicy.REPLACE, manualRequest(sourceId))
             return
         }
-        if (app.phoneLocked()) return
         val source = WebSources.get(app, sourceId) ?: return
-        val input = Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, sourceId)
+        websiteWork(app, source)
+    }
+
+    private fun websiteWork(app: Context, source: WebSource): androidx.work.Operation? {
+        if (app.phoneLocked() || !WebSourceIds.isSafe(source.id) || source.id != WebSourceIds.forUrl(source.url)) return null
+        val current = WebSources.get(app, source.id) ?: return null
+        if (current.addedAt != source.addedAt || current.url != source.url || !WebUrls.permitsCapture(current.url)) return null
+        val input = Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, source.id)
             .putLong(MindSourceJobs.CREATED, System.currentTimeMillis()).putLong(MindSourceJobs.ADDED, source.addedAt).build()
-        WorkManager.getInstance(app).enqueueUniqueWork(manualName(sourceId), ExistingWorkPolicy.KEEP, request(input))
+        return WorkManager.getInstance(app).enqueueUniqueWork(manualName(source.id), ExistingWorkPolicy.KEEP, request(input))
+    }
+
+    internal suspend fun requestWebsiteRefresh(context: Context, source: WebSource): Boolean {
+        return try {
+            val operation = websiteWork(context.applicationContext, source) ?: return false
+            operation.await()
+            !context.phoneLocked()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            LumoLog.record(LogEvent.WEB_SYNC_FAILED, failure = error)
+            false
+        }
     }
 
     internal fun manualName(id: String) = MANUAL_PREFIX + id

@@ -109,6 +109,9 @@ internal fun FocusedNotificationScreen(state: FocusedNotificationActivity) {
                 }
             }
             copy.limitation?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
+            if (reply == null && item?.isWebPreview == true && !state.confirmingReply) {
+                LumoComponents.PillButton("Refresh source", LumoComponents.PillVariant.Quiet, state::refreshWebSource)
+            }
             if (reply?.web == true) Text("Draft here, then paste and send in WhatsApp Web.", style = LumoType.footnote, color = LumoPalette.Label2)
             if (reply != null && reply.text.isEmpty()) reply.suggestion?.let { suggestion ->
                 LumoComponents.PillButton("Use draft: $suggestion", LumoComponents.PillVariant.Secondary, { state.editReply(reply, suggestion) })

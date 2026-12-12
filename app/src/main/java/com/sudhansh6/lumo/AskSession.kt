@@ -592,6 +592,14 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         val turnFocus = focusScope
         val question = history.last()
         job = scope.launch {
+            // Direct client controls stay local and precede the classifier/model. A generated tool call can't submit them.
+            if (mode != AskMode.REASONING && presetAction == null && question.directlySubmitted && !question.phonePrivate) {
+                val local = withContext(Dispatchers.IO) { MindClient.handle(app, question.text, focusActive = turnFocus != null) }
+                if (local != null) {
+                    replace(pending.id) { it.copy(text = local, localOnly = true, state = AskTurnState.DONE) }
+                    return@launch
+                }
+            }
             if (searchFirst && !MindDeviceRuntime.accepts(question.text) &&
                 !MindLocalCheckpoint.receiptQuery(question.text)) {
                 val results = prepareSubmittedSearch(app, question.id, question.text, turnFocus?.id)
@@ -610,12 +618,6 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             if (presetAction == null && question.directlySubmitted && MindDeviceRuntime.accepts(question.text)) {
                 val result = MindDeviceRuntime.check(app)
                 replace(pending.id) { it.copy(text = result, localOnly = true, state = AskTurnState.DONE) }
-                return@launch
-            }
-            // This explicit local receipt read must precede IntentRuntime: its fallback may call Jev.
-            if (presetAction == null && turnFocus == null && question.directlySubmitted && MindLocalCheckpoint.receiptQuery(question.text)) {
-                val summary = withContext(Dispatchers.IO) { MindLocalCheckpoint.summary(app) }
-                replace(pending.id) { it.copy(text = summary, localOnly = true, state = AskTurnState.DONE) }
                 return@launch
             }
             if (mode == AskMode.REASONING) {

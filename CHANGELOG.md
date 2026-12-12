@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Chat, offline Voice, Sources, and a web notification’s Home detail can request the same local website refresh. Chat and offline Voice can check the result for the exact linked website. Duplicate pending requests share one job; ambiguous names and external URLs do not grant access.
+
 - Manual website refreshes now run as resumable jobs in the on-phone Mind. Sources and Mind Activity show the latest job outcome; Chat and offline Voice can read it without a model. Periodic reads, automatic parser authoring, and general conversation routing are unchanged.
 
 - Route production Home notification reviews through the on-phone Pi Durable conversation. Save typed source-refresh and approved Chat edit checkpoints to the same Mind without a model call. Chat, Voice and Mind Activity can report those local receipts. Normal reasoning and source repair are not migrated yet.
