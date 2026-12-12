@@ -109,6 +109,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     var notion by remember { mutableStateOf<NotionRowInput?>(null) }
     var accounts by remember { mutableStateOf(emptyList<EmailAccount>()) }
     var sources by remember { mutableStateOf(emptyList<WebSource>()) }
+    var latestMindRefresh by remember { mutableStateOf<MindSourceJobs.Phase?>(null) }
     var editing by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -129,6 +130,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
             Triple(WebSources.all(context) to WebSites.all(context), EmailAccounts.all(context), stats) to
                 NotionRowInput(NotionStore.linked(context), NotionStore.running, NotionStore.state(context), workOnly = !NotionStore.linked(context) && NotionStore.workLinked(context))
         }.let { (triple, notionInput) -> notion = notionInput; triple }
+        latestMindRefresh = withContext(Dispatchers.IO) { MindSourceJobs.latest(context) }
         sources = loaded.first.first
         accounts = loaded.second
         imports = loaded.third
@@ -193,7 +195,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        LumoBus.events.collect { if (it.type == "context.web" || it.type == WEB_SOURCES_EVENT || it.type == "context.email" || it.type == "context.notion") refresh() }
+        LumoBus.events.collect { if (it.type == MindSourceJobs.UPDATED || it.type == "context.web" || it.type == WEB_SOURCES_EVENT || it.type == "context.email" || it.type == "context.notion") refresh() }
     }
     // Live while visible: states, counts and interrupted syncs update without leaving the screen.
     LaunchedEffect(lifecycle) {
@@ -222,6 +224,9 @@ fun ConnectorsScreen(onClose: () -> Unit) {
                 SourceGroup(name, choices, time, expanded, editing, toggle, ::act) { row -> SourceForm(row, closeForm) { message = it } }
             }
         } else {
+            latestMindRefresh?.takeUnless { context.phoneLocked() }?.let {
+                Text(it.label, style = LumoType.footnote, color = LumoPalette.Label2)
+            }
             LumoComponents.InsetGroup {
                 LumoComponents.ListRow("Add source", chevron = true, onClick = { adding = true; editing = null; expanded = null; message = "" })
             }

@@ -80,7 +80,16 @@ object ConnectorScheduler {
     /** A user-requested sync of one Web source or Email account: any network. */
     fun syncNow(context: Context, sourceId: String) {
         if (!WebSourceIds.isSafe(sourceId) && !EmailIds.isSafe(sourceId)) return
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(manualName(sourceId), ExistingWorkPolicy.REPLACE, manualRequest(sourceId)) // A tap restarts a stuck or backed-off read
+        val app = context.applicationContext
+        if (!WebSourceIds.isSafe(sourceId)) {
+            WorkManager.getInstance(app).enqueueUniqueWork(manualName(sourceId), ExistingWorkPolicy.REPLACE, manualRequest(sourceId))
+            return
+        }
+        if (app.phoneLocked()) return
+        val source = WebSources.get(app, sourceId) ?: return
+        val input = Data.Builder().putString(ConnectorSyncWorker.KEY_ONLY_ID, sourceId)
+            .putLong(MindSourceJobs.CREATED, System.currentTimeMillis()).putLong(MindSourceJobs.ADDED, source.addedAt).build()
+        WorkManager.getInstance(app).enqueueUniqueWork(manualName(sourceId), ExistingWorkPolicy.KEEP, request(input))
     }
 
     internal fun manualName(id: String) = MANUAL_PREFIX + id
@@ -161,6 +170,12 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         val context = applicationContext
         val onlyId = inputData.getString(KEY_ONLY_ID)
         val focusGrant = inputData.getString(KEY_FOCUS_GRANT)
+        val requestedAt = inputData.getLong(MindSourceJobs.CREATED, 0L)
+        if (requestedAt != 0L) {
+            if (!WebSourceIds.isSafe(onlyId) || onlyId == null || focusGrant != null) return@withContext Result.failure()
+            val job = MindSourceJobs.Job(id, requestedAt, inputData.getLong(MindSourceJobs.ADDED, 0L))
+            return@withContext WebSyncLane.shared.run { syncMindJob(context, onlyId, job) }
+        }
         fun allowed() = focusGrant == null || (onlyId != null && FocusRuntime.unlocked(context) &&
             FocusConnectorSource.current(context, onlyId)?.canRun(focusGrant, retry = runAttemptCount > 0) == true)
         if (!allowed()) return@withContext Result.failure()
@@ -179,10 +194,39 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         WebSyncLane.shared.run { if (allowed()) syncWeb(context, onlyId, scope) else Result.failure() }
     }
 
-    private suspend fun syncWeb(context: Context, onlyId: String?, scope: String?): Result {
+    private suspend fun syncMindJob(context: Context, onlyId: String, job: MindSourceJobs.Job): Result {
+        val now = System.currentTimeMillis()
+        if (!MindSourceJobs.valid(job, now)) return Result.success()
+        if (context.phoneLocked()) return Result.retry()
+        val phase = MindDeviceRuntime.sourceStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now))
+            ?: return Result.retry()
+        if (phase != MindCompanionWire.Outcome.RUN_LOCAL) {
+            val completed = MindSourceJobs.Phase.entries.firstOrNull { it.receipt == phase } ?: return Result.failure()
+            return if (MindSourceJobs.publish(context, job, completed)) Result.success() else Result.retry()
+        }
+        if (!MindSourceJobs.publish(context, job, MindSourceJobs.Phase.RUNNING)) return Result.retry()
+        var current = WebSources.get(context, onlyId)
+        val terminal = when {
+            !MindSourceJobs.matches(job, current) -> MindSourceJobs.Phase.SKIPPED
+            else -> MindSourceJobs.saved(current, job) ?: run {
+                if (context.phoneLocked()) return Result.retry()
+                syncWeb(context, onlyId, null, job)
+                if (context.phoneLocked()) return Result.retry()
+                current = WebSources.get(context, onlyId)
+                if (!MindSourceJobs.matches(job, current)) MindSourceJobs.Phase.SKIPPED
+                else MindSourceJobs.saved(current, job) ?: return Result.retry()
+            }
+        }
+        val completion = terminal.completion ?: return Result.failure()
+        val committed = MindDeviceRuntime.sourceStep(context, job.frame(completion, System.currentTimeMillis()))
+        return if (committed == terminal.receipt && MindSourceJobs.publish(context, job, terminal)) Result.success()
+            else Result.retry()
+    }
+
+    private suspend fun syncWeb(context: Context, onlyId: String?, scope: String?, job: MindSourceJobs.Job? = null): Result {
         val profiles = WebSites.all(context)
         val sources = WebSources.all(context).filter { WebUrls.permitsCapture(it.url) }
-        val targets = if (onlyId != null) sources.filter { it.id == onlyId } else {
+        val targets = if (onlyId != null) sources.filter { it.id == onlyId && (job == null || MindSourceJobs.matches(job, it)) } else {
             val metered = context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
             WebSchedule.pick(sources, { WebSites.match(profiles, it.url) }, scope ?: WebSchedule.UNMETERED, metered, System.currentTimeMillis())
         }.take(MAX_PER_RUN)
@@ -227,7 +271,10 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         var messages = false
         targets.forEach { target ->
             val after = ContextStore.webItems(context, target.id)
-            if (WebSources.get(context, target.id) == null) {
+            if (job != null && context.phoneLocked()) return@forEach
+            val current = WebSources.get(context, target.id)
+            if (current != null && job != null && !MindSourceJobs.matches(job, current)) return@forEach
+            if (current == null) {
                 // Removed while syncing: the page may have been written after the purge.
                 after.forEach { SearchIndex.delete(context, WebSourceIndex.id(it)) }
                 WebSources.items(context).delete(target.id)
@@ -261,7 +308,8 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             // Upsert every current item (SearchIndex skips unchanged rows), so an interrupted run cannot leave gaps.
             WebSourceIndex.apply(diff.copy(added = after, changed = emptyList()), { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
             WebSources.update(context, target.id) {
-                it.copy(
+                if (job != null && !MindSourceJobs.matches(job, it)) return@update it
+                val refreshed = it.copy(
                     state = state, title = outcome?.title?.takeIf(String::isNotBlank) ?: it.title, items = after.size, error = reason,
                     readerRevision = if (state == WebSourceState.WAITING_FOR_NETWORK) it.readerRevision else AuthoredConnectors.revision(readers[target.id]),
                     messageReaderRevision = if (state == WebSourceState.SYNCED) MessageReaders.revision(messageReaders[target.id]) else it.messageReaderRevision,
@@ -275,6 +323,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     lastTriedAt = if (state == WebSourceState.WAITING_FOR_NETWORK) target.lastTriedAt else now,
                     lastSyncAt = if (state == WebSourceState.SYNCED) now else it.lastSyncAt,
                 )
+                MindSourceJobs.stamp(refreshed, job, MindSourceJobs.Phase.from(state))
             }
             LumoLog.record(LogEvent.WEB_PAGE, count = after.size, state = state)
             val changed = diff.added.size + diff.changed.size + diff.removed.size
@@ -287,7 +336,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
         // People messages (WhatsApp Web) feed the Inbox (WebMessages); it rebuilds on this event.
         if (messages) LumoBus.publish("notification.feed.changed")
-        if (fresh > 0) MindWork.enqueue(context, MindWorkContract.Event.SOURCES,
+        if (fresh > 0 && job == null) MindWork.enqueue(context, MindWorkContract.Event.SOURCES,
             UiConfigStore.shared(context.filesDir).state.value.revision)
         return if (waiting) Result.retry() else Result.success()
     }

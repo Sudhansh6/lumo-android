@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Manual website refreshes now run as resumable jobs in the on-phone Mind. Sources and Mind Activity show the latest job outcome; Chat and offline Voice can read it without a model. Periodic reads, automatic parser authoring, and general conversation routing are unchanged.
+
 - Route production Home notification reviews through the on-phone Pi Durable conversation. Save typed source-refresh and approved Chat edit checkpoints to the same Mind without a model call. Chat, Voice and Mind Activity can report those local receipts. Normal reasoning and source repair are not migrated yet.
 
 - Package the exact Pi Durable runtime in Lumo. A local health check verifies a synthetic result in persistent Android-backed storage without USB, a companion host, a paid model, or access to sources. This does not yet replace normal Chat or background routing.

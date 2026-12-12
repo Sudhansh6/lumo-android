@@ -238,10 +238,13 @@ private fun MindActivity(model: MindReadModel?, workflowRuns: Boolean, onBack: (
     val context = LocalContext.current
     val days = MindTree.activityDays(model?.files.orEmpty())
     var localWork by remember { mutableStateOf<List<Pair<MindWorkContract.Event, Long>>>(emptyList()) }
+    var sourceJob by remember { mutableStateOf<MindSourceJobs.Phase?>(null) }
     LaunchedEffect(context) {
         localWork = withContext(Dispatchers.IO) { MindWork.latest(context) }
+        sourceJob = withContext(Dispatchers.IO) { MindSourceJobs.latest(context) }
         LumoBus.events.collect { event ->
             if (event.type == "mind.work.updated") localWork = withContext(Dispatchers.IO) { MindWork.latest(context) }
+            if (event.type == MindSourceJobs.UPDATED) sourceJob = withContext(Dispatchers.IO) { MindSourceJobs.latest(context) }
         }
     }
     var receipts by remember(days) { mutableStateOf<List<MindActivityReceipt>?>(null) }
@@ -259,6 +262,9 @@ private fun MindActivity(model: MindReadModel?, workflowRuns: Boolean, onBack: (
                 if (i > 0) MindDivider()
                 MindInfoRow(agent.title, agent.statusSentence, mark = agent.state == MindAgentState.WAITING_FOR_YOU)
             }
+        }
+        sourceJob?.takeUnless { context.phoneLocked() }?.let { job ->
+            MindSection("Website refresh") { MindInfoRow(job.label, "On this phone", mark = job == MindSourceJobs.Phase.BLOCKED) }
         }
         if (localWork.isNotEmpty() && !context.phoneLocked()) MindSection("On-phone work") {
             localWork.forEachIndexed { index, (event, at) ->

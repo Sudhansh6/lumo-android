@@ -35,7 +35,11 @@ internal object MindDeviceRuntime {
     private const val CHECK_TTL_MS = 300_000L
 
     fun ttl(wake: MindCompanionWire.Wake): Long =
-        if (wake.purpose == MindCompanionWire.Purpose.APP_WORK) MindWorkContract.TTL_MS else CHECK_TTL_MS
+        when (wake.purpose) {
+            MindCompanionWire.Purpose.APP_WORK -> MindWorkContract.TTL_MS
+            MindCompanionWire.Purpose.SOURCE_JOB -> MindSourceJobs.TRANSPORT_TTL
+            else -> CHECK_TTL_MS
+        }
 
     fun receiptMatches(receipt: MindCompanionWire.Receipt, wake: MindCompanionWire.Wake, now: Long): Boolean =
         MindCompanionWire.matches(receipt, wake, wake.scope, wake.expiry - ttl(wake), now, alreadyConsumed = false)
@@ -93,6 +97,15 @@ internal object MindDeviceRuntime {
             receiptMatches(receipt, wake, System.currentTimeMillis())
     }
 
+    suspend fun sourceStep(context: Context, wake: MindCompanionWire.Wake): MindCompanionWire.Outcome? = checks.withLock {
+        val app = context.applicationContext
+        if (app.phoneLocked() || !MindSourceJobs.accepts(wake, System.currentTimeMillis())) return null
+        val frame = MindCompanionWire.renderWake(wake) ?: return null
+        val result = evaluate(app, frame) ?: return null
+        val receipt = MindCompanionWire.receipt(result.frame) ?: return null
+        receipt.outcome.takeIf { !app.phoneLocked() && receiptMatches(receipt, wake, System.currentTimeMillis()) }
+    }
+
     private const val unavailable = "The on-phone Mind check didn’t complete. No network fallback was used."
     private data class Reply(val frame: String, val boot: String, val replayed: Boolean)
     private suspend fun evaluate(app: Context, frame: String): Reply? = withContext(Dispatchers.Main.immediate) {
@@ -146,6 +159,7 @@ class MindDeviceService : Service() {
             MindCompanionWire.Purpose.APP_WORK ->
                 wake.scope.generation == MindDeviceRuntime.WORK_GENERATION &&
                     wake.expiry in (now + 1)..(now + MindWorkContract.TTL_MS)
+            MindCompanionWire.Purpose.SOURCE_JOB -> MindSourceJobs.accepts(wake, now)
             else -> false
         }
         if (waiting != null || phoneLocked() || wake == null || !permitted) {

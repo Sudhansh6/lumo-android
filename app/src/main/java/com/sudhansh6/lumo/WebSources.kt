@@ -43,6 +43,8 @@ data class WebSource(
     val repairedReader: Boolean = false,
     /** Latest successful read showed a public page with an account sign-in option. */
     val signInAvailable: Boolean = false,
+    val mindRefreshJob: String = "",
+    val mindRefreshResult: String = "",
 )
 
 internal object WebHash {

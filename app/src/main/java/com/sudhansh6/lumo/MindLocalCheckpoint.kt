@@ -47,6 +47,7 @@ internal object MindLocalCheckpoint {
         if (context.phoneLocked()) return "Unlock this phone to see Mind activity."
         val latest = MindWork.latest(context).firstOrNull()?.first
         val activity = latest?.let { " Latest work recorded on this phone: ${it.label}." }.orEmpty()
+        val refresh = MindSourceJobs.latest(context)?.let { " ${it.label}" }.orEmpty()
         return (when (receipt?.state) {
             WorkflowReceipts.State.EVALUATED -> "The Mind checked active notifications locally. " +
                 "${receipt.metrics.eligible} of ${receipt.metrics.active} matched your Home rule. No model was called."
@@ -54,6 +55,6 @@ internal object MindLocalCheckpoint {
             WorkflowReceipts.State.OVER_LIMIT -> "The Mind skipped a notification check because the snapshot exceeded its limit."
             WorkflowReceipts.State.SOURCE_CHANGED -> "The Mind stopped a notification check because the source changed."
             null -> "No recent background Mind check for an enabled notification workflow."
-        }) + activity
+        }) + activity + refresh
     }
 }

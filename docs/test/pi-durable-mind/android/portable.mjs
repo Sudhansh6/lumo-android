@@ -1,7 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from '@earendil-works/chord/context';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai/providers/faux';
-import { AssistantEntry, Harness, createRegistry } from '@earendil-works/pi-durable';
+import { AssistantEntry, Harness, createRegistry, defineDoc } from '@earendil-works/pi-durable';
 import { IndexedDbStorage } from '@earendil-works/pi-durable/storage/indexeddb';
 import { parseWake } from './wire.mjs';
 
@@ -38,6 +38,32 @@ async function receipts(db, write) {
     throw error;
   }
 }
+const SourceJobs = defineDoc({
+  kind:'lumo.source-jobs',version:1,scope:'conversation',history:'latest',fork:'initial',
+  initial:()=>({jobs:{}}),checkpointWhen:()=>true,
+});
+const JOB_AGE=86_400_000, JOB_LIMIT=128;
+async function sourceStep(mind,frame,job) {
+  const code = await mind.commit(async tx => {
+    const now=Date.now();
+    if (!parseWake(frame,now)) return null;
+    const doc=await tx.doc(SourceJobs,mind.id);
+    const jobs=doc.jobs;
+    for (const [id,row] of Object.entries(jobs)) if (now-row.created >= JOB_AGE) delete jobs[id];
+    const row=jobs[job.occurrence];
+    if (row && row.created !== job.revision) return null;
+    if (job.kind === 'SOURCE_BEGIN') {
+      if (row) return row.phase;
+      if (Object.keys(jobs).length >= JOB_LIMIT) return null;
+      jobs[job.occurrence]={created:job.revision,phase:'RUN_LOCAL'};
+      return 'RUN_LOCAL';
+    }
+    if (!row || (row.phase !== 'RUN_LOCAL' && row.phase !== job.kind)) return null;
+    row.phase=job.kind;
+    return row.phase;
+  },ctx);
+  return code ? ['NEW','LM1','R',job.occurrence,job.generation,job.revision,job.expiry,code].join('|') : null;
+}
 async function init() {
   const db = await openReceipts();
   const storage = await IndexedDbStorage.open('lumo-pi-harness-v1');
@@ -55,6 +81,7 @@ export async function lumoPiWake(frame,generation,revision) {
     const {db,mind} = await (ready ??= init());
     if (!parseWake(frame,Date.now())) return null;
     const {occurrence,expiry,purpose} = first;
+    if (purpose === 'SOURCE_JOB') return sourceStep(mind,frame,first);
     const prior = await receipts(db,(store,keys,values) => {
       let previous, count = 0;
       for (let i=0; i<keys.length; i++) {

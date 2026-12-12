@@ -66,6 +66,13 @@ const receipt = `LM1|R|${id}|3|7|${expiry}|EVALUATED`;
 const liveId = randomUUID();
 const liveFrame = `LM1|W|${liveId}|2|7|${expiry}|APP_WORK|HOME_REVIEW|FRESH`;
 const liveReceipt = `LM1|R|${liveId}|2|7|${expiry}|EVALUATED`;
+const jobId = randomUUID(), created = Date.now();
+const jobFrame = (kind, job=jobId, time=created) => `LM1|W|${job}|3|${time}|${Date.now()+110_000}|SOURCE_JOB|${kind}|FRESH`;
+const sourceStep = async (run, kind, job=jobId, time=created) => {
+  const frame = jobFrame(kind,job,time);
+  const reply = await wake(run,frame,3,time);
+  return reply === null ? null : reply.split('|').at(-1);
+};
 const wake = (run,s,g=3,r=7) => run(`globalThis.lumoPiWake(${JSON.stringify(s)},${g},${r})`);
 const count = run => run(`new Promise((ok,fail)=>{const s=indexedDB.open('lumo-pi-harness-v1');
   s.onerror=()=>fail(s.error); s.onsuccess=()=>{const db=s.result; const r=db.transaction('submissions').objectStore('submissions').count();
@@ -78,19 +85,33 @@ try {
     assert.equal(await wake(run,frame),'NEW|' + receipt);
     assert.equal(await wake(run,liveFrame,2,7),'NEW|' + liveReceipt);
     assert.equal(await wake(run,liveFrame.replace('|2|7|','|3|7|')),null);
-    assert.equal(await count(run),2);
+    assert.equal(await sourceStep(run,'SOURCE_SYNCED'),null); // terminal state cannot admit a job
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'RUN_LOCAL');
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'RUN_LOCAL');
+    assert.equal(await count(run),2); // deterministic job is not a model submission
   }, 'SIGKILL');
   await browser(async run => {
     assert.equal(await wake(run,frame),'REPLAY|' + receipt);
     assert.equal(await wake(run,liveFrame,2,7),'REPLAY|' + liveReceipt);
     assert.equal(await count(run),2);
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'RUN_LOCAL'); // process killed while work was in flight
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN',jobId,created-1),null);
+    assert.equal(await sourceStep(run,'SOURCE_SYNCED'),'SOURCE_SYNCED');
+    assert.equal(await sourceStep(run,'SOURCE_FAILED'),null);
     assert.equal(await wake(run,frame.replace('NATIVE_NOTICE_REVIEW|NOTICE|FRESH','RECIPE_HEALTH_REVIEW|NONE|UNKNOWN')),null);
     const id2 = randomUUID();
     assert.equal(await wake(run,frame.replace(id,id2)),'NEW|' + receipt.replace(id,id2));
     assert.equal(await count(run),3);
+  }, 'SIGKILL');
+  await browser(async run => {
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN'),'SOURCE_SYNCED'); // do not repeat a completed read
+    assert.equal(await sourceStep(run,'SOURCE_SYNCED'),'SOURCE_SYNCED');
+    assert.equal(await sourceStep(run,'SOURCE_BLOCKED'),null);
+    assert.equal(await sourceStep(run,'SOURCE_BEGIN',randomUUID(),created-86_400_000),null);
+    assert.equal(await count(run),3);
   });
   assert.deepEqual(blocked.filter(path => path !== '/favicon.ico'), []);
-  console.log('Pi Durable executed in two independent browser processes; committed state replayed after forced termination with one submission for the original event.');
+  console.log('Pi Durable resumed a running source job and replayed its terminal result across three browser processes without a model submission.');
 } finally {
   server.close();
   await rm(profile,{recursive:true,force:true});
