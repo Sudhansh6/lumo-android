@@ -60,7 +60,7 @@ internal object CardActions {
         when (id) {
             "skill.shown" -> Unit // Passive viewport exposure is not a learning signal.
             // A grouped row stands for every post in it: Not now applies to each one.
-            "skill.dismiss" -> { AttentionLog.record(context, hit.items.map { SkillHit(hit.skill, listOf(it)).attentionKey }.distinct(), "dismissed"); LumoBus.publish("view.updated", "source" to "attention") }
+            "skill.dismiss" -> if (AttentionLog.dismiss(context, hit, now)) LumoBus.publish("view.updated", "source" to "attention")
             // Ask about this: Ask opens with the row's subject in its field; nothing is sent until the user does.
             "skill.ask" -> {
                 if (!authoredRecord && hit.item.source in setOf("notification", "web") && notification(context, hit.item) == null) return true

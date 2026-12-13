@@ -270,11 +270,12 @@ object BrainRunner {
             val safe = guard.inspect(SkillEngine.json.encodeToString(Item.serializer(), item.copy(id = alias)), sources = setOf(source)).cloudAllow() ?: continue
             if (data.length + safe.value.length + 1 > SemanticPrivacyGuard.MAX_CHARS - 2000) continue
             data.append(safe.value).append('\n'); included += source
-            if ("home_message" in item.facts && CloudSource.HOME_STEERING in selected) {
+            if (item.source in HomeSignalPolicy.SOURCES && CloudSource.HOME_STEERING in selected) {
                 // Link only intentional history to its already-authorized, redacted evidence alias.
                 val touches = skills.asSequence().filter { skill -> skill.match.any { SkillEngine.matches(item, it, zoneNow.toInstant().toEpochMilli()) } }
                     .mapNotNull { attention[SkillHit(it, listOf(item)).attentionKey] }.toList()
-                if (touches.any { it.opens > 0 || it.acts > 0 || it.dismisses > 0 || it.replies > 0 }) {
+                if (touches.any { it.opens >= 1 || it.acts >= 1 || it.dismisses >= 2 || it.replies >= 1 }) {
+                    included += CloudSource.HOME_STEERING
                     data.append("Intentional feedback for ").append(alias)
                         .append(": opens=").append(touches.maxOf { it.opens }.toInt())
                         .append(" actions=").append(touches.maxOf { it.acts }.toInt())

@@ -42,6 +42,25 @@ object AttentionLog {
         val target = file(context); target.baseFile.parentFile!!.mkdirs()
         MemoryStore.writeAtomically(target.baseFile, SkillEngine.json.encodeToString(next.entries.sortedByDescending { it.value.at }.take(2000).associate { it.toPair() }))
     }
+    /** Record each exact item once. The future-item ranking signal is separate from the hide. */
+    @Synchronized fun dismiss(context: Context, hit: SkillHit, now: Long): Boolean {
+        val current = read(context)
+        val next = withDismissals(current, hit, now, learn = !TestData.shown(context))
+        if (next == current) return false
+        save(context, next)
+        return true
+    }
+    internal fun withDismissals(current: Map<String, Attention>, hit: SkillHit, now: Long, learn: Boolean = true): Map<String, Attention> {
+        val next = current.toMutableMap()
+        hit.items.forEach { item ->
+            val entry = SkillHit(hit.skill, listOf(item))
+            if (next[entry.dismissalKey]?.hidden != true) {
+                next[entry.dismissalKey] = Attention().record("dismissed", now)
+                if (learn) next[entry.attentionKey] = (next[entry.attentionKey] ?: Attention()).record("less_often", now)
+            }
+        }
+        return next
+    }
     @Synchronized fun record(context: Context, keys: Collection<String>, event: String, now: Long = System.currentTimeMillis(), expiresAt: Long? = null) {
         if (keys.isEmpty()) return
         val next = read(context).toMutableMap()

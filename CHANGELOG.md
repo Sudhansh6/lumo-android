@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Not now dismisses the current card, not future items from the same sender. Repeated deliberate dismissals gently lower the priority of similar items in that source; scrolling stays neutral.
+
 - A website refresh that already saved its result no longer flashes back to “refreshing” while the Mind recovers its acknowledgement.
 
 - An approved Home rule can now offer a review of an exact official Android widget. Android still handles adding it; no home-arrival trigger or unlock behavior is added.

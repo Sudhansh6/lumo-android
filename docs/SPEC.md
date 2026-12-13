@@ -138,6 +138,8 @@ Each feature renders in one place; other surfaces only link to it.
 
 | R57 | Contextual official widget review | A reviewed Home skill can offer a generic action to review a specific compatible installed Android widget. Tap opens the exact review; only the user can add it. For an arriving-at-home test, require a fresh approved named-place crossing rather than a time zone or first observation. Verify exact Door provider (if installed), hidden/unavailable profiles, and no automatic unlock. Named-place input and an inline Home placement remain open. |
 
+| R58 | Mind learns from Home without hard-coded categories | The first explicit swipe dismisses only that item. Repeated independent dismissals give a bounded, decaying negative ranking signal; successful opens or actions nudge up similar items in the same source and Focus. Passive exposure and scrolling stay neutral. Future classifier and skill changes require approved data scope and validation. For push use R54: verified provider support only; deduplicate, reconcile gaps with polling, and never treat a webhook as permission to send data or bypass login. |
+
 See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
 
 See [hero demo acceptance tests](design/HERO_DEMOS.md) for device-specific checks.

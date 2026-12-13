@@ -71,14 +71,15 @@ data class Skill(val id: String, val label: String, val match: List<SkillMatch>,
 
 data class SkillHit(val skill: Skill, val items: List<Item>) {
     val item get() = items.first()
+    /** A preference generalizes only inside one saved source, Focus and skill. */
     val attentionKey get(): String {
-        val person = (item.from.ifBlank { item.title }).trim().lowercase()
-        val identity = if ("home_message" in item.facts) {
-            // Avoid transferring conversation preferences across providers with the same display name.
-            listOf(item.source, item.app, person).joinToString("") { "${it.length}:$it" }
-        } else person
-        return skill.id + ":" + WebHash.short(identity)
+        val person = item.from.trim().lowercase(java.util.Locale.ROOT)
+        val scope = HomeSignalPolicy.identity(item) ?: item.app.ifBlank { item.source }
+        val identity = listOf(item.source, scope, item.scope.orEmpty(), person.ifBlank { item.title.trim().lowercase(java.util.Locale.ROOT) })
+            .joinToString("") { "${it.length}:$it" }
+        return skill.id + ":feedback:" + WebHash.short(identity)
     }
+    val dismissalKey get(): String = "home-dismissal:" + SkillEngine.revision(item)
     val key get() = skill.id + ":" + when (skill.group) { "sender" -> item.from.ifBlank { item.title }; "skill" -> skill.id; else -> item.id }
 }
 
@@ -236,13 +237,17 @@ data class Attention(val shows: Double = 0.0, val opens: Double = 0.0, val acts:
         "acted" -> d.copy(acts = d.acts + 1, everOpened = true, pendingShown = false)
         "replied" -> d.copy(replies = d.replies + 1, everOpened = true, pendingShown = false)
         "dismissed" -> d.copy(dismisses = d.dismisses + 1, pendingShown = false, dismissedAt = now)
+        "less_often" -> d.copy(dismisses = d.dismisses + 1, pendingShown = false)
         "ignored" -> d.copy(ignored = d.ignored + 1, pendingShown = false)
         else -> throw IllegalArgumentException("Unknown attention event")
     } }
-    /** Only an explicit Dismiss hides this sender or rule; impressions are not intent. */
+    /** Only an exact dismissal receipt is a hide, not the learned preference or impressions. */
     val hidden get() = dismissedAt > 0
     fun score(now: Long, policy: HomeSignalPolicy = HomeSignalPolicy()) = decayed(now).let {
-        (1 + policy.openWeight * it.opens + policy.actionWeight * (it.acts + it.replies)) / 2
+        // The first dismissal might mean “not now.” Repeated independent dismissals are
+        // weak ranking evidence, decay, and can never make future records invisible.
+        val negative = ((it.dismisses - 1.0).coerceAtLeast(0.0) * policy.openWeight * 0.35).coerceAtMost(0.35)
+        (1 + policy.openWeight * it.opens + policy.actionWeight * (it.acts + it.replies)) * (1 - negative) / 2
     }
     fun appOpened(app: String, now: Long): Attention = if (lastShownAt <= 0 || now - lastShownAt !in 0..120000 || app in afterApps) this
         else decayed(now).let { it.copy(appOpens = it.appOpens + (app to ((it.appOpens[app] ?: 0.0) + 1)), afterApps = it.afterApps + app) }
@@ -260,7 +265,10 @@ object Ranker {
              noticeBoost: Map<String, Double> = emptyMap()): List<SkillHit> {
         val used = hashSetOf<String>()
         val content = hashSetOf<List<String>>()
-        return hits.filter { it.skill.show.section != "none" && !(attention[it.attentionKey]?.hidden ?: false) }
+        return hits.asSequence().mapNotNull { hit ->
+            val visible = hit.items.filterNot { attention[SkillHit(hit.skill, listOf(it)).dismissalKey]?.hidden == true }
+            if (visible.isEmpty()) null else if (visible == hit.items) hit else hit.copy(items = visible)
+        }.filter { it.skill.show.section != "none" }
             .sortedWith(compareByDescending<SkillHit> { score(it, attention[it.attentionKey] ?: Attention(), now, policy) *
                 (noticeBoost[it.item.id]?.takeIf { _ -> it.item.source == "notification" } ?: 1.0) }.thenBy { it.key })
             .filter { hit ->

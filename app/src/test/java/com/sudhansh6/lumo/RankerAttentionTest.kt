@@ -30,6 +30,26 @@ class RankerAttentionTest {
         assertFalse(Attention(shows = 1.0, at = now).hidden)
         assertTrue(Attention(shows = 1.0, at = now).record("dismissed", now).hidden)
     }
+    @Test fun repeatedDistinctDismissalsTeachRankingWithoutMutingFutureItems() {
+        val seed = hit("messages").item.copy(from = "same sender", app = "test.a")
+        val skill = hit("messages").skill
+        val first = SkillHit(skill, listOf(seed.copy(id = "first")))
+        val second = SkillHit(skill, listOf(seed.copy(id = "second")))
+        val future = SkillHit(skill, listOf(seed.copy(id = "future")))
+        val otherSource = future.copy(items = listOf(future.item.copy(app = "test.b")))
+        val otherFocus = future.copy(items = listOf(future.item.copy(scope = "other")))
+        val once = AttentionLog.withDismissals(emptyMap(), first, now)
+        assertEquals(once, AttentionLog.withDismissals(once, first, now))
+        assertEquals(Attention().score(now), once.getValue(future.attentionKey).score(now), 0.001)
+        val twice = AttentionLog.withDismissals(once, second, now)
+        assertTrue(twice.getValue(future.attentionKey).score(now) < Attention().score(now))
+        assertTrue(twice.getValue(future.attentionKey).score(now) > 0)
+        assertFalse(twice.getValue(future.attentionKey).hidden)
+        assertNull(twice[otherSource.attentionKey])
+        assertNull(twice[otherFocus.attentionKey])
+        assertEquals(listOf(future), Ranker.rank(listOf(first.copy(items = first.items + future.items), second), twice, now))
+        assertEquals(setOf(first.dismissalKey), AttentionLog.withDismissals(emptyMap(), first, now, learn = false).keys)
+    }
     @Test fun legacyUnrelatedAppOpenHasNoLearningWeight() {
         val shown = Attention().record("shown", now)
         val opened = shown.appOpened("test.music", now + 1000)

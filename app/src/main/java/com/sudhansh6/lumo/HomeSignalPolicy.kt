@@ -111,7 +111,7 @@ data class HomeSignalPolicy(
             else -> false
         }.takeIf { it }?.let { "$kind/$id" }
 
-        private fun identity(item: Item): String? = when (item.source) {
+        internal fun identity(item: Item): String? = when (item.source) {
             "notification" -> item.app
             "mail" -> item.id.takeIf { it.startsWith("email:") }?.substringAfter(':')?.substringBefore(':')
             "web" -> WebMessages.sourceId(item.id) ?: WEB_INDEX_ID.matchEntire(item.id)?.groupValues?.get(1)
