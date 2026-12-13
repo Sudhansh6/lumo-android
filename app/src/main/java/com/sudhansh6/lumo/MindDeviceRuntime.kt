@@ -122,13 +122,20 @@ internal object MindDeviceRuntime {
 
     suspend fun localJobStep(
         context: Context, wake: MindCompanionWire.Wake, lane: MindAdmission.Lane = MindAdmission.Lane.ROUTINE,
-    ): MindCompanionWire.Outcome? = admission.run(lane) {
+        trace: MindBackbone.Origin? = null,
+    ): MindCompanionWire.Outcome? {
         val app = context.applicationContext
-        if (app.phoneLocked() || !LocalMindJob.accepts(wake, System.currentTimeMillis())) return@run null
-        val frame = MindCompanionWire.renderWake(wake) ?: return@run null
-        val result = evaluate(app, frame) ?: return@run null
-        val receipt = MindCompanionWire.receipt(result.frame) ?: return@run null
-        receipt.outcome.takeIf { !app.phoneLocked() && receiptMatches(receipt, wake, System.currentTimeMillis()) }
+        val (outcome, replayed) = admission.run(lane) {
+            if (app.phoneLocked() || !LocalMindJob.accepts(wake, System.currentTimeMillis())) return@run null
+            val frame = MindCompanionWire.renderWake(wake) ?: return@run null
+            val result = evaluate(app, frame) ?: return@run null
+            val receipt = MindCompanionWire.receipt(result.frame) ?: return@run null
+            (receipt.outcome to result.replayed).takeIf {
+                !app.phoneLocked() && receiptMatches(receipt, wake, System.currentTimeMillis())
+            }
+        } ?: return null
+        if (trace != null) MindBackbone.record(app, trace, outcome, replayed)
+        return outcome
     }
 
     private data class Reply(val frame: String, val boot: String, val replayed: Boolean)

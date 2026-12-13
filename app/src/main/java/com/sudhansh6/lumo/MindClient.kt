@@ -53,7 +53,13 @@ internal object MindClient {
         MindMemoryJobs.isReviewRequest(text) || MindRecall.query(text) != null || parse(text) != null
 
     /** Caller must supply direct user input, never a model tool argument. */
-    suspend fun handle(context: Context, text: String, focusActive: Boolean): String? {
+    suspend fun handle(context: Context, text: String, focusActive: Boolean, client: MindBackbone.Client): String? {
+        val result = dispatch(context, text, focusActive)
+        if (result != null && !focusActive && !TestData.shown(context)) MindBackbone.local(context, client)
+        return result
+    }
+
+    private suspend fun dispatch(context: Context, text: String, focusActive: Boolean): String? {
         if (MindLocalCheckpoint.receiptQuery(text)) return if (focusActive) null else MindLocalCheckpoint.summary(context)
         MindRecall.query(text)?.let { topic ->
             if (focusActive) return "Open Home to ask about memories outside this Focus."

@@ -44,6 +44,7 @@ private sealed interface MindPage {
     data object WorkflowRuns : MindPage
     data object UsbCompanion : MindPage
     data object Activity : MindPage
+    data object Backbone : MindPage
     data object Learning : MindPage
     data object Skills : MindPage
     data object Diagnostics : MindPage
@@ -92,6 +93,7 @@ fun MindScreen(onClose: () -> Unit) {
     ) { page ->
         when (page) {
             MindPage.Home -> MindHome(model, skills, onBack = onClose, open = push)
+            MindPage.Backbone -> MindBackbonePage(pop)
             MindPage.Activity -> MindActivity(model, config.config.nativeNoticeWorkflows.isNotEmpty(), pop, push)
             MindPage.Learning -> MindLearning(model, sources, pop, push) { learnedUndo = it }
             MindPage.Skills -> LumoPage("Skills", onBack = pop) {
@@ -219,6 +221,8 @@ private fun MindHome(model: MindReadModel?, skills: List<MindSkillRow>, onBack: 
             }
         }
         MindSection("Overview") {
+            MindEntryRow("Clients and wakes", "Client activity and what woke the Mind", false) { open(MindPage.Backbone) }
+            MindDivider()
             MindEntryRow("Activity", "Recent work and what changed", false) { open(MindPage.Activity) }
             MindDivider()
             MindEntryRow("Learning", if (model?.learningPaused == true) "Paused" else "Saved memories and learning controls", false) {
@@ -229,6 +233,39 @@ private fun MindHome(model: MindReadModel?, skills: List<MindSkillRow>, onBack: 
         }
         if (BuildConfig.DEBUG) MindSection("Developer") {
             MindNavRow("Developer diagnostics") { open(MindPage.Diagnostics) }
+        }
+    }
+}
+
+@Composable
+private fun MindBackbonePage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val version by MindBackbone.changes.collectAsState()
+    var rows by remember { mutableStateOf(emptyList<MindBackbone.Entry>()) }
+    LaunchedEffect(context, version) { rows = withContext(Dispatchers.IO) { MindBackbone.read(context) } }
+    LumoPage("Clients and wakes", onBack = onBack, subtitle = "See what reached the Mind and why it woke. This history stays on your phone.") {
+        if (context.phoneLocked()) MindEmpty("Unlock to see Mind activity.")
+        else {
+            val clock = android.text.format.DateFormat.getTimeFormat(context)
+            fun time(at: Long): String = clock.format(java.util.Date(at))
+            MindSection("Clients") {
+                MindBackbone.Client.entries.forEachIndexed { index, client ->
+                    if (index > 0) MindDivider()
+                    val latest = rows.firstOrNull { it.client == client }
+                    MindInfoRow(client.label, latest?.let { "${it.status.label} · ${time(it.at)}" }
+                        ?: "No recent activity recorded", mark = false)
+                }
+            }
+            MindSection("Recent activity") {
+                if (rows.isEmpty()) MindEmpty("No activity recorded yet. This view doesn’t wake the Mind.")
+                rows.take(20).forEachIndexed { index, row ->
+                    if (index > 0) MindDivider()
+                    val reasons = row.triggers.joinToString(" + ") { it.label }
+                    MindInfoRow("${row.client.label} · ${row.status.label}",
+                        "$reasons · ${time(row.at)}" + if (row.replayed) " · Resumed" else "", mark = false)
+                }
+            }
+            MindEmpty("Only recorded Mind steps are shown. Local searches and routine UI updates don’t appear here.")
         }
     }
 }

@@ -145,6 +145,7 @@ Each feature renders in one place; other surfaces only link to it.
 | R61 | One working Agent thread; save to Notes only on request | Keep the working conversation in encrypted app storage across process restart. Save to Notes and clear copies it deliberately; Clear chat discards the working copy only. Home mixes the active chat with actual recent pages. Keep existing saved Notes unchanged. |
 | R62 | Search is a reusable Agent capability | The compact unified Search panel is for the first turn only; replies and corrections keep tools/search available without repeating the UI. Verify multi-turn context, relevance, exact actions, and honest misses. |
 | R63 | Submit the visible Search or Agent draft | An explicit Send works during keyboard composition, including `play store:`. A trailing colon is ignored only for retrieval; the transcript keeps the typed text. Search from Home still shows results when a working chat exists. |
+| R64 | Show how the backbone is used | Mind → Clients and wakes shows recent verified device receipts and direct local Agent/Voice requests. Distinguish a heartbeat from a context, arrival, or explicit request; show starts, outcomes and replays without storing request content. Test through the normal phone entry points, including no fabricated events from opening the view. |
 
 See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
 

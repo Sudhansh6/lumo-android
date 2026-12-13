@@ -289,8 +289,11 @@ object OrchestratorRuntime {
                             val result = MindDeviceRuntime.withLocalLease(app) {
                                 ledger.runInMind(UiConfigStore.shared(app.filesDir),
                                     unlocked = { !app.phoneLocked() }, now = System::currentTimeMillis,
-                                    step = { MindDeviceRuntime.localJobStep(app, it) }) { snapshot, batch ->
-                                    if (batch.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK }) {
+                                    step = {
+                                        val reasons = ledger.state().active?.reasons.orEmpty().mapTo(linkedSetOf(), { MindBackbone.Trigger.home(it) })
+                                        MindDeviceRuntime.localJobStep(app, it, trace = MindBackbone.Origin(MindBackbone.Client.HOME, reasons))
+                                    }) { snapshot, batch ->
+                                    if (batch.any { it == LauncherWake.CONFIG || it == LauncherWake.START || it == LauncherWake.CLOCK || it == LauncherWake.HEARTBEAT }) {
                                         AuthoredConnectors.reconcile(app, snapshot.config)
                                         MessageReaders.reconcile(app, snapshot.config)
                                     }

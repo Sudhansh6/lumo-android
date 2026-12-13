@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
 
 /** Fixed, payload-free reasons; neither source identifiers nor content go in the work record. */
 internal enum class LauncherWake {
-    START, SOURCE, CLOCK, ARRIVAL, CONFIG;
+    START, SOURCE, CLOCK, ARRIVAL, CONFIG, HEARTBEAT;
 
     companion object {
         fun from(topic: String): LauncherWake? = MindPolicy.launcherWake(topic)

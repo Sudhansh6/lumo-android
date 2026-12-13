@@ -57,7 +57,14 @@ internal object MindReasoning {
         if (resolved.stage != stage) return Result.Unavailable
         val lane = if (stage == Stage.HOME_AUTO) MindAdmission.Lane.ROUTINE else MindAdmission.Lane.INTERACTIVE
         return MindDeviceRuntime.withLocalLease(app) {
-            execute(resolved, System::currentTimeMillis, eligible, { MindDeviceRuntime.localJobStep(app, it, lane) }, provider)
+            val (client, trigger) = when (stage) {
+                Stage.CHAT, Stage.CHAT_REPAIR -> MindBackbone.Client.AGENT to MindBackbone.Trigger.REQUEST
+                Stage.VOICE -> MindBackbone.Client.VOICE to MindBackbone.Trigger.REQUEST
+                Stage.HOME_MANUAL -> MindBackbone.Client.HOME to MindBackbone.Trigger.REQUEST
+                Stage.HOME_AUTO -> MindBackbone.Client.HOME to MindBackbone.Trigger.AUTOMATIC
+            }
+            val trace = MindBackbone.Origin(client, setOf(trigger))
+            execute(resolved, System::currentTimeMillis, eligible, { MindDeviceRuntime.localJobStep(app, it, lane, trace) }, provider)
         }
     }
 

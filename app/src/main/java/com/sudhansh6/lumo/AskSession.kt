@@ -658,7 +658,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             if (presetAction == null && question.directlySubmitted && mode != AskMode.REASONING &&
                 !question.phonePrivate && MindClient.canHandle(question.text)) {
                 val local = withContext(Dispatchers.IO) {
-                    MindClient.handle(app, question.text, focusActive = turnFocus != null)
+                    MindClient.handle(app, question.text, focusActive = turnFocus != null, client = MindBackbone.Client.AGENT)
                 }
                 if (local != null) {
                     replace(pending.id) { it.copy(text = local, localOnly = true, state = AskTurnState.DONE) }

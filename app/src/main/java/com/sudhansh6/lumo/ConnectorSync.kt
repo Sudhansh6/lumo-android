@@ -266,7 +266,10 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         when (MindSourceJobs.execute(
             job, System::currentTimeMillis, { !context.phoneLocked() },
             current = { WebSources.get(context, onlyId) },
-            step = { MindDeviceRuntime.localJobStep(context, it) },
+            step = {
+                val trigger = if (job.routine) MindBackbone.Trigger.SCHEDULED else MindBackbone.Trigger.REQUEST
+                MindDeviceRuntime.localJobStep(context, it, trace = MindBackbone.Origin(MindBackbone.Client.SOURCES, setOf(trigger)))
+            },
             publish = { MindSourceJobs.publish(context, job, it) },
             read = { syncWeb(context, onlyId, job, isolatedPublic) },
         )) {

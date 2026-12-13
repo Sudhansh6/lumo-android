@@ -10,7 +10,8 @@ internal object MindPolicy {
         "notification.posted", "notification.removed", "notification.feed.changed", "calendar.changed",
         "note.saved", "note.edited", "notes.synced", "note.deleted", "notes.imported", "transcript.ready",
         "battery.outing.changed", "recipes.changed" -> LauncherWake.SOURCE
-        "clock.changed", "time.tick" -> LauncherWake.CLOCK
+        "clock.changed" -> LauncherWake.CLOCK
+        "time.tick" -> LauncherWake.HEARTBEAT
         "device.arrived" -> LauncherWake.ARRIVAL
         "launcher.config.changed" -> LauncherWake.CONFIG
         else -> LauncherWake.SOURCE.takeIf { MindSourceEvidence.topic(topic) }

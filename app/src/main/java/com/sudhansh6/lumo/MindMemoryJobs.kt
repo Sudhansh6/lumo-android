@@ -48,7 +48,7 @@ internal object MindMemoryJobs {
             val request = OneTimeWorkRequestBuilder<MindMemoryJobWorker>()
                 // Preserve the nightly charging policy throughout a resumed review, not just at initial admission.
                 .setConstraints(Constraints.Builder().setRequiresCharging(nightly).build())
-                .setInputData(workDataOf(AT to System.currentTimeMillis(), EPOCH to epoch(app)))
+                .setInputData(workDataOf(AT to System.currentTimeMillis(), EPOCH to epoch(app), "mind_nightly" to nightly))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
             WorkManager.getInstance(app).enqueueUniqueWork(WORK, ExistingWorkPolicy.KEEP, request).await()
             true
@@ -88,7 +88,11 @@ class MindMemoryJobWorker(context: Context, params: WorkerParameters) : Coroutin
         return when (val done = MindReviewRun.execute(previous,
             unlocked = { !app.phoneLocked() },
             eligible = { grant == MindMemoryJobs.epoch(app) && !MindFiles.learningPaused(app.filesDir) },
-            step = { MindDeviceRuntime.localJobStep(app, frame(it)) },
+            step = {
+                val trigger = if (inputData.getBoolean("mind_nightly", false)) MindBackbone.Trigger.SCHEDULED
+                    else MindBackbone.Trigger.REVIEW
+                MindDeviceRuntime.localJobStep(app, frame(it), trace = MindBackbone.Origin(MindBackbone.Client.LEARNING, setOf(trigger)))
+            },
             review = { MindRuntime.reviewForJob(app, grant) != null },
             checkpoint = { p.edit().putString("stamped", key).putString("terminal", it.name).commit() })) {
             MindReviewRun.Result.RETRY -> Result.retry()
