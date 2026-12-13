@@ -66,7 +66,7 @@ internal fun SearchScreen(
     val models by FocusRuntime.models.collectAsState()
     val focusTitle = focusId?.let { models[it]?.focus?.title }
     var draft by remember(focusId) { mutableStateOf(AskDraft().edited(initialQuery)) }
-    var composing by remember(focusId) { mutableStateOf(false) }
+    var submitBlocked by remember(focusId) { mutableStateOf(false) }
     var allSources by remember(focusId) { mutableStateOf(false) }
     val scoped = focusId != null && !allSources
     val list = rememberLazyListState()
@@ -100,11 +100,12 @@ internal fun SearchScreen(
 
     // IME visibility is layout, not navigation. DockedInput consumes Back while editing.
     fun submit() {
-        if (!pageActive || draft.text.isBlank() || composing) return
+        if (!pageActive || draft.text.isBlank()) return
         if (onSubmitQuery(draft, allSources)) {
             input.dismiss()
             draft = AskDraft()
-        }
+            submitBlocked = false
+        } else submitBlocked = true
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -142,21 +143,22 @@ internal fun SearchScreen(
                 runCatching { context.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             },
         )
+        if (submitBlocked) Text("Agent is busy. Your query is still here.",
+            Modifier.padding(horizontal = LumoSpace.inset), style = LumoType.footnote, color = LumoPalette.Label2)
         DockedInput(
             value = draft.text,
-            onValueChange = { draft = draft.edited(it) },
+            onValueChange = { submitBlocked = false; draft = draft.edited(it) },
             onSubmit = ::submit,
             placeholder = "Search or ask",
             state = input,
             leading = { Icon(LumoIcons.search, null, tint = LumoPalette.Label3, modifier = Modifier.size(LumoSpace.iconRow)) },
             trailing = {
-                if (draft.text.isNotBlank() && !composing) DockedInputButton(AskIcons.send, "Send",
+                if (draft.text.isNotBlank()) DockedInputButton(AskIcons.send, "Send",
                     LumoPalette.Tint, LumoPalette.Canvas, ::submit)
             },
             focusRequester = focusRequester,
             maxLines = 3,
             inputLabel = "Search or ask",
-            onImeComposition = { composing = it },
             enterSubmits = true,
         )
     }

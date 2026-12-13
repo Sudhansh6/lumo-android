@@ -15,6 +15,15 @@ import org.junit.rules.TemporaryFolder
 class SubmittedSearchTest {
     @get:Rule val tmp = TemporaryFolder()
 
+    @Test fun submittedAppLabelWithoutItsTrailingColonFindsTheSameApp() = runBlocking {
+        val play = SearchHit("play", "Play Store", "com.android.vending", "apps")
+        val result = SubmittedSearch.lookup(1, "play store:", null) { text, _ ->
+            assertEquals("play store", text)
+            AppMatcher.rank(AppMatcher.entries(listOf(play)), text)
+        }
+        assertEquals("Play Store", result?.hits?.singleOrNull()?.title)
+    }
+
     @Test fun oneSubmittedTurnRunsLocalSearchAndWaitsForPresentation() {
         val dir = tmp.newFolder()
         val context = object : ContextWrapper(null) {

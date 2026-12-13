@@ -126,7 +126,6 @@ fun DockedInput(
     focusRequester: FocusRequester? = null,
     maxLines: Int = 5,
     inputLabel: String? = null,
-    onImeComposition: ((Boolean) -> Unit)? = null,
     enterSubmits: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
@@ -150,8 +149,6 @@ fun DockedInput(
     // hardware key typed before focus) puts the caret at its end, never at 0.
     var edited by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val field = if (edited.text == value) edited else TextFieldValue(value, TextRange(value.length))
-    // Hold the lookup while composing; a programmatic change replaces the unfinished candidate.
-    if (onImeComposition != null) SideEffect { onImeComposition(field.composition != null) }
     val chips = state.entities.filter { it.start < it.end && it.end <= field.text.length }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     BackHandler(enabled = LocalPageActive.current && state.focused) { state.dismiss() }
@@ -177,7 +174,6 @@ fun DockedInput(
             value = field,
             onValueChange = { next ->
                 edited = next
-                onImeComposition?.invoke(next.composition != null)
                 if (next.text != value) onValueChange(next.text)
             },
             modifier = Modifier
@@ -200,7 +196,8 @@ fun DockedInput(
             textStyle = LumoType.body.copy(color = LumoPalette.Label),
             maxLines = maxLines,
             keyboardOptions = KeyboardOptions(imeAction = imeAction),
-            keyboardActions = KeyboardActions(onAny = { if (onImeComposition == null || field.composition == null) onSubmit() }),
+            // A deliberate IME Send submits the visible draft. Hardware Enter still lets the IME finish composition first.
+            keyboardActions = KeyboardActions(onAny = { onSubmit() }),
             decorationBox = { inner ->
                 Box {
                     if (value.isEmpty()) Text(placeholder, style = LumoType.body, color = LumoPalette.Label3)

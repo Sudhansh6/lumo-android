@@ -21,7 +21,9 @@ internal object SubmittedSearch {
 
     suspend fun lookup(turnId: Long, query: String, focusId: String?,
                        find: suspend (String, String?) -> List<SearchHit>?): Result? {
-        val text = query.trim().take(180).trimEnd()
+        val bounded = query.trim().take(180).trimEnd()
+        // Normalize an unfinished label for retrieval only, not the text the person sent.
+        val text = bounded.removeSuffix(":").trimEnd().takeIf { it.any(Char::isLetter) } ?: bounded
         if (text.isEmpty() || AskPhoneParser.privateText(query)) return null
         return try { find(text, focusId)?.let { Result(turnId, focusId, it.take(LIMIT)) } }
         catch (cancelled: CancellationException) { throw cancelled }

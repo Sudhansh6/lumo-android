@@ -341,8 +341,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     fun send(question: String) = submit(question, explicitlyTyped = true, fromField = true)
 
-    internal fun sendDraft(draft: AskDraft) = submit(draft.text, explicitlyTyped = true, fromField = true,
-        privateDraft = draft.privatePhone, runSearch = AskSearchEntry.shouldShow(turns))
+    internal fun sendDraft(draft: AskDraft, fromLauncherSearch: Boolean = false) = submit(draft.text, explicitlyTyped = true, fromField = true,
+        privateDraft = draft.privatePhone, runSearch = AskSearchEntry.shouldShow(turns, fromLauncherSearch))
 
     private fun submit(question: String, explicitlyTyped: Boolean, fromField: Boolean = false, privateDraft: Boolean = false, runSearch: Boolean = false) {
         val text = question.trim()

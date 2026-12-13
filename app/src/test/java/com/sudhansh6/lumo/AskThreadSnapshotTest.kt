@@ -22,6 +22,7 @@ class AskThreadSnapshotTest {
         assertNull(restored[1].cue)
         assertNull(restored[1].archivedAppCue)
         assertFalse(AskSearchEntry.shouldShow(restored))
+        assertTrue(AskSearchEntry.shouldShow(restored, fromLauncherSearch = true))
         assertEquals(listOf(first.text, follow.text), AskProtocol.cloudUserTurns(restored).map { it.text })
     }
 

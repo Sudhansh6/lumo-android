@@ -35,7 +35,8 @@ internal class AskThreadStore(private val context: Context) {
 
 /** The compact Search panel is an entry aid, not a recurring card on follow-ups. */
 internal object AskSearchEntry {
-    fun shouldShow(turns: List<AskTurn>): Boolean = turns.none { it.role == AskRole.USER }
+    fun shouldShow(turns: List<AskTurn>, fromLauncherSearch: Boolean = false): Boolean =
+        fromLauncherSearch || turns.none { it.role == AskRole.USER }
 }
 
 /** Bounded, non-executable transcript. No action payloads, draft text, tool inputs, or private phone turns. */

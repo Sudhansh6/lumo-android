@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Agent keeps its working conversation on the device instead of automatically filing each answer in Journal. Use Save to Notes and clear to keep a copy, or Clear chat to start over. Home distinguishes the ongoing chat from Notes pages.
-- The search results panel appears on the first submitted Agent turn only. Follow-ups can still look up evidence without repeating that panel.
+- Agent follow-ups don't add another search panel. An explicit search from Home still shows matches. Send works with the keyboard composing, and a trailing colon no longer gets in the way of a local lookup.
 
 - Hiding the keyboard no longer closes Search. Only the visible pager screen handles Back, and Agent uses consistent spacing for messages and previews.
 

@@ -144,6 +144,7 @@ Each feature renders in one place; other surfaces only link to it.
 | R60 | Keep Agent navigation stable | The keyboard can close without leaving Search or Agent; an offscreen pager page cannot handle Back. Use shared spacing for the transcript and verify with the keyboard and hardware Back on the S9. |
 | R61 | One working Agent thread; save to Notes only on request | Keep the working conversation in encrypted app storage across process restart. Save to Notes and clear copies it deliberately; Clear chat discards the working copy only. Home mixes the active chat with actual recent pages. Keep existing saved Notes unchanged. |
 | R62 | Search is a reusable Agent capability | The compact unified Search panel is for the first turn only; replies and corrections keep tools/search available without repeating the UI. Verify multi-turn context, relevance, exact actions, and honest misses. |
+| R63 | Submit the visible Search or Agent draft | An explicit Send works during keyboard composition, including `play store:`. A trailing colon is ignored only for retrieval; the transcript keeps the typed text. Search from Home still shows results when a working chat exists. |
 
 See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
 

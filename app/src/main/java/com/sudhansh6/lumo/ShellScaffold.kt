@@ -314,7 +314,7 @@ fun ShellScaffold(
                                 else FocusRuntime.active.value?.let(ask::openCurrentSearchFocus)
                                 ask.historyOpen = false
                                 navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK)))
-                                ask.sendDraft(draft)
+                                ask.sendDraft(draft, fromLauncherSearch = true)
                                 true
                             }
                         }

@@ -97,7 +97,6 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
     val lastCardId = turns.lastOrNull { it.card != null }?.id
     val input = rememberDockedInputState()
     val search = session.submittedSearch?.takeIf { it.focusId == focus?.id }
-    var composing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var draft by rememberSaveable(stateSaver = listSaver<AskDraft, Any>(
         save = { draft -> listOf(draft.savable().text) }, restore = { AskDraft(it[0] as String) }
@@ -146,7 +145,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         runCatching { fieldFocus.requestFocus() }
     }
     val submit = {
-        if (active && session.threadReady && draft.text.isNotBlank() && !composing && !session.busy && !session.saving) {
+        if (active && session.threadReady && draft.text.isNotBlank() && !session.busy && !session.saving) {
             input.dismiss()
             session.historyOpen = false
             session.sendDraft(draft)
@@ -233,7 +232,6 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
             onSubmit = submit,
             placeholder = if (focus == null) "Search or ask" else "Search or ask about this Focus",
             inputLabel = "Search or ask",
-            onImeComposition = { composing = it },
             enterSubmits = true,
             state = input,
             focusRequester = fieldFocus,
@@ -241,7 +239,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 when {
                     session.saving -> Unit
                     session.busy -> DockedInputButton(AskIcons.stop, "Stop", LumoPalette.TintFill, LumoPalette.Tint, session::stop)
-                    draft.text.isNotBlank() && !composing -> DockedInputButton(AskIcons.send, "Send", LumoPalette.Tint, LumoPalette.Canvas, submit)
+                    draft.text.isNotBlank() -> DockedInputButton(AskIcons.send, "Send", LumoPalette.Tint, LumoPalette.Canvas, submit)
                     focus == null -> DockedInputButton(LumoIcons.mic, "Talk to Lumo", Color.Transparent, LumoPalette.Label2) {
                         input.dismiss()
                         session.historyOpen = false
