@@ -16,6 +16,8 @@ internal object AskArchive {
     private const val UI_FENCE = "```openui"
     private const val APP_FENCE = "```lumo-app-cue-v1"
     private val APP_TAIL = Regex("""(?:^|\n)$APP_FENCE\n([^\n]{1,512})\n```[ \t]*\z""")
+    private const val SEARCH_FENCE = "```lumo-search-summary-v1"
+    private val SEARCH_TAIL = Regex("""(?:^|\n)$SEARCH_FENCE\n([^\n]{1,5000})\n```[ \t]*\z""")
     private const val FOCUS_PREFS = "chat_focus"
 
     fun pages(id: String, turns: List<AskTurn>, now: Long, journal: String): List<NotePage> {
@@ -26,6 +28,9 @@ internal object AskArchive {
         val body = archivable.mapNotNull { turn ->
             val lines = buildList {
                 if (turn.text.isNotBlank()) add(turn.text)
+                if (turn.role == AskRole.USER) turn.archivedSearch?.let(ArchivedSearch::encode)?.let {
+                    add("$SEARCH_FENCE\n$it\n```")
+                }
                 turn.card?.let { card ->
                     if (card.header.isNotBlank()) add(card.header)
                     card.rows.forEach { add(listOf(it.title, it.source).filter(String::isNotBlank).joinToString(" · ")) }
@@ -67,6 +72,9 @@ internal object AskArchive {
         } + card.source).filter(String::isNotBlank)
     }
 
+    fun isChat(page: NotePage): Boolean =
+        page.parent == CHATS && page.id != CHATS && page.source == "ask" && page.privacy == NotePageFormat.PRIVACY_LOCAL
+
     /** Saved chats, newest first. */
     fun list(context: Context): List<NotePage> {
         val journal = moveIntoJournal(context)
@@ -99,15 +107,18 @@ internal object AskArchive {
             }
             block.substringAfter(":** ").takeIf(String::isNotBlank)?.let { role to it }
         }.mapIndexed { i, (role, saved) ->
+            val searchMarker = if (role == AskRole.USER) SEARCH_TAIL.find(saved) else null
+            val search = searchMarker?.groupValues?.get(1)?.let(ArchivedSearch::decode)
+            val visible = if (search == null || searchMarker == null) saved else saved.removeRange(searchMarker.range).trimEnd()
             val marker = if (role == AskRole.LUMO) APP_TAIL.find(saved) else null
             val app = marker?.groupValues?.get(1)?.let {
                 runCatching { Json.decodeFromString<ArchivedAppCue>(it) }.getOrNull()?.takeIf(ArchivedAppCue::valid)
             }
-            val transcript = if (marker == null) saved else saved.removeRange(marker.range).trimEnd()
+            val transcript = if (marker == null) visible else visible.removeRange(marker.range).trimEnd()
             val ui = Regex("""(?ms)^$UI_FENCE\n(.*?)\n```$""").find(transcript)
             val text = if (ui == null) transcript else transcript.removeRange(ui.range).trim()
             AskTurn(firstId + i, role, text, ui = if (role == AskRole.LUMO) ui?.groupValues?.get(1).orEmpty() else "",
-                archived = true, archivedAppCue = app)
+                archived = true, archivedAppCue = app, archivedSearch = search)
         }
 
     fun delete(context: Context, id: String) {

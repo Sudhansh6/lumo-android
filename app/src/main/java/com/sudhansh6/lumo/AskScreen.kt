@@ -193,6 +193,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                         when (turn.role) {
                             AskRole.USER -> Column {
                                 UserTurn(turn.text)
+                                if (search?.turnId != turn.id) turn.archivedSearch?.let { SavedSearchView(it) }
                                 if (search?.turnId == turn.id) SubmittedSearchView(search, turn.text) { hit ->
                                     input.dismiss()
                                     scope.launch {
@@ -251,6 +252,53 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 }
             }
         )
+    }
+}
+
+@Composable
+internal fun SavedSearchView(search: ArchivedSearch) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset, vertical = LumoSpace.small)) {
+        LumoComponents.SectionHeader("Saved search results")
+        if (search.rows.isNotEmpty()) LumoComponents.InsetGroup {
+            search.rows.forEach { row ->
+                LumoComponents.ListRow(row.title, subtitle = row.subtitle.ifBlank { null },
+                    trailingValue = if (row.source == "apps") "App" else "Setting")
+            }
+        }
+        val note = when {
+            search.unavailable -> "Local search wasn’t available at the time."
+            search.omitted -> "Personal results aren’t saved in chat history."
+            search.rows.isEmpty() -> "No local matches at the time."
+            else -> null
+        }
+        note?.let { Text(it, style = LumoType.footnote, color = LumoPalette.Label2) }
+    }
+}
+
+@Composable
+internal fun SavedChatJournal(page: NotePage, modifier: Modifier = Modifier) {
+    val turns = remember(page.body) { AskArchive.turns(page.body, 0L) }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = LumoSpace.small),
+        verticalArrangement = Arrangement.spacedBy(LumoSpace.inset)) {
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset)) {
+                Text(page.title, style = LumoType.headline, color = LumoPalette.Label)
+                Text("Saved conversation", style = LumoType.footnote, color = LumoPalette.Label2)
+            }
+        }
+        items(turns, key = { it.id }) { turn ->
+            if (turn.role == AskRole.USER) Column {
+                UserTurn(turn.text)
+                turn.archivedSearch?.let { SavedSearchView(it) }
+            } else Column {
+                if (turn.text.isNotBlank()) Text(AskText.format(turn.text), Modifier.padding(horizontal = ReadingInset),
+                    style = LumoType.body, color = LumoPalette.Label)
+                if (turn.ui.isNotBlank()) OpenUiSurface(turn.ui, Modifier.padding(vertical = LumoSpace.compact), readOnly = true)
+                turn.archivedAppCue?.let {
+                    Text(it.label, Modifier.padding(horizontal = ReadingInset), style = LumoType.footnote, color = LumoPalette.Label2)
+                }
+            }
+        }
     }
 }
 

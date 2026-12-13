@@ -90,7 +90,8 @@ data class AskTurn(
     val steps: List<AskStep> = emptyList(),
     /** Reopened content is a transcript, not a runnable model program. */
     val archived: Boolean = false,
-    val archivedAppCue: ArchivedAppCue? = null
+    val archivedAppCue: ArchivedAppCue? = null,
+    val archivedSearch: ArchivedSearch? = null
 )
 
 /**
@@ -663,6 +664,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                     searchPaint = question.id to painted
                     try {
                         submittedSearch = results
+                        val snapshot = ArchivedSearch.from(results, question.text)
+                        if (snapshot != null) replace(question.id) { it.copy(archivedSearch = snapshot) }
                         // If the user closes the screen during search, a missing view must not strand the turn.
                         kotlinx.coroutines.withTimeoutOrNull(800) { painted.await() }
                     } finally {
@@ -786,9 +789,9 @@ class AskSession internal constructor(context: Context, private val scope: Corou
             val privatePhone = question.phonePrivate || local?.card?.rows.orEmpty().any { it.source.substringBefore(" · ") in setOf("Contact", "Call history") }
             val directChat = !privatePhone && history.last().directlySubmitted && (local == null || local.needsCloud)
             val user = history.last().copy(localOnly = !directChat, phonePrivate = privatePhone)
-            if (privatePhone && !question.phonePrivate) replace(user.id) { user }
+            if (privatePhone && !question.phonePrivate) replace(user.id) { user.copy(archivedSearch = null) }
             if (directChat && history.last().localOnly) {
-                replace(user.id) { user }
+                replace(user.id) { user.copy(archivedSearch = it.archivedSearch) }
                 LumoBus.publish("ask.turn", "id" to UUID.randomUUID().toString(), "text" to user.text.take(4_000))
             }
             if (local != null) {

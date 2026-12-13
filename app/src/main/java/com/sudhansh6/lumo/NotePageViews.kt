@@ -158,7 +158,8 @@ internal fun PageRoute(id: String, revision: Int, hidden: Set<String>, actions: 
             current?.let { PageMenu(it.id, it.title, isSpace = it.parent == null, actions) }
         }
         if (missing) Text("This page was deleted or moved out of Notes.", style = LumoType.body, color = LumoPalette.Label2, modifier = Modifier.padding(horizontal = NoteType.gutter))
-        if (current != null && tree != null) PageEditorContent(current, Modifier.weight(1f), tree, header = {
+        if (current != null && AskArchive.isChat(current)) SavedChatJournal(current, Modifier.weight(1f))
+        else if (current != null && tree != null) PageEditorContent(current, Modifier.weight(1f), tree, header = {
             NotePageTitle(crumbTitle(current))
         }) { doc ->
             val children = NotesHierarchy.visibleChildren(tree, current, journal, doc.linkedIds)

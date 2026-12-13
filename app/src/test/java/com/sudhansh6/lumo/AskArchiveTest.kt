@@ -46,6 +46,35 @@ class AskArchiveTest {
         assertEquals(listOf(10L, 11L), reopened.map { it.id })
     }
 
+    @Test fun savedSearchPreservesDisplayOrderWithoutPrivateContentOrLiveTargets() {
+        val ordered = listOf(
+            SearchHit("app-id", "Maps", "Route planning", "apps", "secret-app-target"),
+            SearchHit("mail-id", "Private subject", "Private body", "email", "private-mail-target"),
+            SearchHit("settings-id", "Maps settings", "Location preferences", "settings", "secret-settings-target"),
+            SearchHit("phone-id", "Private caller", "Call history", "call_log", "private-phone-target")
+        )
+        val snapshot = requireNotNull(ArchivedSearch.from(SubmittedSearch.Result(1, null, ordered), "maps"))
+        assertEquals(listOf("Maps", "Maps settings"), snapshot.rows.map { it.title })
+        assertTrue(snapshot.omitted)
+        assertNull(ArchivedSearch.from(SubmittedSearch.Result(1, "private-focus", ordered), "maps"))
+        val user = AskTurn(1, AskRole.USER, "[Test] maps", archivedSearch = snapshot)
+        val page = AskArchive.pages("p-testchat", listOf(user), 15, "p-journal").last()
+        assertTrue(AskArchive.isChat(page))
+        assertFalse(AskArchive.isChat(page.copy(source = "import")))
+        val files = NotePageFiles(tmp.newFolder())
+        files.write(StoredPage(page, null))
+        val stored = requireNotNull(files.read(page.id)).page.body
+        val reopened = AskArchive.turns(stored, firstId = 10).single()
+        assertEquals(user.text, reopened.text)
+        assertEquals(snapshot, reopened.archivedSearch)
+        assertTrue(reopened.archived)
+        assertNull(reopened.cue)
+        assertFalse(stored.contains("target"))
+        assertFalse(stored.contains("Private"))
+        assertFalse(stored.contains("settings-id"))
+        assertEquals(stored, AskArchive.pages(page.id, listOf(reopened), 20, "p-journal").last().body)
+    }
+
     /** R37: a card-only answer (a checklist, flights) was dropped, so the past chat kept only the questions. */
     @Test fun aCardAnswerReopensWithItsCard() {
         val ui = "root = Stack([Title([\"Packing list\"]), Text(\"Water\")])"

@@ -6,6 +6,8 @@
 
 - A website refresh that already saved its result no longer flashes back to “refreshing” while the Mind recovers its acknowledgement.
 
+- Saved conversations show original app and settings result summaries without rerunning Search. Journal opens saved chats in a read-only conversation view; personal search results and live actions are not replayed.
+
 - An approved Home rule can now offer a review of an exact official Android widget. Android still handles adding it; no home-arrival trigger or unlock behavior is added.
 
 - Scheduled website checks and refreshes after sign-in now use the same saved jobs as manual refreshes. Independent public pages can download in parallel without delaying Chat or sharing a signed-in browser.
