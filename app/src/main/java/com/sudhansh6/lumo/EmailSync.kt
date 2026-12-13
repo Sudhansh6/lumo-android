@@ -214,10 +214,24 @@ object EmailAccounts {
     }
 
     @Synchronized
-    fun update(context: Context, id: String, change: (EmailAccount) -> EmailAccount) {
+    fun update(context: Context, id: String, change: (EmailAccount) -> EmailAccount): EmailAccount? {
         val accounts = all(context)
-        if (accounts.none { it.id == id }) return
-        save(context, accounts.map { if (it.id == id) change(it) else it })
+        val previous = accounts.firstOrNull { it.id == id } ?: return null
+        val next = change(previous)
+        if (next != previous) save(context, accounts.map { if (it.id == id) next else it })
+        return next
+    }
+
+    fun finishRefresh(context: Context, before: EmailAccount, changedRows: Int = 0, change: (EmailAccount) -> EmailAccount) {
+        var applied = false
+        val after = update(context, before.id) {
+            if (!MindSourceEvidence.mailCaptureMatches(before, it)) it
+            else change(it).also { applied = true }
+        } ?: return
+        if (!applied) return
+        MindSourceEvidence.mail(before, after, changedRows)?.let {
+            MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, before.id, it)
+        }
     }
 
     /** This phone's Google account (Gmail API). Never replace an IMAP account or discard its mail. */
@@ -239,19 +253,27 @@ object EmailAccounts {
     }
 
     /** Folders (IMAP) or labels (Gmail: id to name); a changed Gmail label set reads the last 30 days for it. */
-    fun setFolders(context: Context, id: String, chosen: List<Pair<String, String>>) = update(context, id) { account ->
-        val folders = chosen.map { (name, title) -> account.folders.firstOrNull { it.name == name } ?: EmailFolder(name, title = title) }
-        account.copy(folders = folders, historyId = if (account.google && folders.any { f -> account.folders.none { it.name == f.name } }) 0L else account.historyId)
+    fun setFolders(context: Context, id: String, chosen: List<Pair<String, String>>) {
+        val before = get(context, id) ?: return
+        val after = update(context, id) { account ->
+            if (account.addedAt != before.addedAt) return@update account
+            val folders = chosen.map { (name, title) -> account.folders.firstOrNull { it.name == name } ?: EmailFolder(name, title = title) }
+            account.copy(folders = folders, historyId = if (account.google && folders.any { f -> account.folders.none { it.name == f.name } }) 0L else account.historyId)
+        } ?: return
+        MindSourceEvidence.mail(before, after, 0)?.let {
+            MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, id, it)
+        }
     }
 
     /** Deletes the account, its key, its messages and its search rows. */
     @Synchronized
     fun remove(context: Context, id: String) {
-        if (!EmailIds.isSafe(id)) return
+        if (!EmailIds.isSafe(id) || get(context, id) == null) return
         messages(context, id).forEach { SearchIndex.delete(context, EmailRules.indexId(id, it)) }
         File(dir(context), "$id.jsonl").delete()
         File(dir(context), "$id.key").delete()
         save(context, all(context).filterNot { it.id == id })
+        MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, id, 0, removed = true)
     }
 
     fun password(context: Context, id: String): String? = readLines(File(dir(context), "$id.key")).firstOrNull()
@@ -321,19 +343,23 @@ object EmailSync {
     }
 
     /** Both providers: merge into the account's store (newest 1,000), index the new, drop what fell out. */
-    fun store(context: Context, account: EmailAccount, fresh: List<EmailMessage>, renumbered: Set<String>): Int {
-        val existing = EmailAccounts.messages(context, account.id)
-        val (kept, dropped) = EmailRules.merge(existing.filterNot { it.folder in renumbered }, fresh)
-        EmailAccounts.writeMessages(context, account.id, kept)
-        val keptIds = kept.map { it.folder to it.uid }.toSet()
-        (dropped + existing.filter { it.folder in renumbered && (it.folder to it.uid) !in keptIds }).forEach { SearchIndex.delete(context, EmailRules.indexId(account.id, it)) }
-        fresh.filter { (it.folder to it.uid) in keptIds }.forEach { SearchIndex.upsert(context, EmailRules.hit(account.id, it), it.date) }
-        return kept.size
-    }
+    data class Stored(val total: Int, val changed: Int)
+
+    fun store(context: Context, account: EmailAccount, fresh: List<EmailMessage>, renumbered: Set<String>): Stored? =
+        synchronized(EmailAccounts) {
+            if (EmailAccounts.get(context, account.id)?.let { MindSourceEvidence.mailCaptureMatches(account, it) } != true) return@synchronized null
+            val existing = EmailAccounts.messages(context, account.id)
+            val (kept, dropped) = EmailRules.merge(existing.filterNot { it.folder in renumbered }, fresh)
+            EmailAccounts.writeMessages(context, account.id, kept)
+            val keptIds = kept.map { it.folder to it.uid }.toSet()
+            (dropped + existing.filter { it.folder in renumbered && (it.folder to it.uid) !in keptIds }).forEach { SearchIndex.delete(context, EmailRules.indexId(account.id, it)) }
+            fresh.filter { (it.folder to it.uid) in keptIds }.forEach { SearchIndex.upsert(context, EmailRules.hit(account.id, it), it.date) }
+            Stored(kept.size, MindSourceEvidence.mail(existing, kept))
+        }
 
     private fun sync(context: Context, account: EmailAccount): Boolean {
         val password = EmailAccounts.password(context, account.id) ?: run {
-            EmailAccounts.update(context, account.id) { it.copy(state = EmailState.NEEDS_PASSWORD, error = "No app password is saved for this account.") }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = EmailState.NEEDS_PASSWORD, error = "No app password is saved for this account.") }
             return true
         }
         val started = System.currentTimeMillis()
@@ -344,19 +370,18 @@ object EmailSync {
             val folders = connect(account.host, account.port, account.email, password).use { store ->
                 account.folders.map { state -> readFolder(store.store, state, started, fresh, renumbered) }
             }
-            val count = store(context, account, fresh, renumbered)
-            EmailAccounts.update(context, account.id) {
-                it.copy(state = EmailState.SYNCED, folders = folders, lastSyncAt = System.currentTimeMillis(), messages = count, error = "")
+            val stored = store(context, account, fresh, renumbered) ?: return true
+            EmailAccounts.finishRefresh(context, account, stored.changed) {
+                it.copy(state = EmailState.SYNCED, folders = folders, lastSyncAt = System.currentTimeMillis(), messages = stored.total, error = "")
             }
             LumoLog.record(LogEvent.WEB_SYNC, count = fresh.size, code = 0, durationMs = System.currentTimeMillis() - started)
-            if (fresh.isNotEmpty()) LumoBus.publish("context.email", "connector" to account.id, "count" to fresh.size.toString())
             true
         } catch (error: AuthenticationFailedException) {
-            EmailAccounts.update(context, account.id) { it.copy(state = EmailState.NEEDS_PASSWORD, error = EmailFailure.reason(error, account.host, account.port)) }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = EmailState.NEEDS_PASSWORD, error = EmailFailure.reason(error, account.host, account.port)) }
             true
         } catch (error: Exception) {
             LumoLog.record(LogEvent.WEB_SYNC_FAILED, failure = error)
-            EmailAccounts.update(context, account.id) { it.copy(state = EmailState.FAILED, error = EmailFailure.reason(error, account.host, account.port)) }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = EmailState.FAILED, error = EmailFailure.reason(error, account.host, account.port)) }
             false
         }
     }

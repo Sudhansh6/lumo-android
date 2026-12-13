@@ -135,7 +135,9 @@ object ContextBuilder {
             events.mapTo(this, ::calendar)
             if (!test) {
                 addAll(AuthoredConnectors.homeItems(context, config))
-                EmailAccounts.all(context).filter { AskEvidenceScope.mail(it) != null }.forEach { account ->
+                EmailAccounts.all(context).filter { account ->
+                    AskEvidenceScope.mail(account) != null && account.folders.any { it.name.equals("INBOX", true) }
+                }.forEach { account ->
                     EmailAccounts.messages(context, account.id).asSequence().filter { it.folder.equals("INBOX", true) }
                         .filterNot(FocusEvidence::blockedMail).map { ContextBuilder.mail(account.id, it) }
                         .filter { at - it.at in 0..7 * 86400000L || it.start?.let { start -> start - at in 0..14 * 86400000L } == true }

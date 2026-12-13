@@ -38,6 +38,13 @@ Synthetic traffic includes: unique and duplicate direct requests; high volume ig
 | M16 · Delegation | Feed routine actions and a genuinely independent diagnostic task; enforce parent scopes, token cap and deadline. | No child agent for routine actions. Worker outputs evidence/proposals only; cannot access broader sources or commit permissions/effects. Duplicate completion/retry is idempotent. |
 | M17 · Second-source portability | Synthetic exact email or Trip Focus adds and removes a contextual cue via the same runtime while keeping one unrelated booking out. | Same event, recipe, revision and receipt contracts without new provider-specific launcher path. App fallback is clearly labeled if no exact route exists. |
 
+## Source-to-Home regression
+
+- Use two unrelated fixtures (a public website and a dedicated mail/test mailbox) and the normal source adapter. Link each, add one eligible record, and check its local Home row. Re-sync the same records: sources may repaint their status, but Home should not receive new evidence.
+- Remove the eligible record or revoke the relevant source, then verify that the visible cue is withdrawn and cannot be reopened. Restore access with unchanged records and verify that they can appear again if still fresh. Confirm a waiting refresh does not expose revoked evidence.
+- Inject a second source change after the first durable Home job has committed but before its acknowledgement. Restart the host, finish the first acknowledgement, and confirm the new change gets a separate evaluation. Duplicate pending wakes should coalesce. Repeat on S9 with synthetic inputs where possible; route/presentation tests do not guarantee a live provider has delivered an event.
+- Separately check the linked messaging site: incoming, verified unread and fresh can qualify; outgoing, read, stale, or unverified previews must not. Record source-read, Inbox, Home, exact-action, and model-call outcomes independently. Do not count a sync status as Home or Inbox acceptance.
+
 ## Minimum phone procedure and evidence
 
 1. Preflight the version, package, signer/update compatibility, ADB readiness and device state. Record whether the launcher is already foreground. Stop if active use, lock state, accessibility or a mismatched signer blocks the tested path; do not bypass.

@@ -161,10 +161,10 @@ internal object GmailApiSync {
     /** Same contract as the IMAP sync: true unless a transient failure should be retried. */
     fun sync(context: Context, account: EmailAccount, started: Long): Boolean {
         val token = runCatching { scopedToken(context, account) }.getOrElse { error ->
-            EmailAccounts.update(context, account.id) { a -> a.copy(state = EmailState.FAILED, error = GmailFailure.token(error)) }
+            EmailAccounts.finishRefresh(context, account) { a -> a.copy(state = EmailState.FAILED, error = GmailFailure.token(error)) }
             return false
         } ?: run {
-            EmailAccounts.update(context, account.id) { it.copy(state = EmailState.NEEDS_PASSWORD, error = "Google access needs to be allowed again.") }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = EmailState.NEEDS_PASSWORD, error = "Google access needs to be allowed again.") }
             return true
         }
         val folders = account.folders.map { it.name }
@@ -204,19 +204,18 @@ internal object GmailApiSync {
             val fresh = ids.take(EmailRules.MAX_FETCH).mapNotNull { id ->
                 runCatching { GmailParse.message(get(token, "messages/$id", mapOf("format" to listOf("full"))), folders, started) }.getOrNull()
             }
-            EmailSync.store(context, account, fresh, emptySet())
-            EmailAccounts.update(context, account.id) {
-                it.copy(state = EmailState.SYNCED, historyId = history, lastSyncAt = System.currentTimeMillis(), messages = EmailAccounts.messages(context, account.id).size, error = "")
+            val stored = EmailSync.store(context, account, fresh, emptySet()) ?: return true
+            EmailAccounts.finishRefresh(context, account, stored.changed) {
+                it.copy(state = EmailState.SYNCED, historyId = history, lastSyncAt = System.currentTimeMillis(), messages = stored.total, error = "")
             }
-            if (fresh.isNotEmpty()) LumoBus.publish("context.email", "connector" to account.id, "count" to fresh.size.toString())
             true
         } catch (error: HttpError) {
             val reallow = GmailFailure.needsConsent(error.code, error.reason)
-            EmailAccounts.update(context, account.id) { it.copy(state = if (reallow) EmailState.NEEDS_PASSWORD else EmailState.FAILED, error = GmailFailure.http(error.code, error.reason)) }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = if (reallow) EmailState.NEEDS_PASSWORD else EmailState.FAILED, error = GmailFailure.http(error.code, error.reason)) }
             error.code == 429 || error.code >= 500
         } catch (error: Exception) {
             LumoLog.record(LogEvent.WEB_SYNC_FAILED, failure = error)
-            EmailAccounts.update(context, account.id) { it.copy(state = EmailState.FAILED, error = GmailFailure.network(error)) }
+            EmailAccounts.finishRefresh(context, account) { it.copy(state = EmailState.FAILED, error = GmailFailure.network(error)) }
             false
         }
     }

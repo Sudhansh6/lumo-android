@@ -9,11 +9,11 @@ internal object MindPolicy {
     fun launcherWake(topic: String): LauncherWake? = when (topic) {
         "notification.posted", "notification.removed", "notification.feed.changed", "calendar.changed",
         "note.saved", "note.edited", "notes.synced", "note.deleted", "notes.imported", "transcript.ready",
-        "battery.outing.changed", "recipes.changed", "context.web", "context.email" -> LauncherWake.SOURCE
+        "battery.outing.changed", "recipes.changed" -> LauncherWake.SOURCE
         "clock.changed", "time.tick" -> LauncherWake.CLOCK
         "device.arrived" -> LauncherWake.ARRIVAL
         "launcher.config.changed" -> LauncherWake.CONFIG
-        else -> null
+        else -> LauncherWake.SOURCE.takeIf { MindSourceEvidence.topic(topic) }
     }
 
     fun websiteDue(source: WebSource, profile: WebSiteProfile, now: Long): Boolean {

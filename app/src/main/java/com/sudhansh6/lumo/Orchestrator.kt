@@ -362,7 +362,9 @@ object OrchestratorRuntime {
     }
 
     private fun enrichWebEvent(context: Context, event: LumoEvent): LumoEvent {
-        val connector = event.payload["connector"]
+        val connector = event.payload["connector"]?.takeIf(WebSourceIds::isSafe) ?: return event
+        if (event.payload["removed"] == "true" || (event.payload["count"]?.toIntOrNull() ?: 0) <= 0 ||
+            WebSources.get(context, connector)?.state != WebSourceState.SYNCED) return event
         val now = event.at
         val items = ContextStore.webItems(context, connector).filter { it.ts in (now - TimeUnit.DAYS.toMillis(30))..now }.take(100)
         val relevance = EventHeuristics.webRelevance(items)

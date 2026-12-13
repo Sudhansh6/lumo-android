@@ -43,6 +43,12 @@ Sources.refresh(connection):
     save outcome and invalidate Home/Search
     signed-in site discovery/repair is not wired end to end
 
+Source.commit(before, after):
+    compare changed rows and the current link/reader/access state
+    publish one local evidence invalidation; sync progress alone is not evidence
+    Home and Inbox reread current source data; Mind persists and batches the review
+    a new event cannot be absorbed by an already checkpointed review after restart
+
 Home.render(focus):
     resolve current scoped evidence and freshness
     run local eligibility, rules and existing decisions

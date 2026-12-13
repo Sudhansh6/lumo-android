@@ -296,9 +296,15 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         // foreground-service state; the worker's own notification (separate id) provides that.
         // WorkManager's network constraint passes captive and partial networks; mark them and let WorkManager retry.
         if (!WebNetwork.read(context).ready) {
-            targets.forEach { target -> WebSources.update(context, target.id) {
-                it.copy(state = WebSourceState.WAITING_FOR_NETWORK, error = WebFailure.WAITING_FOR_INTERNET)
-            } }
+            targets.forEach { target ->
+                val current = WebSources.update(context, target.id) {
+                    if (it.addedAt != target.addedAt || it.url != target.url) it
+                    else it.copy(state = WebSourceState.WAITING_FOR_NETWORK, error = WebFailure.WAITING_FOR_INTERNET)
+                }
+                current?.let { updated -> MindSourceEvidence.website(target, updated, 0) }?.let { count ->
+                    MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
+                }
+            }
             LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
             return Result.retry()
         }
@@ -337,7 +343,6 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         var failures = 0
         var waiting = false
         var fresh = 0
-        var messages = false
         targets.forEach { target ->
             val after = ContextStore.webItems(context, target.id)
             if (job != null && context.phoneLocked()) return@forEach
@@ -379,7 +384,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             WebSourceIndex.apply(diff.copy(added = after, changed = emptyList()), { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
             val currentReaderRevision = AuthoredConnectors.revision(liveReader)
             val changed = diff.added.size + diff.changed.size + diff.removed.size
-            WebSources.update(context, target.id) {
+            val committed = WebSources.update(context, target.id) {
                 if (job != null && !MindSourceJobs.matches(job, it) ||
                     publicOutcomes.containsKey(target.id) && it.addedAt != target.addedAt) return@update it
                 val refreshed = it.copy(
@@ -406,14 +411,14 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             }
             LumoLog.record(LogEvent.WEB_PAGE, count = after.size, state = state)
             fresh += changed
-            if (changed > 0 && WebSites.match(profiles, target.url).messages) messages = true
-            // Emit only what is new or changed.
-            if (changed > 0) LumoBus.publish("context.web", "connector" to target.id, "path" to "context/web/${target.id}.jsonl", "count" to changed.toString())
+            if (committed != null && committed.state == state) {
+                MindSourceEvidence.website(target, committed, changed)?.let { count ->
+                    MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
+                }
+            }
         }
         LumoLog.record(LogEvent.WEB_SYNC, count = fresh, code = failures, durationMs = now - started)
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
-        // People messages (WhatsApp Web) feed the Inbox (WebMessages); it rebuilds on this event.
-        if (messages) LumoBus.publish("notification.feed.changed")
         if (fresh > 0 && job == null) MindWork.enqueue(context, MindWorkContract.Event.SOURCES,
             UiConfigStore.shared(context.filesDir).state.value.revision)
         return if (waiting) Result.retry() else Result.success()

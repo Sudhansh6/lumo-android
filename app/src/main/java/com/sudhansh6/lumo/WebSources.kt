@@ -371,13 +371,12 @@ internal object WebSources {
                 error = "", crashedAt = 0L, lastSyncAt = now, lastTriedAt = now, messageReaderRevision = readerRevision)
             store.save(sources.map { if (it.id == id) synced else it })
             if (WebMessages.listUrl(source.url)) FocusRuntime.invalidateEvidence("messages")
-            changed to profile.messages
+            MindSourceEvidence.website(source, synced, changed)
         }
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to "1")
-        if (update.first > 0) {
+        if (update != null) {
             MindWork.enqueue(context, MindWorkContract.Event.SOURCES, configRevision(context))
-            LumoBus.publish("context.web", "connector" to id, "count" to update.first.toString())
-            if (update.second) LumoBus.publish("notification.feed.changed")
+            MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, id, update)
         }
     }
 
@@ -393,7 +392,7 @@ internal object WebSources {
             }
         }
         source?.url?.let(WebUrls::origin)?.let { WebForget.request(context, it) }
-        LumoBus.publish("context.web", "connector" to id, "removed" to "true", "count" to "0")
+        if (source != null) MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, id, 0, removed = true)
         return ok
     }
 

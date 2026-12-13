@@ -38,7 +38,10 @@ internal class LauncherMaintenance(private val directory: File) {
 
     @Synchronized fun request(reason: LauncherWake) {
         val before = state()
-        if (before.generation > before.completed && reason in before.reasons && running != before.generation) return
+        // After a restart an active job may have already committed its local effects. A new
+        // event can't join that job even when its in-process lease hasn't been reacquired.
+        val captured = maxOf(running ?: before.completed, before.active?.generation ?: before.completed)
+        if (before.generation > captured && reason in before.reasons) return
         save(before.copy(generation = before.generation + 1, reasons = before.reasons + reason))
     }
 

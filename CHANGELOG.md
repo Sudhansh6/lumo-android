@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Website and mail updates now wake the same Mind-to-Home path when committed evidence appears or is withdrawn, including an unchanged sync after reconnect. Routine progress and duplicate reads do not trigger another review.
+- A new source event arriving while the Mind recovers an older Home checkpoint now gets its own reconciliation instead of being absorbed by the older job.
+
 - Agent keeps its working conversation on the device instead of automatically filing each answer in Journal. Use Save to Notes and clear to keep a copy, or Clear chat to start over. Home distinguishes the ongoing chat from Notes pages.
 - Agent follow-ups don't add another search panel. An explicit search from Home still shows matches. Send works with the keyboard composing, and a trailing colon no longer gets in the way of a local lookup.
 
