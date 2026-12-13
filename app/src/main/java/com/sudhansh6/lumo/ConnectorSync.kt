@@ -262,34 +262,18 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         return if (submitted) Result.success() else Result.retry()
     }
 
-    private suspend fun syncMindJob(context: Context, onlyId: String, job: MindSourceJobs.Job, isolatedPublic: Boolean): Result {
-        val now = System.currentTimeMillis()
-        if (!MindSourceJobs.valid(job, now)) return Result.success()
-        if (context.phoneLocked()) return Result.retry()
-        val phase = MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now))
-            ?: return Result.retry()
-        if (phase != MindCompanionWire.Outcome.RUN_LOCAL) {
-            val completed = MindSourceJobs.Phase.entries.firstOrNull { it.receipt == phase } ?: return Result.failure()
-            return if (MindSourceJobs.publish(context, job, completed)) Result.success() else Result.retry()
+    private suspend fun syncMindJob(context: Context, onlyId: String, job: MindSourceJobs.Job, isolatedPublic: Boolean): Result =
+        when (MindSourceJobs.execute(
+            job, System::currentTimeMillis, { !context.phoneLocked() },
+            current = { WebSources.get(context, onlyId) },
+            step = { MindDeviceRuntime.localJobStep(context, it) },
+            publish = { MindSourceJobs.publish(context, job, it) },
+            read = { syncWeb(context, onlyId, job, isolatedPublic) },
+        )) {
+            MindSourceJobs.Run.COMPLETED -> Result.success()
+            MindSourceJobs.Run.RETRY -> Result.retry()
+            MindSourceJobs.Run.REJECTED -> Result.failure()
         }
-        if (!MindSourceJobs.publish(context, job, MindSourceJobs.Phase.RUNNING)) return Result.retry()
-        var current = WebSources.get(context, onlyId)
-        val terminal = when {
-            !MindSourceJobs.matches(job, current) -> MindSourceJobs.Phase.SKIPPED
-            else -> MindSourceJobs.saved(current, job) ?: run {
-                if (context.phoneLocked()) return Result.retry()
-                syncWeb(context, onlyId, job, isolatedPublic)
-                if (context.phoneLocked()) return Result.retry()
-                current = WebSources.get(context, onlyId)
-                if (!MindSourceJobs.matches(job, current)) MindSourceJobs.Phase.SKIPPED
-                else MindSourceJobs.saved(current, job) ?: return Result.retry()
-            }
-        }
-        val completion = terminal.completion ?: return Result.failure()
-        val committed = MindDeviceRuntime.localJobStep(context, job.frame(completion, System.currentTimeMillis()))
-        return if (committed == terminal.receipt && MindSourceJobs.publish(context, job, terminal)) Result.success()
-            else Result.retry()
-    }
 
     private suspend fun syncWeb(context: Context, id: String, job: MindSourceJobs.Job? = null,
                                 isolatedPublic: Boolean = false): Result {

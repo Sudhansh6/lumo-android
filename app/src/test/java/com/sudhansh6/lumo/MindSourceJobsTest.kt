@@ -2,12 +2,57 @@ package com.sudhansh6.lumo
 
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import java.util.UUID
 
 class MindSourceJobsTest {
     private val now = 1_798_000_000_000L
     private val job = MindSourceJobs.Job(UUID.fromString("8b0cac16-045a-4216-baa2-aa354ead55ed"), now - 1000, now - 5000)
     private val source = WebSource("w-000000000000000000000000", "https://example.invalid/private", addedAt = job.added)
+
+    @get:Rule val dir = TemporaryFolder()
+
+    @Test fun restartInExactCommitToReceiptGapDoesNotRunReaderOrReapply() = runBlocking {
+        val file = dir.newFile()
+        fun open() = WebSourceFile(file, WebCodec({ it }, { it }))
+        open().save(listOf(source))
+        val steps = mutableListOf<MindCompanionWire.Kind>()
+        val visible = mutableListOf<MindSourceJobs.Phase>()
+        var reads = 0
+        var ledgerCompleted = false
+        suspend fun run(interruptAfterCommit: Boolean): MindSourceJobs.Run {
+            val store = open()
+            return MindSourceJobs.execute(job, { now }, { true }, { store.all().single() },
+                step = { frame ->
+                    assertEquals(job.id.toString(), frame.occurrence)
+                    steps += frame.kind
+                    when (frame.kind) {
+                        MindCompanionWire.Kind.SOURCE_BEGIN -> if (ledgerCompleted) MindCompanionWire.Outcome.SOURCE_SYNCED
+                            else MindCompanionWire.Outcome.RUN_LOCAL
+                        MindCompanionWire.Kind.SOURCE_SYNCED -> {
+                            assertEquals(MindSourceJobs.Phase.SYNCED, MindSourceJobs.saved(open().all().single(), job))
+                            if (interruptAfterCommit) throw CancellationException("before delivering terminal receipt")
+                            ledgerCompleted = true
+                            MindCompanionWire.Outcome.SOURCE_SYNCED
+                        }
+                        else -> error("Unexpected source step")
+                    }
+                }, publish = { visible.add(it); true }, read = {
+                    reads++
+                    store.save(listOf(MindSourceJobs.stamp(source, job, MindSourceJobs.Phase.SYNCED)))
+                })
+        }
+        try { run(true); fail("Expected interruption") } catch (_: CancellationException) { }
+        assertFalse(ledgerCompleted)
+        assertEquals(MindSourceJobs.Run.COMPLETED, run(false))
+        assertEquals(MindSourceJobs.Run.COMPLETED, run(false))
+        assertEquals(1, reads)
+        assertEquals(listOf(MindSourceJobs.Phase.RUNNING, MindSourceJobs.Phase.SYNCED, MindSourceJobs.Phase.SYNCED), visible)
+        assertEquals(2, steps.count { it == MindCompanionWire.Kind.SOURCE_SYNCED })
+    }
 
     @Test fun completedReadIsRestoredOnlyForTheExactJobAndLinkGeneration() {
         assertNull(MindSourceJobs.saved(source, job))

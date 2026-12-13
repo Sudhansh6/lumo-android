@@ -55,6 +55,38 @@ internal object MindSourceJobs {
         if (source == null || !matches(job, source) || source.mindRefreshJob != job.id.toString()) null
         else Phase.entries.firstOrNull { it.completion != null && it.name == source.mindRefreshResult }
 
+    enum class Run { COMPLETED, RETRY, REJECTED }
+
+    /** A live source effect runs only once its exact job is admitted. On restart the source
+     * row resolves the commit-to-receipt gap, even if the Pi step was never sent. */
+    suspend fun execute(
+        job: Job, now: () -> Long, unlocked: () -> Boolean, current: () -> WebSource?,
+        step: suspend (MindCompanionWire.Wake) -> MindCompanionWire.Outcome?,
+        publish: (Phase) -> Boolean, read: suspend () -> Unit,
+    ): Run {
+        val started = now()
+        if (!valid(job, started)) return Run.COMPLETED
+        if (!unlocked()) return Run.RETRY
+        val admission = step(job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, started)) ?: return Run.RETRY
+        if (!unlocked()) return Run.RETRY
+        if (admission != MindCompanionWire.Outcome.RUN_LOCAL) {
+            val done = Phase.entries.firstOrNull { it.receipt == admission } ?: return Run.REJECTED
+            return if (publish(done)) Run.COMPLETED else Run.RETRY
+        }
+        val source = current()
+        val terminal = if (!matches(job, source)) Phase.SKIPPED else saved(source, job) ?: run {
+            if (!publish(Phase.RUNNING) || !unlocked()) return Run.RETRY
+            read()
+            if (!unlocked()) return Run.RETRY
+            val updated = current()
+            if (!matches(job, updated)) Phase.SKIPPED else saved(updated, job) ?: return Run.RETRY
+        }
+        if (!unlocked()) return Run.RETRY
+        val completion = terminal.completion ?: return Run.REJECTED
+        return if (step(job.frame(completion, now())) == terminal.receipt && unlocked() && publish(terminal)) Run.COMPLETED
+            else Run.RETRY
+    }
+
     // A content-free native projection for the launcher clients; it is not a work queue or grant.
     @Synchronized
     fun publish(context: Context, job: Job, phase: Phase): Boolean {
