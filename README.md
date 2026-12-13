@@ -2,116 +2,68 @@
 
 # Lumo
 
-An Android launcher built around a proactive agent. Search, ask, and see what needs your
-attention without starting from a grid of apps.
+A local-first Android launcher with an agent that helps decide what belongs on your home screen.
 
-**[Project page and interactive demo](https://sudhansh6.github.io/projects/lumo/)** · [Changelog](CHANGELOG.md) · [Agent workflow design](docs/design/AGENT_WORKFLOW_SPEC.md)
+**[Interactive demo](https://sudhansh6.github.io/projects/lumo/)** · [Architecture](docs/ARCHITECTURE_MAP.md) · [Roadmap](docs/SPEC.md) · [Changelog](CHANGELOG.md)
 
-Lumo is a working prototype. The goal is **one Agent that maintains the launcher**, not separate assistants for chat,
-sources, and notifications. Home is where its decisions show up, Agent is where you talk to it, and Mind is where you
-can see what it knows and what rules it uses.
+Most launchers start with a grid of apps. Lumo starts with what might need your attention: an upcoming event, a message worth a look, or a shortcut for what you're about to do. The goal is to make those suggestions useful without making Home another inbox. Search and the app drawer are still there when you know what you want.
 
-## What works today
+## What you can do today
 
-- **One bar for Search and Agent.** Search local and connected items, or ask a question. Lumo recognizes places, dates,
-  apps and other entities on the phone as you type. Some answers are interactive cards; changing a flight date can
-  rerun the same tool without asking a model to interpret your request again.
-- **Home, Focus, and Journal.** Home uses local context and rules to surface timely items. A fresh install starts with
-  just Home. Add a Focus to scope what you see and search, and use the same Journal editor in each Focus.
-- **Connected sources and useful handoffs.** Android sources, connected email, Notion, and supported websites feed
-  local context. Coverage depends on permissions and what a provider exposes. Where supported, a card can open an
-  exact notification or email, start Maps with a destination, or prefill a ride for you to review.
-- **Editable rules and a visible Mind.** Agent can preview supported changes, such as a source's Home freshness or
-  which actions it shows. You can apply or undo those edits. Mind shows the actual skill rules, learned routines and
-  memory or skill-run receipts. A starter messaging skill separates freshness and importance from unread volume.
-- **Local-first by default.** The phone handles search, matching, and much of the ranking. Cloud models are optional,
-  permissioned by source, and redacted on the phone. Voice notes can be transcribed locally; live voice is separate.
+- **See timely items on Home.** Lumo ranks eligible records from the sources you've enabled. A deliberate dismissal hides the current card; repeated dismissals can lower the priority of similar items. Scrolling isn't a vote.
+- **Search or talk to the Agent.** One input handles local search and conversation. The Agent can show interactive cards and preview supported changes to rules. Saved conversations can be reopened in Chat or read from the Journal.
+- **Create a Focus.** A fresh install starts with Home. Add a Focus for a trip, project, or part of your day to scope what you see and search. The Journal uses the same editor across Focus tabs.
+- **Connect a source and act on a result.** Android notifications, supported mail and calendar accounts, Notion, and websites can feed local context. What Lumo can read or open depends on the source and permissions. For example, a supported card can open the original notification, start Maps with a destination, or prefill a ride for you to review.
+
+Lumo is a working prototype, developed on a Samsung Galaxy S9. The demo also shows intended flows; it isn't a checklist of shipped integrations. The [acceptance tracker](docs/SPEC.md) distinguishes phone-verified, partial, and open flows.
 
 ## How it works
 
-The Kotlin runtime provides the trusted parts: source access, local storage, permissions, typed tools, and UI. Built-in
-skills supply reusable rules, reader recipes, prompts, and action definitions. Agent can inspect and propose edits to
-supported parts of that system without an app update. Some connector and action support still lives in Kotlin.
-
-### One backbone (in development)
-
-The target architecture gives Agent one durable context across Home, Sources, notifications, Search and conversation.
-Sources produce evidence through available events or scheduled checks. Agent can learn from explicit corrections and
-deliberate actions, then propose changes to a shared set of skills, memories, and automations. It should be able to
-replay a proposed change, explain the result, and undo it without changing source permissions.
+**One Mind, several interfaces.** Home and Focus show the results; Search and Chat, live voice, source setup, and background work can ask the same on-device Mind to do work. The background job record is separate from chat history, so opening a chat isn't what keeps a background job alive.
 
 ```text
-source events + scheduled checks → normalized evidence
-                                      ↓
-             Agent-configured workflow: local rules / classifier / reasoning
-                                      ↓
-                    rank or draft → Home, Focus, or user review
-
-             Mind: skills, memories, automations, and run history
+Android events / scheduled source reads / user requests
+         ↓
+Normalize and scope to the source, permissions, and Focus
+         ↓
+Mind: local rules → classifier when useful → reasoning when needed
+         ↓
+Home or Focus card / chat answer / proposed change for review
 ```
 
-Stages are meant to be composable, not one fixed funnel. A local predicate can skip noise before classification;
-another source might classify first. Reasoning is reserved for work that needs it, such as answering a question,
-learning a preference, or repairing a reader. The goal is to inspect why a workflow ran, what it skipped, and what it
-cost. **The general runtime for configurable stage order, wake triggers, and run traces is not shipped yet.** Web
-WhatsApp is a test of that shared design, not a special-purpose workflow. The
-[spec and hero flows](docs/design/AGENT_WORKFLOW_SPEC.md) describe how we'll test it.
+This is the usual order, not a fixed pipeline. A routine refresh can run a validated reader and update Home without a paid model. A harder judgment, a new reader, or a broken rule may be worth reasoning about. Supported jobs use a packaged **Pi Durable** runtime for checkpoints and recovery; Android executes the actual effects. Pi doesn't decide what to wake for or what to show. Some clients still retain feature-specific routing.
 
-### Skills, data, and actions
+**Skills are the changeable layer.** The Kotlin/Compose host owns permissions, privacy boundaries, storage, and typed actions. Skills define reusable matching rules, reader recipes, tool definitions, and card behavior. The Agent can propose supported changes in the app, and you can preview, apply, or undo them without rebuilding. Web readers run with scoped access; a card is not permission to send, book, or unlock. Those actions require a user decision.
 
-Built-in skills live in [`app/src/main/assets/skills/`](app/src/main/assets/skills). A skill can contain matching and
-display rules (`skill.json`), a read-only recipe (`read.json`), a typed tool (`tool.json`), site or ride configuration
-(`site.json`, `ride.json`), and model instructions (`prompt.md`). See the [skill format](app/src/main/assets/skills/README.md)
-and [connector guide](docs/CONNECTORS.md).
+**Local by default where supported.** Search, matching, and routine ranking run locally. Optional hosted models use configured provider and source permissions, with redaction applied before requests. Live voice has separate controls. See [privacy and network details](docs/SECURITY.md) for what can leave the device.
 
-Web readers use an isolated WebView session and only read what the approved source makes visible. A public page
-doesn't imply account access. Some sites need manual sign-in or aren't readable at all. Home freshness controls don't
-delete indexed history. An app handoff is not a completed action: external actions such as sending a message or
-booking a ride require user confirmation. [OpenUI](docs/research/OPENUI.md) renders interactive answer cards in a
-sandboxed WebView.
+## Try it locally
 
-### Models and privacy
-
-Settings groups text models into **Small**, **Reasoning**, and **Classifier** roles; **Voice** has separate controls.
-Local models support semantic search, notification classification, and voice-note transcription. Optional cloud text
-goes through OpenRouter endpoints that meet Lumo's zero-data-retention requirement. Live voice uses the selected
-Gemini Live or OpenAI Realtime provider with separate consent. Lumo has no app server, telemetry, or analytics.
-See the [privacy and network details](docs/SECURITY.md) and [project rules](docs/RULES.md).
-
-## Build and run
-
-Requirements: the Android SDK with JDK 17 (or Android Studio), and an arm64 phone on Android 10 or later.
+You'll need JDK 17, the Android SDK (platform 34), and an arm64 device on Android 10 or later.
 
 ```sh
-./gradlew testDebugUnitTest assembleRelease
-adb install -r app/build/outputs/apk/release/*.apk
+./gradlew :app:testReleaseUnitTest :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Then set Lumo as the default home app and grant notification access when asked. For cloud AI, add your own
-OpenRouter key in Settings › AI. Optional permissions (calendar, microphone, log access for the Samsung Bixby shortcut,
-display over other apps for web sources) and their `adb` shortcuts are in
-[docs/setup/DEVICE.md](docs/setup/DEVICE.md). Gmail setup is in [docs/setup/gmail-oauth.md](docs/setup/gmail-oauth.md).
+Set Lumo as your default home app and grant access only for the sources you want to use. If an existing install has a different signer, use a matching-signed build to preserve its data. See the [device setup guide](docs/setup/DEVICE.md) for the x86_64 debug emulator, optional permissions, and [Gmail setup](docs/setup/gmail-oauth.md).
 
-## Repository
+## Contributing
 
-| Path | What |
-|---|---|
-| `app/src/main/java/com/sudhansh6/lumo/` | The engine and UI (Kotlin, Jetpack Compose) |
-| `app/src/main/assets/skills/` | Built-in skills, one folder per flow |
-| `app/src/main/assets/connectors/` | The generic web reader scripts |
-| `app/src/main/assets/genui/` | The card renderer (OpenUI shell, design tokens, icons) |
-| `app/src/main/cpp/` | whisper.cpp JNI bridge |
-| `docs/SPEC.md` | Every flow, open request and its status |
-| `docs/tutorials/` | How to use each shipped flow |
+A good first contribution is a reproducible failure, a missing handoff, or a skill that works on a second source. Start with the [project rules](docs/RULES.md) and [flow tracker](docs/SPEC.md). For a bug, include the build, Android version, steps, and expected versus actual behavior. Use synthetic records; don't include credentials, message history, or account data.
 
-## Status
+| If you're changing… | Start here |
+| --- | --- |
+| A skill, reader, or source behavior | [Skill format](app/src/main/assets/skills/README.md) and [connector guide](docs/CONNECTORS.md) |
+| Mind, Android integration, or UI | [Code map and request traces](docs/ARCHITECTURE_MAP.md) |
+| A day-to-day flow | [Test matrix](docs/test/DAY_TO_DAY.md) and [tutorials](docs/tutorials/) |
 
-Lumo is a personal prototype tested on a Samsung Galaxy S9. Device shortcuts and provider integrations vary.
-See the [changelog](CHANGELOG.md) for recent changes and the [spec](docs/SPEC.md) for what's been verified and what's
-still open. Ideas and contributions are welcome. More about the project: [sudhansh6.github.io](https://sudhansh6.github.io/).
+Prefer a reusable skill or primitive over an app-specific launcher branch. Add a focused test, note user-visible changes in the [changelog](CHANGELOG.md), and say which checks ran on the JVM, emulator, or a physical phone. A passing fixture isn't evidence that a live account behaves the same way.
+
+## Where Lumo is headed
+
+The next milestone is a single Mind that can learn how to use a source it has never seen, test and repair its reader without a new APK, and surface the right record with an exact, safe handoff. Its background work should learn from explicit corrections and deliberate actions, use verified source events where available, and leave an inspectable record of why it ran and what changed. General event subscription discovery, adaptive routing, and end-to-end authoring and repair for signed-in sites are still open. WhatsApp Web is one acceptance case, not a special path; the same design must work on unrelated sources. See the [workflow design and acceptance examples](docs/design/AGENT_WORKFLOW_SPEC.md).
 
 ## License
 
-Lumo is licensed under the [Apache License 2.0](LICENSE). Bundled third-party files keep their own licences, next to
-them in `app/src/main/assets/` (fonts under the SIL Open Font License, OpenUI lang-core and zod under MIT, the speech and
-embedding models under their model licences, airports from OurAirports in the public domain).
+[Apache License 2.0](LICENSE). Bundled third-party assets retain their own licenses.
