@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 
-private val ReadingInset = 20.dp
 private val BubbleRadius = 18.dp
 private val Touch = 44.dp
 
@@ -78,7 +77,7 @@ internal val AskExamples = listOf(
 fun rememberAskSession(): AskSession {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember { AskSession(context, scope) }
+    return remember { AskSession(context, scope, threadStore = AskThreadStore(context.applicationContext)) }
 }
 
 /**
@@ -147,7 +146,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         runCatching { fieldFocus.requestFocus() }
     }
     val submit = {
-        if (active && draft.text.isNotBlank() && !composing && !session.busy && !session.saving) {
+        if (active && session.threadReady && draft.text.isNotBlank() && !composing && !session.busy && !session.saving) {
             input.dismiss()
             session.historyOpen = false
             session.sendDraft(draft)
@@ -155,7 +154,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
         }
     }
     DismissDockedInputOnDrag(input, list.interactionSource)
-    LaunchedEffect(session.historyOpen, turns.lastOrNull()?.id, turns.size, turns.lastOrNull()?.state) {
+    LaunchedEffect(session.historyOpen, turns.lastOrNull()?.id, turns.size) {
         if (!session.historyOpen && turns.isNotEmpty()) list.animateScrollToItem(turns.lastIndex)
     }
     Column(modifier.fillMaxSize()) {
@@ -186,8 +185,8 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth().dismissesDockedInput(input),
                     state = list,
-                    contentPadding = PaddingValues(bottom = LumoSpace.small),
-                    verticalArrangement = Arrangement.spacedBy(LumoSpace.inset)
+                    contentPadding = PaddingValues(top = LumoSpace.compact, bottom = LumoSpace.small),
+                    verticalArrangement = Arrangement.spacedBy(LumoSpace.small)
                 ) {
                     items(turns, key = { it.id }) { turn ->
                         when (turn.role) {
@@ -224,7 +223,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
                 }
             }
         }
-        session.saveError?.let { Text(it, Modifier.padding(horizontal = ReadingInset), style = LumoType.footnote, color = LumoPalette.Label2) }
+        session.saveError?.let { Text(it, Modifier.padding(horizontal = LumoSpace.inset), style = LumoType.footnote, color = LumoPalette.Label2) }
         DockedInput(
             value = draft.text,
             onValueChange = {
@@ -257,7 +256,7 @@ fun AskScreen(session: AskSession, onTalk: () -> Unit, onHistory: () -> Unit, on
 
 @Composable
 internal fun SavedSearchView(search: ArchivedSearch) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset, vertical = LumoSpace.small)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small)) {
         LumoComponents.SectionHeader("Saved search results")
         if (search.rows.isNotEmpty()) LumoComponents.InsetGroup {
             search.rows.forEach { row ->
@@ -281,7 +280,7 @@ internal fun SavedChatJournal(page: NotePage, modifier: Modifier = Modifier) {
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = LumoSpace.small),
         verticalArrangement = Arrangement.spacedBy(LumoSpace.inset)) {
         item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset)) {
                 Text(page.title, style = LumoType.headline, color = LumoPalette.Label)
                 Text("Saved conversation", style = LumoType.footnote, color = LumoPalette.Label2)
             }
@@ -291,11 +290,11 @@ internal fun SavedChatJournal(page: NotePage, modifier: Modifier = Modifier) {
                 UserTurn(turn.text)
                 turn.archivedSearch?.let { SavedSearchView(it) }
             } else Column {
-                if (turn.text.isNotBlank()) Text(AskText.format(turn.text), Modifier.padding(horizontal = ReadingInset),
+                if (turn.text.isNotBlank()) Text(AskText.format(turn.text), Modifier.padding(horizontal = LumoSpace.inset),
                     style = LumoType.body, color = LumoPalette.Label)
                 if (turn.ui.isNotBlank()) OpenUiSurface(turn.ui, Modifier.padding(vertical = LumoSpace.compact), readOnly = true)
                 turn.archivedAppCue?.let {
-                    Text(it.label, Modifier.padding(horizontal = ReadingInset), style = LumoType.footnote, color = LumoPalette.Label2)
+                    Text(it.label, Modifier.padding(horizontal = LumoSpace.inset), style = LumoType.footnote, color = LumoPalette.Label2)
                 }
             }
         }
@@ -304,7 +303,7 @@ internal fun SavedChatJournal(page: NotePage, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SubmittedSearchView(result: SubmittedSearch.Result, query: String, onOpen: (SearchHit) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = ReadingInset, vertical = LumoSpace.small)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small)) {
         LumoComponents.SectionHeader("Search results")
         if (result.hits.isEmpty()) Text(if (result.unavailable) "Local search wasn’t available." else "No local matches.",
             style = LumoType.footnote, color = LumoPalette.Label2)
@@ -355,7 +354,7 @@ private fun Examples(examples: List<String>, onPick: (String) -> Unit) {
 @Composable
 private fun UserTurn(text: String) {
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.8f).dp
-    Row(Modifier.fillMaxWidth().padding(start = ReadingInset, end = LumoSpace.inset), horizontalArrangement = Arrangement.End) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = LumoSpace.inset), horizontalArrangement = Arrangement.End) {
         Text(
             text,
             Modifier.widthIn(max = maxWidth)
@@ -370,16 +369,16 @@ private fun UserTurn(text: String) {
 @Composable
 private fun LumoTurn(turn: AskTurn, showCard: Boolean, session: AskSession) {
     when (turn.state) {
-        AskTurnState.PENDING -> BreathingDot(Modifier.padding(horizontal = ReadingInset, vertical = LumoSpace.compact))
+        AskTurnState.PENDING -> BreathingDot(Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.compact))
         AskTurnState.NO_MODEL -> Text(
             "Set an OpenRouter key and choose a model in Settings → AI to use Agent.",
-            Modifier.padding(horizontal = ReadingInset),
+            Modifier.padding(horizontal = LumoSpace.inset),
             style = LumoType.body,
             color = LumoPalette.Label2
         )
         AskTurnState.STREAMING, AskTurnState.FAILED, AskTurnState.DONE -> Column {
             turn.notice?.let { notice ->
-                Row(Modifier.padding(horizontal = ReadingInset, vertical = LumoSpace.small), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small), verticalAlignment = Alignment.CenterVertically) {
                     Text(notice, Modifier.weight(1f, fill = false), style = LumoType.footnote, color = LumoPalette.Label2)
                     if (turn.state != AskTurnState.FAILED) turn.allow?.let { kind -> QuietPill("Allow ${kind.label}", { session.allow(kind) }) }
                 }
@@ -391,26 +390,26 @@ private fun LumoTurn(turn: AskTurn, showCard: Boolean, session: AskSession) {
                     val canOpen = step.detail.isNotEmpty()
                     Text("↳ ${step.label}" + if (!canOpen) "" else if (i in open) "  ⌃" else "  ⌄",
                         Modifier.fillMaxWidth().then(if (canOpen) Modifier.clickable { open = if (i in open) open - i else open + i } else Modifier)
-                            .padding(horizontal = ReadingInset, vertical = 4.dp), style = LumoType.footnote, color = LumoPalette.Label2)
+                            .padding(horizontal = LumoSpace.inset, vertical = 4.dp), style = LumoType.footnote, color = LumoPalette.Label2)
                     if (i in open) step.detail.forEach { line ->
-                        Text(line, Modifier.padding(start = ReadingInset + 16.dp, end = ReadingInset, top = 1.dp, bottom = 1.dp),
+                        Text(line, Modifier.padding(start = LumoSpace.inset + 16.dp, end = LumoSpace.inset, top = 1.dp, bottom = 1.dp),
                             style = LumoType.footnote, color = LumoPalette.Label3)
                     }
                 }
                 Spacer(Modifier.size(LumoSpace.small))
             }
             if (turn.thinking.isNotBlank()) ThinkingLine(turn)
-            if (turn.text.isNotBlank()) Text(AskText.format(turn.text), Modifier.padding(horizontal = ReadingInset), style = LumoType.body, color = LumoPalette.Label)
-            else if (turn.state == AskTurnState.STREAMING && turn.thinking.isBlank()) BreathingDot(Modifier.padding(horizontal = ReadingInset, vertical = LumoSpace.compact))
-            if (turn.stopped) Text("Stopped", Modifier.padding(horizontal = ReadingInset, vertical = LumoSpace.small), style = LumoType.footnote, color = LumoPalette.Label2)
-            if (turn.state == AskTurnState.FAILED) Row(Modifier.padding(horizontal = ReadingInset), verticalAlignment = Alignment.CenterVertically) {
+            if (turn.text.isNotBlank()) Text(AskText.format(turn.text), Modifier.padding(horizontal = LumoSpace.inset), style = LumoType.body, color = LumoPalette.Label)
+            else if (turn.state == AskTurnState.STREAMING && turn.thinking.isBlank()) BreathingDot(Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.compact))
+            if (turn.stopped) Text("Stopped", Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.small), style = LumoType.footnote, color = LumoPalette.Label2)
+            if (turn.state == AskTurnState.FAILED) Row(Modifier.padding(horizontal = LumoSpace.inset), verticalAlignment = Alignment.CenterVertically) {
                 Text(turn.error ?: "Lumo couldn't answer just now.", Modifier.weight(1f, fill = false), style = LumoType.body, color = LumoPalette.Label2)
                 Spacer(Modifier.size(LumoSpace.compact))
                 turn.allow?.let { kind -> QuietPill("Allow ${kind.label}", { session.allow(kind) }) } ?: QuietPill("Try again", session::retry)
             }
             if (turn.state == AskTurnState.DONE) DoneExtras(turn, showCard, session)
             if (session.canAskHarder(turn.id)) QuietPill("Ask harder", { session.askHarder(turn.id) },
-                Modifier.padding(start = (ReadingInset - LumoSpace.inset).coerceAtLeast(0.dp)))
+                Modifier.padding(start = LumoSpace.inset))
         }
     }
 }
@@ -426,7 +425,7 @@ private fun ThinkingLine(turn: AskTurn) {
     val live = !turn.thinkingDone
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = LumoSpace.rowHeight).clickable(onClickLabel = if (open) "Hide thinking" else "Show thinking") { open = !open }
-            .padding(horizontal = ReadingInset), verticalAlignment = Alignment.CenterVertically) {
+            .padding(horizontal = LumoSpace.inset), verticalAlignment = Alignment.CenterVertically) {
             LumoComponents.AiDot(Modifier.padding(end = LumoSpace.compact), label = "AI reasoning", active = live)
             Text(if (live) "Thinking…" else "Thought", style = LumoType.footnote, color = LumoPalette.Label2)
             val line = AskStreamReducer.liveThought(turn.thinking)
@@ -435,7 +434,7 @@ private fun ThinkingLine(turn: AskTurn) {
             Icon(LumoIcons.chevron, contentDescription = null,
                 Modifier.padding(start = LumoSpace.tight).size(16.dp).graphicsLayer { rotationZ = if (open) -90f else 90f }, tint = LumoPalette.Label2)
         }
-        if (open) Text(turn.thinking.replace("**", "").trim(), Modifier.padding(start = ReadingInset, end = ReadingInset, bottom = LumoSpace.compact),
+        if (open) Text(turn.thinking.replace("**", "").trim(), Modifier.padding(start = LumoSpace.inset, end = LumoSpace.inset, bottom = LumoSpace.compact),
             style = LumoType.footnote, color = LumoPalette.Label2)
     }
 }
@@ -447,7 +446,7 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
         if (showCard) turn.card?.let { card -> AskCardView(card, Modifier.padding(horizontal = LumoSpace.inset, vertical = LumoSpace.compact)) }
         if (turn.ui.isNotEmpty()) {
             OpenUiSurface(turn.ui, Modifier.padding(vertical = LumoSpace.compact), readOnly = turn.archived)
-            if (turn.archived) Text("Saved preview", Modifier.padding(horizontal = ReadingInset),
+            if (turn.archived) Text("Saved preview", Modifier.padding(horizontal = LumoSpace.inset),
                 style = LumoType.footnote, color = LumoPalette.Label2)
         }
         // The Done card carries Undo while it's the visible card; otherwise the row does.
@@ -510,7 +509,7 @@ private fun DoneExtras(turn: AskTurn, showCard: Boolean, session: AskSession) {
         if (turn.needsCloud) {
             // QA Q18: the label lines up with the reply text, and the tap opens the Cloud AI review right here.
             var review by remember { mutableStateOf(false) }
-            QuietPill("Allow cloud AI…", { review = true }, Modifier.padding(start = (ReadingInset - LumoSpace.inset).coerceAtLeast(0.dp)))
+            QuietPill("Allow cloud AI…", { review = true }, Modifier.padding(start = LumoSpace.inset))
             if (review) CloudAiConsentDialog { review = false }
         }
     }
@@ -560,7 +559,7 @@ private fun ArchivedCueRow(cue: ArchivedAppCue) {
     }
     var unavailable by remember(cue) { mutableStateOf(app == null) }
     if (unavailable || app == null) {
-        Text("${cue.label} · App unavailable", Modifier.padding(horizontal = ReadingInset),
+        Text("${cue.label} · App unavailable", Modifier.padding(horizontal = LumoSpace.inset),
             style = LumoType.footnote, color = LumoPalette.Label2)
     } else {
         CueSurface("Open ${app.first}", "Opens the currently installed app on tap.", app.second) {

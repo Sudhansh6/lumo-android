@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -47,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Launcher entry to the same submitted search and conversation shown in Agent. No draft lookup. */
@@ -80,7 +77,7 @@ internal fun SearchScreen(
     val pageActive = LocalPageActive.current
     var arrived by remember { mutableStateOf(false) }
     val focusOnArrival by rememberUpdatedState(initialFocus)
-    BackHandler(onBack = onClose)
+    BackHandler(enabled = pageActive, onBack = onClose)
 
     LaunchedEffect(pageActive) {
         if (!pageActive || arrived) return@LaunchedEffect
@@ -101,19 +98,7 @@ internal fun SearchScreen(
         }.let { (apps, recent) -> suggestedApps = apps; recents = recent }
     }
 
-    val imeUp = WindowInsets.isImeVisible
-    val stillHere by rememberUpdatedState(pageActive)
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var imeWasUp by remember { mutableStateOf(false) }
-    LaunchedEffect(imeUp) {
-        if (imeUp) { imeWasUp = true; return@LaunchedEffect }
-        if (!imeWasUp) return@LaunchedEffect
-        imeWasUp = false
-        delay(200)
-        val lumoHid = android.os.SystemClock.uptimeMillis() - input.dismissedAt < 1_000
-        if (!lumoHid && stillHere && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) onClose()
-    }
-
+    // IME visibility is layout, not navigation. DockedInput consumes Back while editing.
     fun submit() {
         if (!pageActive || draft.text.isBlank() || composing) return
         if (onSubmitQuery(draft, allSources)) {

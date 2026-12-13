@@ -85,12 +85,8 @@ class DockedInputState {
     /** Typed values recognized in the text; each is drawn as a tinted chip over its span (visual only). */
     internal var entities by mutableStateOf<List<Entity>>(emptyList())
 
-    /** When Lumo last hid the keyboard itself (a tap or drag above the field), so Back can be told apart. */
-    var dismissedAt = 0L
-        private set
-
-    /** Hides the keyboard and clears focus; a no-op when the field isn't focused. */
-    fun dismiss() { if (focused) dismissedAt = android.os.SystemClock.uptimeMillis(); hide() }
+    /** Hides the keyboard and clears focus without leaving the screen. */
+    fun dismiss() = hide()
 }
 
 @Composable
@@ -158,7 +154,7 @@ fun DockedInput(
     if (onImeComposition != null) SideEffect { onImeComposition(field.composition != null) }
     val chips = state.entities.filter { it.start < it.end && it.end <= field.text.length }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    BackHandler(enabled = state.focused) { state.dismiss() }
+    BackHandler(enabled = LocalPageActive.current && state.focused) { state.dismiss() }
 
     Row(
         modifier

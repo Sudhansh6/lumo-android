@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 internal fun PageBar(onBack: (() -> Unit)?, modifier: Modifier = Modifier, title: String? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    if (onBack != null) BackHandler(onBack = onBack)
+    if (onBack != null) BackHandler(enabled = LocalPageActive.current, onBack = onBack)
     Row(
         modifier.fillMaxWidth().heightIn(min = LumoSpace.rowHeight)
             .padding(start = if (onBack == null) LumoSpace.inset else LumoSpace.tight, end = LumoSpace.tight),

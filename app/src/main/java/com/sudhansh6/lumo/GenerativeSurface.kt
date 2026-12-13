@@ -315,6 +315,7 @@ private class GenUiBridge(
             "moment.act" -> MomentActions.perform(context, payload.optString("id"))
             "moment.dismiss" -> HomeDismissals.dismissMoment(context, payload.optString("id"))
             // L's route: Notes opens the page (ShellScaffold routes it even while the Notes sheet is closed).
+            "agent.resume" -> if (!context.phoneLocked()) LumoBus.publish("agent.resume")
             "page.open" -> payload.optString("id").takeIf(NotePageFormat::validId)?.let { LumoBus.publish("page.open", "id" to it) }
             // Only a numeric event target from the trusted feed. Recheck the owning account before the native handoff.
             "home.calendar.open" -> payload.optString("id").toLongOrNull()?.takeIf { it > 0 && !context.phoneLocked() }?.let { event ->

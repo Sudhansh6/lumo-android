@@ -15,4 +15,6 @@ What cards can and cannot do today:
 
 Verified on the phone on 7 Dec (Samsung S9, release build).
 
-Open **Journal → Chats** to read a saved conversation without resuming it. Use **Past chats** from Chat to continue it. The original saved app and settings previews do not rerun Search.
+Open **Journal → Chats** to read a saved conversation without resuming it. Use **Past chats** from Agent to read it. To continue it, first save or clear your working chat, then tap **Continue chat**. The original saved app and settings previews do not rerun Search.
+
+The working Agent chat stays on this device across app restarts. To file it in Journal, choose **Save to Notes and clear** in Agent’s menu. **Clear chat** starts fresh without filing a copy. Search previews appear on the first turn, not on follow-ups.

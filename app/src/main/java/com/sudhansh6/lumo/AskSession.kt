@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -108,7 +109,8 @@ class AskSession internal constructor(context: Context, private val scope: Corou
                                       private val phone: AskPhone = AskPhone(LocalAskPhone(context.applicationContext)),
                                       private val decide: IntentDecide = IntentRuntime.decide(context.applicationContext),
                                       private val prepareSubmittedSearch: suspend (Context, Long, String, String?) -> SubmittedSearch.Result? = SubmittedSearch::prepare,
-                                      private val canShowSubmittedSearch: () -> Boolean = { !context.applicationContext.phoneLocked() }) {
+                                      private val canShowSubmittedSearch: () -> Boolean = { !context.applicationContext.phoneLocked() },
+                                      private val threadStore: AskThreadStore? = null) {
 
     private val app = context.applicationContext
     internal var submittedSearch by mutableStateOf<SubmittedSearch.Result?>(null)
@@ -213,24 +215,17 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     private val turnsState = mutableStateOf<List<AskTurn>>(emptyList())
     var turns: List<AskTurn>
         get() = turnsState.value
-        private set(value) { turnsState.value = value; autoSave() }
-    private var autoSaveJob: Job? = null
-    internal var archiveVersion by mutableStateOf(0L)
-        private set
-
-    /** Every chat lands in Past chats on its own, a moment after each reply, like the demo; continuing it updates that page. */
-    private fun autoSave() {
-        autoSaveJob?.cancel()
-        val snapshot = turnsState.value.filterNot { it.phonePrivate }
-        if (busy || saving || snapshot.none { it.role == AskRole.USER }) return
-        val id = reopenedFrom ?: archiveId
-        val focus = focusScope?.id
-        autoSaveJob = scope.launch {
-            delay(1_500)
-            val saved = withContext(Dispatchers.IO) { runCatching { AskArchive.save(app, id, snapshot, focus) }.getOrDefault(false) }
-            if (saved) archiveVersion++
+        private set(value) {
+            turnsState.value = value
+            if (threadReady && !busy) checkpoints.trySend(value to threadUsedFocus)
         }
-    }
+
+    // A single ordered writer: Clear can't be overtaken by a delayed older checkpoint.
+    private val checkpoints = Channel<Pair<List<AskTurn>, Boolean>>(Channel.CONFLATED)
+    internal var threadReady by mutableStateOf(threadStore == null)
+        private set
+    private var threadUsedFocus = false
+
     val busy: Boolean get() = turns.lastOrNull()?.state.let { it == AskTurnState.PENDING || it == AskTurnState.STREAMING }
     /** A phone action is waiting in Ask for the user’s review. */
     internal val needsReview: Boolean get() = phoneStep != null
@@ -238,7 +233,7 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         private set
 
     internal fun openFocus(id: String, available: () -> List<Focus> = { FocusStore.list(app) }) {
-        if (focusScope?.id != id) available().firstOrNull { it.id == id }?.let { supersedeNote(); submittedSearch = null; focusScope = it }
+        if (focusScope?.id != id) available().firstOrNull { it.id == id }?.let { supersedeNote(); submittedSearch = null; focusScope = it; threadUsedFocus = true }
     }
 
     internal fun detachFocus() { if (focusScope != null) { supersedeNote(); submittedSearch = null }; focusScope = null }
@@ -247,6 +242,17 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     var followUp by mutableStateOf<String?>(null)
 
     init {
+        if (threadStore != null) scope.launch {
+            val restored = withContext(Dispatchers.IO) { threadStore.load() }
+            turnsState.value = restored
+            nextId = (restored.lastOrNull()?.id ?: 0) + 1
+            threadReady = true
+            for ((snapshot, scoped) in checkpoints) {
+                try { withContext(Dispatchers.IO) { threadStore.save(snapshot, scoped) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { saveError = "Couldn't keep the working chat on this device." }
+            }
+        }
         // Card buttons and long-presses arrive from the GenUI bridge on the bus (main thread hop below).
         scope.launch {
             LumoBus.events.collect { event ->
@@ -265,14 +271,15 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         private set
     internal var saveError by mutableStateOf<String?>(null)
         private set
-    internal val canSave get() = !saving && !busy && turns.any { !it.phonePrivate && it.role == AskRole.USER }
+    internal val canSave get() = threadReady && !saving && !busy && turns.any { !it.phonePrivate && it.role == AskRole.USER }
 
     /** The saved chat this one was reopened from; saving again replaces that page. */
     private var reopenedFrom: String? = null
 
     /** Drop working chat, not Notes, learned memory or applied settings. */
     fun reset() {
-        if (saving) return
+        if (!threadReady || saving) return
+        threadUsedFocus = focusScope != null
         archiveId = PageLinks.newId()
         reopenedFrom = null
         currentWork = null
@@ -289,14 +296,16 @@ class AskSession internal constructor(context: Context, private val scope: Corou
         turns = emptyList()
     }
 
-    /** Makes a saved chat the current one, to continue it. The current chat is dropped (History offers to save it first). */
+    internal val canContinueSaved get() = threadReady && !saving && turns.isEmpty()
+
+    /** Continue explicitly only when there is no working conversation to discard. */
     fun reopen(page: NotePage) {
-        if (saving) return
+        if (!canContinueSaved) return
         reset()
         detachFocus()
         reopenedFrom = page.id
-        // Reading history must not rewrite its Notes page or change its recency.
-        turnsState.value = AskArchive.turns(page.body, nextId).also { nextId += it.size }
+        // Reopen a working copy without rewriting the saved Notes page or changing its recency.
+        turns = AskArchive.turns(page.body, nextId).also { nextId += it.size }
     }
 
     /** Write a snapshot off the UI thread. Never clear an unsaved or since-changed conversation. */
@@ -305,14 +314,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
     }) {
         if (!canSave) return
         val snapshot = turns
-        val id = archiveId
-        val replaces = reopenedFrom
+        val id = reopenedFrom ?: archiveId
         saving = true
         saveError = null
         scope.launch {
             try {
                 val saved = write(id, snapshot.filterNot { it.phonePrivate })
-                if (saved && replaces != null) withContext(Dispatchers.IO) { AskArchive.delete(app, replaces) }
                 saving = false
                 if (saved && turns == snapshot) reset()
                 else saveError = if (saved) "Saved to Notes. The chat changed, so it wasn't cleared." else AskArchive.SAVE_ERROR
@@ -334,11 +341,12 @@ class AskSession internal constructor(context: Context, private val scope: Corou
 
     fun send(question: String) = submit(question, explicitlyTyped = true, fromField = true)
 
-    internal fun sendDraft(draft: AskDraft) = submit(draft.text, explicitlyTyped = true, fromField = true, privateDraft = draft.privatePhone, runSearch = true)
+    internal fun sendDraft(draft: AskDraft) = submit(draft.text, explicitlyTyped = true, fromField = true,
+        privateDraft = draft.privatePhone, runSearch = AskSearchEntry.shouldShow(turns))
 
     private fun submit(question: String, explicitlyTyped: Boolean, fromField: Boolean = false, privateDraft: Boolean = false, runSearch: Boolean = false) {
         val text = question.trim()
-        if (text.isEmpty() || busy || saving) return
+        if (!threadReady || text.isEmpty() || busy || saving) return
         saveError = null
         // A directly typed answer to the last place question resumes only that local route. A handoff
         // or restored chat cannot answer it, and the entered coordinates stay out of stored/model history.

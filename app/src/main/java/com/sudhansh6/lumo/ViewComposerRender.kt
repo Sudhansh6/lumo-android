@@ -307,10 +307,12 @@ internal object HomeRenderer {
 
     /** Recent pages as chips: the page's emoji (else a page glyph) + stored title; a tap opens the page in Notes. */
     private fun pageChips(pages: List<PageChip>) = buildString {
-        append("<div class=\"section\"><h2 class=\"section-header\">Recent pages</h2><div class=\"page-chips\">")
+        val title = if (pages.any { it.activeChat }) "Pick up where you left off" else "Recent pages"
+        append("<div class=\"section\"><h2 class=\"section-header\">${e(title)}</h2><div class=\"page-chips\">")
         pages.forEach {
             val icon = it.emoji?.let { emoji -> "<span class=\"page-emoji\" aria-hidden=\"true\">${e(emoji)}</span>" } ?: glyph("note")
-            append("<button class=\"page-chip\" data-action=\"page.open\" data-id=\"${attr(it.id)}\">$icon<span>${e(it.title)}</span></button>")
+            if (it.activeChat) append("<button class=\"page-chip\" data-action=\"agent.resume\">${glyph("project")}<span>${e(it.title)}</span></button>")
+            else append("<button class=\"page-chip\" data-action=\"page.open\" data-id=\"${attr(it.id)}\">$icon<span>${e(it.title)}</span></button>")
         }
         append("</div></div>")
     }

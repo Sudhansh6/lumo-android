@@ -198,7 +198,14 @@ fun ShellScaffold(
     // Any surface opens Ask with a seed by publishing "ask" with the question as "text" (the event log stores
     // "text" as [omitted]): Search's Ask row and Home's "Lumo noticed" Review. The one Ask session answers it.
     LaunchedEffect(Unit) {
-        LumoBus.events.filter { it.type == "ask" }.collect { event ->
+        LumoBus.events.filter { it.type == "ask" || it.type == "agent.resume" }.collect { event ->
+            if (event.type == "agent.resume") {
+                if (!context.phoneLocked() && ask.threadReady && ask.turns.isNotEmpty() && nav.page == ShellPage.HOME && nav.visible.isEmpty()) {
+                    ask.historyOpen = false
+                    navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK)))
+                }
+                return@collect
+            }
             navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK)))
             val focus = event.payload["focus"]
             if (focus != null) ask.openFocus(focus)
@@ -302,7 +309,7 @@ fun ShellScaffold(
                         onPastChats = { ask.historyOpen = true; navigate(ShellIntent.Open(ShellEntry.Page(ShellPage.ASK))) },
                         initialFocus = searchByTap,
                         onSubmitQuery = { draft, acrossSources ->
-                            if (ask.busy || ask.saving) false else {
+                            if (!ask.threadReady || ask.busy || ask.saving) false else {
                                 if (acrossSources) ask.detachFocus()
                                 else FocusRuntime.active.value?.let(ask::openCurrentSearchFocus)
                                 ask.historyOpen = false

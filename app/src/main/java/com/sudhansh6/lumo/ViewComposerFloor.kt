@@ -6,7 +6,7 @@ import java.time.ZonedDateTime
 /** Shared renderer values; Home's source/rank/section decisions belong only to skills. */
 data class TimelineRow(val time: String, val title: String, val detail: String = "", val at: String? = null,
     val uri: String = "", val search: String = "", val cues: List<MomentAction.AppCue> = emptyList())
-data class PageChip(val id: String, val emoji: String?, val title: String)
+data class PageChip(val id: String, val emoji: String?, val title: String, val activeChat: Boolean = false)
 data class FocusCard(val id: String, val title: String, val glyph: String, val line: String, val liveChip: String? = null,
     val includes: String? = null, val pinned: Boolean = true, val dot: Boolean = false)
 internal data class OutingBattery(val percent: Int, val plugged: Boolean) {
@@ -186,8 +186,12 @@ internal object HomeFloor {
         return pages.filter { it.space in spaces }
     }
 
-    fun recentPages(context: Context): List<PageChip> = spacePages(NoteStore.allPages(context))
-        .filterNot { it.parent == null && it.space == it.id }.sortedByDescending { it.updatedAt }.take(4)
-        .map { PageChip(it.id, null, pageTitle(it.title)) }
+    fun recentPages(context: Context): List<PageChip> = buildList {
+        if (AskThreadStore.available(context)) add(PageChip("", null, "Continue Agent chat", activeChat = true))
+        spacePages(NoteStore.allPages(context)).asSequence()
+            .filterNot { it.parent == null && it.space == it.id || it.source == "ask" }
+            .sortedByDescending { it.updatedAt }.take(4)
+            .mapTo(this) { PageChip(it.id, null, pageTitle(it.title)) }
+    }
     fun pageTitle(text: String): String = text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim().trimStart('#', ' ').take(100)
 }

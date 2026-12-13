@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Agent keeps its working conversation on the device instead of automatically filing each answer in Journal. Use Save to Notes and clear to keep a copy, or Clear chat to start over. Home distinguishes the ongoing chat from Notes pages.
+- The search results panel appears on the first submitted Agent turn only. Follow-ups can still look up evidence without repeating that panel.
+
+- Hiding the keyboard no longer closes Search. Only the visible pager screen handles Back, and Agent uses consistent spacing for messages and previews.
+
 - Journal has a Chats button that opens the same saved conversations as Chat history, without running the original search again.
 
 - Not now dismisses the current card, not future items from the same sender. Repeated deliberate dismissals gently lower the priority of similar items in that source; scrolling stays neutral.
