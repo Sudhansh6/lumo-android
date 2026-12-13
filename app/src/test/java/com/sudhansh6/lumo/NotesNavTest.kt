@@ -20,6 +20,14 @@ class NotesNavTest {
 
     // --- One control, one outcome ---
 
+    @Test fun savedChatOpensFromJournalAndBackReturnsToTheCollection() {
+        val collection = reduce(NotesNav(), NotesControl.Crumb(NotesView.SavedChats)).nav
+        val opened = reduce(collection, NotesControl.PageRow("p-test-saved")).nav
+        assertEquals(page("p-test-saved"), opened.overlay)
+        assertEquals(collection, reduce(opened, NotesControl.Back).nav)
+        assertEquals(NotesNav(), reduce(collection, NotesControl.Back).nav)
+    }
+
     @Test fun pageRowOpensExactlyThatPage() {
         val out = reduce(NotesNav(), NotesControl.PageRow("p-test-a"))
         assertEquals(listOf(page("p-test-a")), out.nav.stack)

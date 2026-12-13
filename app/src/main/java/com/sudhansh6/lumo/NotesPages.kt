@@ -364,6 +364,7 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
                     onWorkNotes = { work = false }, onJournal = { filed = false }
                 ) else JournalTab(
                     onClose = { dispatch(NotesControl.Back) }, active = selected, sheetOpen = active,
+                    onChats = if (focus == null) ({ dispatch(NotesControl.Crumb(NotesView.SavedChats)); Unit }) else null,
                     focus = focus, header = if (focus == null) null else ({
                         androidx.compose.material3.TextButton(
                             onClick = { focusManager.clearFocus(force = true); filed = true },
@@ -394,6 +395,7 @@ fun NotesScreen(onClose: () -> Unit, active: Boolean = true) {
             when {
                 move != null -> MovePicker(move, journalIds, onDone = { moving = null; revision++ }, onCancel = { moving = null })
                 page == NotesView.JournalPages -> JournalTreeRoute(journalSpace, revision, hidden, actions, others = tabs)
+                page == NotesView.SavedChats -> SavedChatsRoute(revision, hidden, actions)
                 page is NotesView.Page -> key(page.id) { PageRoute(page.id, revision, hidden, actions, journalIds) }
             }
         }

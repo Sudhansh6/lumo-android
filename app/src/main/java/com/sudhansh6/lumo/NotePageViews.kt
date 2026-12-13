@@ -138,6 +138,36 @@ private fun PageMenu(id: String, title: String, isSpace: Boolean, actions: PageA
  * then the child pages. Back goes up one level; from a Space's own page it returns to the tabs.
  */
 @Composable
+internal fun SavedChatsRoute(revision: Int, hidden: Set<String>, actions: PageActions) {
+    val context = LocalContext.current
+    var chats by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    LaunchedEffect(revision, hidden) {
+        chats = withContext(Dispatchers.IO) {
+            AskArchive.list(context).filter { AskArchive.isChat(it) && it.id !in hidden }
+                .map { it.id to it.title }
+        }
+    }
+    BackHandler { actions.control(NotesControl.Back) }
+    Column(Modifier.fillMaxSize().background(LumoPalette.Canvas)) {
+        Crumbs(listOf(NotesCrumb("Saved chats", NotesView.SavedChats)),
+            onBack = { actions.control(NotesControl.Back) }, onOpen = {}) {}
+        val saved = chats
+        if (saved != null && saved.isEmpty()) {
+            LumoComponents.EmptyState("No saved chats", "Saved conversations appear here.", Modifier.padding(NoteType.gutter))
+        } else if (saved != null) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(
+                start = NoteType.gutter, end = NoteType.gutter, bottom = NoteType.bottomClearance
+            )) {
+                items(saved, key = { it.first }) { (id, title) ->
+                    LumoComponents.ListRow(title.ifBlank { "Untitled" }, leadingIcon = LumoIcons.note, chevron = true,
+                        onClick = { actions.open(id) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun PageRoute(id: String, revision: Int, hidden: Set<String>, actions: PageActions, journalIds: Set<String>) {
     val context = LocalContext.current
     var loaded by remember(id) { mutableStateOf<Pair<NotePage, NotePageTree>?>(null) }
@@ -153,12 +183,18 @@ internal fun PageRoute(id: String, revision: Int, hidden: Set<String>, actions: 
     val tree = loaded?.second
     val journal = current?.space in journalIds
     Column(Modifier.fillMaxSize().background(LumoPalette.Canvas)) {
-        val crumbs = remember(tree, id, journal) { tree?.let { NotesHierarchy.crumbs(it, id, journal, ::crumbTitle) }.orEmpty() }
+        val savedChat = current?.takeIf(AskArchive::isChat)
+        val crumbs = remember(tree, id, journal, savedChat) {
+            if (savedChat != null) listOf(
+                NotesCrumb("Saved chats", NotesView.SavedChats),
+                NotesCrumb(crumbTitle(savedChat), NotesView.Page(id))
+            ) else tree?.let { NotesHierarchy.crumbs(it, id, journal, ::crumbTitle) }.orEmpty()
+        }
         Crumbs(crumbs, onBack = { actions.control(NotesControl.Back) }, onOpen = { actions.control(NotesControl.Crumb(it)) }) {
             current?.let { PageMenu(it.id, it.title, isSpace = it.parent == null, actions) }
         }
         if (missing) Text("This page was deleted or moved out of Notes.", style = LumoType.body, color = LumoPalette.Label2, modifier = Modifier.padding(horizontal = NoteType.gutter))
-        if (current != null && AskArchive.isChat(current)) SavedChatJournal(current, Modifier.weight(1f))
+        if (savedChat != null) SavedChatJournal(savedChat, Modifier.weight(1f))
         else if (current != null && tree != null) PageEditorContent(current, Modifier.weight(1f), tree, header = {
             NotePageTitle(crumbTitle(current))
         }) { doc ->

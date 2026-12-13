@@ -140,7 +140,7 @@ Each feature renders in one place; other surfaces only link to it.
 
 | R58 | Mind learns from Home without hard-coded categories | The first explicit swipe dismisses only that item. Repeated independent dismissals give a bounded, decaying negative ranking signal; successful opens or actions nudge up similar items in the same source and Focus. Passive exposure and scrolling stay neutral. Future classifier and skill changes require approved data scope and validation. For push use R54: verified provider support only; deduplicate, reconcile gaps with polling, and never treat a webhook as permission to send data or bypass login. |
 
-| R59 | Saved chat view from History and Journal | A new saved turn preserves the original order of eligible built-in app and settings results as a read-only snapshot; never rerun a query or save private search hits. Past chats and Journal render the snapshot and saved OpenUI in place. Typed action cards remain transcript text and never regain an action grant. Verify with a synthetic turn on the S9. |
+| R59 | Saved chat view from History and Journal | A new saved turn preserves the original order of eligible built-in app and settings results as a read-only snapshot; never rerun a query or save private search hits. Past chats and Journal → Chats open the same archive; both render the snapshot and saved OpenUI in place. Typed action cards remain transcript text and never regain an action grant. Verify with a synthetic turn on the S9. |
 
 See [the architecture map](ARCHITECTURE_MAP.md) for the current code paths and where decision ownership is still fragmented.
 

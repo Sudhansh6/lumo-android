@@ -122,7 +122,7 @@ private sealed interface FeedRow {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: Boolean = active,
-                        focus: Focus? = null, header: (@Composable () -> Unit)? = null) {
+                        focus: Focus? = null, header: (@Composable () -> Unit)? = null, onChats: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -400,6 +400,7 @@ internal fun JournalTab(onClose: () -> Unit, active: Boolean = true, sheetOpen: 
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(focus?.title ?: "Journal", style = LumoType.pageTitle, color = LumoPalette.Label, modifier = Modifier.weight(1f), maxLines = 1)
+                if (onChats != null) androidx.compose.material3.TextButton(onClick = onChats) { Text("Chats") }
                 if (ready) MonthChip(
                     current = YearMonth.from(topDate),
                     months = JournalDays.months(index),

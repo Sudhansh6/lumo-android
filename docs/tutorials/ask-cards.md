@@ -14,3 +14,5 @@ What cards can and cannot do today:
 - Ticking items off and saving the list are not built yet; see `docs/research/OPENUI.md`.
 
 Verified on the phone on 7 Dec (Samsung S9, release build).
+
+Open **Journal → Chats** to read a saved conversation without resuming it. Use **Past chats** from Chat to continue it. The original saved app and settings previews do not rerun Search.

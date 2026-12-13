@@ -15,6 +15,7 @@ internal sealed interface NotesView {
     data class Page(val id: String) : NotesView
     /** Journal → Pages: the journal's pages, grouped by month. */
     data object JournalPages : NotesView
+    data object SavedChats : NotesView
     /** The journal feed itself, reached from a page (the "Journal" crumb): Back returns to that page. [day] null = where it was. */
     data class Journal(val day: LocalDate?) : NotesView
 }
