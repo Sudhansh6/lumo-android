@@ -22,6 +22,7 @@ enum class SourceAction(val label: String) {
     NOTION_TOKEN("Paste new token"),
     NOTION_SPACES("Choose spaces"),
     SYNC_NOW("Sync now"),
+    REVIEW_READER("Review reader"),
     FOLDERS("Folders"),
     UNLINK("Unlink"),
     ISOLATED_SIGN_IN("Test website sign-in"),
@@ -85,8 +86,10 @@ internal object SourceRegistry {
         notion: NotionRowInput? = null,
         isolatedSources: Set<String> = emptySet(),
         testSignIn: Boolean = false,
+        reviewableSources: Set<String> = emptySet(),
     ): List<SourceRow> {
-        val connected = sources.map { web(it, WebSites.match(profiles, it.url), now, it.id in isolatedSources, testSignIn) } + accounts.map { email(it, now) }
+        val connected = sources.map { web(it, WebSites.match(profiles, it.url), now, it.id in isolatedSources, testSignIn,
+            reviewReader = it.id in reviewableSources) } + accounts.map { email(it, now) }
         val suggested = profiles.filter { p -> p.suggest && sources.none { WebSites.match(listOf(p), it.url) == p } }.map(::site)
         val addEmail = buildList {
             add(SourceRow("new:google", "Gmail", "Choose a Google account on this phone. Read-only; no Gmail password.",
@@ -143,7 +146,8 @@ internal object SourceRegistry {
         return first.replace(Regex("""\.(com|org|net|co|io|in)$""", RegexOption.IGNORE_CASE), "").take(40).trim()
     }
 
-    fun web(source: WebSource, profile: WebSiteProfile, now: Long, isolated: Boolean = false, testSignIn: Boolean = false): SourceRow {
+    fun web(source: WebSource, profile: WebSiteProfile, now: Long, isolated: Boolean = false, testSignIn: Boolean = false,
+            reviewReader: Boolean = false): SourceRow {
         val qr = profile.qr
         // Known sites (a sites.json profile) are used signed in; any other page is just followed.
         val needsAccount = profile.host.isNotBlank()
@@ -178,6 +182,8 @@ internal object SourceRegistry {
             else if (!needsAccount && status != SourceStatus.NOT_LINKED) add(SourceAction.OPEN_WEBSITE)
             if (testSignIn && profile.isolatedLogin && profile.url == source.url && status != SourceStatus.WAITING) add(SourceAction.ISOLATED_SIGN_IN)
             if (isolated) add(SourceAction.CLEAR_ISOLATED)
+            if (reviewReader && !publicOnly && status !in setOf(SourceStatus.WAITING, SourceStatus.SYNCING, SourceStatus.NOT_LINKED))
+                add(SourceAction.REVIEW_READER)
             add(SourceAction.UNLINK)
         }
         val title = profile.name.ifBlank { siteTitle(source.title).ifBlank { host(source.url) } }

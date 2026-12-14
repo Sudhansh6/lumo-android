@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Eligible public websites can open the Mind’s read-only reader review from Sources, using the same Apply and Undo rules as Agent.
+
 - Website and mail changes reach the durable Mind queue even when no screen is listening for updates.
 
 - A website refresh keeps eligible Home cards visible while it checks for changes. An actual sign-out, reader failure, or withdrawal still removes the affected cards.

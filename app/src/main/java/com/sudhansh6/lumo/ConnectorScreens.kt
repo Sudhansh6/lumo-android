@@ -116,6 +116,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
     var message by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<SourceRow?>(null) }
     var isolatedPrompt by remember { mutableStateOf<Pair<WebSource, SourceAction>?>(null) }
+    var readerReview by remember { mutableStateOf<WebSource?>(null) }
     var folders by remember { mutableStateOf<EmailAccount?>(null) }
     var chooseNotionSpaces by remember { mutableStateOf(false) }
     val close = {
@@ -138,7 +139,15 @@ fun ConnectorsScreen(onClose: () -> Unit) {
         val isolated = withContext(Dispatchers.IO) {
             sources.filter { IsolatedBrowserLinks.read(context, it.id) != null }.map(WebSource::id).toSet()
         }
-        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion, isolated, testSignIn = BuildConfig.DEBUG)
+        val reviewable = withContext(Dispatchers.IO) {
+            val configured = presentationStore.state.value.config.authoredConnectors
+            if (context.phoneLocked() || FocusRuntime.active.value != null || TestData.shown(context)) emptySet()
+            else loaded.first.first.asSequence().filter {
+                (it.id !in configured || it.publicReaderRepair != null) && ReaderBrowser.eligible(context, it)
+            }.map(WebSource::id).toSet()
+        }
+        rows = SourceRegistry.rows(loaded.first.second, sources, accounts, imports, System.currentTimeMillis(), notion, isolated,
+            testSignIn = BuildConfig.DEBUG, reviewableSources = reviewable)
     }
     fun refreshSoon() { scope.launch { refresh() } }
     val connectGoogle = rememberGoogleConnect(onMessage = { message = it }, onChanged = ::refreshSoon)
@@ -191,6 +200,9 @@ fun ConnectorsScreen(onClose: () -> Unit) {
                     message = ""
                     refreshSoon()
                 }
+            }
+            SourceAction.REVIEW_READER -> (target as? SourceTarget.Web)?.let { selected ->
+                readerReview = sources.singleOrNull { it.id == selected.id }
             }
             SourceAction.FOLDERS -> folders = accounts.firstOrNull { it.id == (target as? SourceTarget.Email)?.id }
             SourceAction.NOTION_SPACES -> chooseNotionSpaces = true
@@ -249,6 +261,7 @@ fun ConnectorsScreen(onClose: () -> Unit) {
         }
     } }
 
+    readerReview?.let { source -> SourceReaderReview(source, onClose = { readerReview = null; refreshSoon() }) }
     folders?.let { account -> FolderPicker(account, onDismiss = { folders = null; refreshSoon() }, onMessage = { message = it }) }
     if (chooseNotionSpaces) NotionSpacePicker(onDismiss = { chooseNotionSpaces = false; refreshSoon() }, onMessage = { message = it })
     isolatedPrompt?.let { (source, action) ->

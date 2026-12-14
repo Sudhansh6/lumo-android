@@ -32,6 +32,10 @@ internal object MindReaderAuthor {
             return unavailable("Open Lumo from Home on the unlocked phone to review a website reader.")
         val source = MindClient.resolve(request, WebSources.all(context)).source
             ?: return unavailable("Use the exact name or domain of one website already linked in Sources.")
+        return prepared(context, source, base)
+    }
+
+    private fun prepared(context: Context, source: WebSource, base: UiConfigSnapshot): Proposal {
         val draft = source.publicReaderRepair?.takeIf {
             ReaderBrowser.eligible(context, source) &&
                 it.current(source, base.config.authoredConnectors[source.id], System.currentTimeMillis())
@@ -47,23 +51,40 @@ internal object MindReaderAuthor {
             return unavailable("Open Lumo from Home on the unlocked phone to learn a website reader.")
         val source = MindClient.resolve(request, WebSources.all(context)).source
             ?: return unavailable("Use the exact name or domain of one website already linked in Sources.")
+        return preview(context, source, base, MindBackbone.Client.AGENT)
+    }
+
+    /** Sources already has the exact connection identity. Don't resolve a display name again. */
+    suspend fun reviewSource(context: Context, expected: WebSource, base: UiConfigSnapshot): Proposal {
+        if (context.phoneLocked() || FocusRuntime.active.value != null || TestData.shown(context))
+            return unavailable("Open Lumo from Home on the unlocked phone to review a website reader.")
+        val current = WebSources.get(context, expected.id)?.takeIf { it.addedAt == expected.addedAt && it.url == expected.url }
+            ?: return unavailable("The source changed. Nothing changed.")
+        return if (current.publicReaderRepair != null) prepared(context, current, base)
+            else preview(context, current, base, MindBackbone.Client.SOURCES)
+    }
+
+    private suspend fun preview(context: Context, source: WebSource, base: UiConfigSnapshot, client: MindBackbone.Client): Proposal {
         if (!ReaderBrowser.eligible(context, source))
             return unavailable("Lumo can learn from a public website here, not a signed-in page. Nothing changed.")
         val now = System.currentTimeMillis()
         val job = MindSourceJobs.Job(UUID.randomUUID(), now, source.addedAt)
+        val origin = MindBackbone.Origin(client, setOf(MindBackbone.Trigger.REVIEW))
+        suspend fun step(kind: MindCompanionWire.Kind, at: Long) =
+            MindDeviceRuntime.localJobStep(context, job.frame(kind, at), MindAdmission.Lane.INTERACTIVE, trace = origin)
         return MindDeviceRuntime.withLocalLease(context) {
-            if (MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_BEGIN, now)) !=
+            if (step(MindCompanionWire.Kind.SOURCE_BEGIN, now) !=
                 MindCompanionWire.Outcome.RUN_LOCAL) return@withLocalLease unavailable("The Mind couldn't start a reader review.")
             val proof = ReaderBrowser.discover(context, source)
             val live = WebSources.get(context, source.id)
             if (context.phoneLocked() || live == null || live.addedAt != source.addedAt ||
                 !ReaderBrowser.eligible(context, live) || FocusRuntime.active.value != null ||
                 UiConfigStore.shared(context.filesDir).load().revision != base.revision) {
-                MindDeviceRuntime.localJobStep(context, job.frame(MindCompanionWire.Kind.SOURCE_SKIPPED, System.currentTimeMillis()))
+                step(MindCompanionWire.Kind.SOURCE_SKIPPED, System.currentTimeMillis())
                 return@withLocalLease unavailable("The phone or source changed. Ask again. Nothing changed.")
             }
             val phase = if (proof == null) MindCompanionWire.Kind.SOURCE_FAILED else MindCompanionWire.Kind.SOURCE_SYNCED
-            if (MindDeviceRuntime.localJobStep(context, job.frame(phase, System.currentTimeMillis()))?.name != phase.name || context.phoneLocked())
+            if (step(phase, System.currentTimeMillis())?.name != phase.name || context.phoneLocked())
                 return@withLocalLease unavailable("The Mind couldn't finish a reader review. Nothing changed.")
             if (proof == null) return@withLocalLease unavailable(
                 "Lumo couldn't verify a single record list on this public page. Nothing changed.")

@@ -8,6 +8,19 @@ import java.io.File
 
 /** Settings → Sources rows from the registries. Invented sources only. */
 class SourceRegistryTest {
+    @Test fun reviewedReaderActionIsLimitedToTheExactEligibleConnection() {
+        val url = "https://example.org/"
+        val verified = WebSource(WebSourceIds.forUrl(url), url, addedAt = 100, state = WebSourceState.SYNCED)
+        val profile = WebSiteProfile(host = "")
+        fun actions(row: WebSource, canReview: Boolean) =
+            SourceRegistry.web(row, profile, 200L, reviewReader = canReview).secondary
+        assertTrue(SourceAction.REVIEW_READER in actions(verified, true))
+        assertFalse(SourceAction.REVIEW_READER in actions(verified, false))
+        assertFalse(SourceAction.REVIEW_READER in actions(verified.copy(state = WebSourceState.NEEDS_SIGN_IN), true))
+        assertFalse(SourceAction.REVIEW_READER in actions(verified.copy(signInAvailable = true), true))
+        assertFalse(SourceAction.REVIEW_READER in actions(verified.beginRefresh(150L), true))
+    }
+
     private val profiles = WebSites.loaded()
     private val now = 1_763_500_000_000L
 
