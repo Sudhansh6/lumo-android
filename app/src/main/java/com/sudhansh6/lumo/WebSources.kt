@@ -382,7 +382,7 @@ internal object WebSources {
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to "1")
         if (update != null) {
             MindWork.enqueue(context, MindWorkContract.Event.SOURCES, configRevision(context))
-            MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, id, update)
+            MindSourceEvidence.committed(context, MindSourceEvidence.Kind.WEBSITE, id, update)
         }
     }
 
@@ -398,7 +398,7 @@ internal object WebSources {
             }
         }
         source?.url?.let(WebUrls::origin)?.let { WebForget.request(context, it) }
-        if (source != null) MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, id, 0, removed = true)
+        if (source != null) MindSourceEvidence.committed(context, MindSourceEvidence.Kind.WEBSITE, id, 0, removed = true)
         return ok
     }
 

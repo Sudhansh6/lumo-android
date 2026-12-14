@@ -305,7 +305,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                     else it.copy(state = WebSourceState.WAITING_FOR_NETWORK, error = WebFailure.WAITING_FOR_INTERNET, refreshStartedAt = 0L)
                 }
                 current?.let { updated -> MindSourceEvidence.website(target, updated, 0) }?.let { count ->
-                    MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
+                    MindSourceEvidence.committed(context, MindSourceEvidence.Kind.WEBSITE, target.id, count)
                 }
             }
             LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
@@ -420,7 +420,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             fresh += changed
             if (committedResult && committed != null) {
                 MindSourceEvidence.website(target, committed, changed)?.let { count ->
-                    MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
+                    MindSourceEvidence.committed(context, MindSourceEvidence.Kind.WEBSITE, target.id, count)
                 }
             }
         }

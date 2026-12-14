@@ -109,8 +109,11 @@ fun GenerativeSurface(modifier: Modifier = Modifier, card: AskCard? = null, home
             val floor = HomeRefresh.affectsFloor(event.type)
             if (event.type == "clock.changed") clockRevision++
             if (event.type == "ride.changed") rideRevision++
-            if (floor) invalidations.trySend(Unit)
+            if (floor && !MindSourceEvidence.topic(event.type)) invalidations.trySend(Unit)
         }
+    }
+    LaunchedEffect(card) {
+        if (card == null) MindSourceEvidence.changes.drop(1).collect { invalidations.trySend(Unit) }
     }
     // Entering or leaving a Focus rebuilds this same Home with that scope (GenUiPage.home reads it).
     val focusScope by FocusRuntime.active.collectAsState()

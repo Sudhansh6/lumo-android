@@ -1,9 +1,24 @@
 package com.sudhansh6.lumo
 
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
 /** Connector results, not status messages. These are local invalidations, never model input
  * or authorization to fetch. Every client re-reads its own current grants and exact evidence. */
 internal object MindSourceEvidence {
     enum class Kind(val topic: String) { WEBSITE("context.web"), MAIL("context.email") }
+
+    private val revision = MutableStateFlow(0L)
+    val changes = revision.asStateFlow()
+
+    /** Preserve the durable work and the latest display invalidation independently of the transient bus. */
+    internal fun deliver(saveWake: () -> Unit, invalidate: () -> Unit, publish: () -> Unit) {
+        saveWake()
+        invalidate()
+        publish()
+    }
 
     fun topic(topic: String): Boolean = Kind.entries.any { it.topic == topic }
 
@@ -40,13 +55,17 @@ internal object MindSourceEvidence {
         }
     }
 
-    fun committed(kind: Kind, id: String, rows: Int, removed: Boolean = false) {
+    fun committed(context: Context, kind: Kind, id: String, rows: Int, removed: Boolean = false) {
         if (kind == Kind.WEBSITE && !WebSourceIds.isSafe(id) || kind == Kind.MAIL && !EmailIds.isSafe(id)) return
         val payload = buildMap {
             put("connector", id)
             put("count", rows.coerceAtLeast(0).toString())
             if (removed) put("removed", "true")
         }
-        LumoBus.publish(LumoEvent(kind.topic, payload))
+        deliver(
+            saveWake = { OrchestratorRuntime.sourceCommitted(context) },
+            invalidate = { revision.update { it + 1L } },
+            publish = { LumoBus.publish(LumoEvent(kind.topic, payload)) },
+        )
     }
 }

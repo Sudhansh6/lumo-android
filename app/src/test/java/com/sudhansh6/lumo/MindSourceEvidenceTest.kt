@@ -40,6 +40,22 @@ class MindSourceEvidenceTest {
         assertEquals(LauncherMaintenance.Progress.EMPTY, drain())
     }
 
+    @Test fun committedEvidenceSurvivesWithoutABusSubscriber() {
+        val directory = temp.newFolder("before-publication")
+        val queue = LauncherMaintenance(directory)
+        var invalidated = 0
+        // A source operation can finish before Home starts collecting display signals.
+        repeat(2) {
+            MindSourceEvidence.deliver(
+                saveWake = { queue.request(LauncherWake.SOURCE) },
+                invalidate = { invalidated++ },
+                publish = { assertEquals(setOf(LauncherWake.SOURCE), LauncherMaintenance(directory).state().reasons) },
+            )
+        }
+        assertEquals(2, invalidated)
+        assertEquals(1L, LauncherMaintenance(directory).state().generation)
+    }
+
     private val url = "https://example.org/"
     private val website = WebSource(WebSourceIds.forUrl(url), url, addedAt = 123, lastSyncAt = 456,
         state = WebSourceState.SYNCED, items = 1, readerRevision = "first")

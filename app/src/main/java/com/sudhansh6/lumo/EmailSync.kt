@@ -230,7 +230,7 @@ object EmailAccounts {
         } ?: return
         if (!applied) return
         MindSourceEvidence.mail(before, after, changedRows)?.let {
-            MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, before.id, it)
+            MindSourceEvidence.committed(context, MindSourceEvidence.Kind.MAIL, before.id, it)
         }
     }
 
@@ -261,7 +261,7 @@ object EmailAccounts {
             account.copy(folders = folders, historyId = if (account.google && folders.any { f -> account.folders.none { it.name == f.name } }) 0L else account.historyId)
         } ?: return
         MindSourceEvidence.mail(before, after, 0)?.let {
-            MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, id, it)
+            MindSourceEvidence.committed(context, MindSourceEvidence.Kind.MAIL, id, it)
         }
     }
 
@@ -273,7 +273,7 @@ object EmailAccounts {
         File(dir(context), "$id.jsonl").delete()
         File(dir(context), "$id.key").delete()
         save(context, all(context).filterNot { it.id == id })
-        MindSourceEvidence.committed(MindSourceEvidence.Kind.MAIL, id, 0, removed = true)
+        MindSourceEvidence.committed(context, MindSourceEvidence.Kind.MAIL, id, 0, removed = true)
     }
 
     fun password(context: Context, id: String): String? = readLines(File(dir(context), "$id.key")).firstOrNull()

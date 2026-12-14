@@ -208,6 +208,24 @@ object OrchestratorRuntime {
     private val scope = kotlinx.coroutines.CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var started = false
 
+    private val homeWakes = Channel<Unit>(Channel.CONFLATED)
+    private var homeLedger: LauncherMaintenance? = null
+
+    @Synchronized private fun launcherLedger(app: Context): LauncherMaintenance =
+        homeLedger ?: LauncherMaintenance(File(app.filesDir, "agents")).also { homeLedger = it }
+
+    /** Connectors call this after committing evidence, before transient UI events. Off main. */
+    internal fun sourceCommitted(context: Context) = requestHome(context.applicationContext, LauncherWake.SOURCE)
+
+    private fun requestHome(app: Context, reason: LauncherWake) {
+        try {
+            launcherLedger(app).request(reason)
+            homeWakes.trySend(Unit)
+        } catch (error: Exception) {
+            LumoLog.record(LogEvent.BRAIN_REQUEST_FAILED, failure = error)
+        }
+    }
+
     fun scheduleNightlyViewComposer(context: Context) {
         val now = ZonedDateTime.now()
         var next = now.toLocalDate().atTime(3, 0).atZone(now.zone)
@@ -258,20 +276,11 @@ object OrchestratorRuntime {
             if (started) return
             GeminiClient.attach(app)
             started = true
-            val ledger = LauncherMaintenance(File(app.filesDir, "agents"))
-            val wakes = Channel<Unit>(Channel.CONFLATED)
+            val ledger = launcherLedger(app)
             val budget = HomeWakeBudget()
-            fun request(reason: LauncherWake) {
-                try {
-                    ledger.request(reason)
-                    wakes.trySend(Unit)
-                } catch (error: Exception) {
-                    LumoLog.record(LogEvent.BRAIN_REQUEST_FAILED, failure = error)
-                }
-            }
             scope.launch {
-                request(LauncherWake.START)
-                for (wake in wakes) {
+                requestHome(app, LauncherWake.START)
+                for (wake in homeWakes) {
                     delay(250) // Startup and source bursts become one reconciliation, not one call per post.
                     while (true) {
                         try {
@@ -281,7 +290,7 @@ object OrchestratorRuntime {
                             if (remaining > 0) {
                                 // A new config/arrival signal can preempt this wait. Recompute from the
                                 // durable inbox without losing either the routine or the urgent reason.
-                                withTimeoutOrNull(remaining) { wakes.receive() }
+                                withTimeoutOrNull(remaining) { homeWakes.receive() }
                                 continue
                             }
                             if (app.phoneLocked()) break
@@ -315,10 +324,11 @@ object OrchestratorRuntime {
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 LumoBus.events.collect { rawEvent ->
                     val context = this@OrchestratorRuntime.context ?: return@collect
-                    if (budget.shouldSignal(rawEvent.type, android.os.SystemClock.elapsedRealtime()))
-                        LauncherWake.from(rawEvent.type)?.let(::request)
+                    if (!MindSourceEvidence.topic(rawEvent.type) &&
+                        budget.shouldSignal(rawEvent.type, android.os.SystemClock.elapsedRealtime()))
+                        LauncherWake.from(rawEvent.type)?.let { requestHome(context, it) }
                     if (rawEvent.type == "screen.on" || rawEvent.type == "screen.changed" && !context.phoneLocked())
-                        wakes.trySend(Unit) // Reconsider an already queued job; do not invent another clock event.
+                        homeWakes.trySend(Unit) // Reconsider an already queued job; do not invent another clock event.
                     MindRuntime.recordEvent(context, rawEvent.type, rawEvent.at)
                     val event = when (rawEvent.type) {
                         "note.saved", "note.edited" -> enrichNoteEvent(context, rawEvent)
