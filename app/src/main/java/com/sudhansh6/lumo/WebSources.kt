@@ -47,7 +47,13 @@ data class WebSource(
     val mindRefreshResult: String = "",
     val publicReaderRepair: AuthoredReaderRepair? = null,
     val quietPublicRefreshes: Int = 0,
-)
+    // A running read is not new evidence about the last verified result or the account's sign-in state.
+    val refreshStartedAt: Long = 0L,
+) {
+    internal fun beginRefresh(at: Long) = copy(lastTriedAt = at, refreshStartedAt = at)
+    internal fun refreshInProgress(now: Long, timeout: Long): Boolean =
+        refreshStartedAt > 0 && now - refreshStartedAt in 0..timeout
+}
 
 internal object WebHash {
     fun short(value: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray())

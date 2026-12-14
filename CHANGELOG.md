@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A website refresh keeps eligible Home cards visible while it checks for changes. An actual sign-out, reader failure, or withdrawal still removes the affected cards.
+
 - A new context change no longer inherits the heartbeat or other wake reasons of an older job that finishes or recovers just before it.
 
 - Mind → Clients and wakes shows recent client activity and what woke the Mind, including heartbeats and context changes. It records outcomes locally without storing prompts, messages, or source names. Ordinary search and UI redraws do not create a wake.

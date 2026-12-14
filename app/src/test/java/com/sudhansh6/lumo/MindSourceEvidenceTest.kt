@@ -55,6 +55,22 @@ class MindSourceEvidenceTest {
         assertNull(MindSourceEvidence.website(signIn, signIn.copy(items = 3), 2))
     }
 
+    @Test fun inFlightProgressDoesNotRevokeVerifiedEvidenceOrRestoreASignedOutSource() {
+        val running = website.beginRefresh(1000)
+        assertEquals(WebSourceState.SYNCED, running.state)
+        assertEquals(website.lastSyncAt, running.lastSyncAt)
+        assertTrue(running.refreshInProgress(1100, 200))
+        assertFalse(running.refreshInProgress(1201, 200))
+        assertNull(MindSourceEvidence.website(website, running, 0))
+
+        val signedOut = website.copy(state = WebSourceState.NEEDS_SIGN_IN)
+        assertEquals(0, MindSourceEvidence.website(running, signedOut, 0))
+        val rechecking = signedOut.beginRefresh(1200)
+        assertEquals(WebSourceState.NEEDS_SIGN_IN, rechecking.state)
+        assertNull(MindSourceEvidence.website(signedOut, rechecking, 0))
+        assertEquals(0, MindSourceEvidence.website(rechecking, website, 0))
+    }
+
     @Test fun mailIgnoresDuplicateSyncButReportsExactChangeAndRemoval() {
         val mail = EmailMessage("INBOX", 1, "sender@example.org", subject = "Reminder", date = 100, text = "Synthetic")
         val other = mail.copy(uid = 2)

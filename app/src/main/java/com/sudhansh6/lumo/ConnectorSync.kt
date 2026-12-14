@@ -302,7 +302,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             targets.forEach { target ->
                 val current = WebSources.update(context, target.id) {
                     if (it.addedAt != target.addedAt || it.url != target.url) it
-                    else it.copy(state = WebSourceState.WAITING_FOR_NETWORK, error = WebFailure.WAITING_FOR_INTERNET)
+                    else it.copy(state = WebSourceState.WAITING_FOR_NETWORK, error = WebFailure.WAITING_FOR_INTERNET, refreshStartedAt = 0L)
                 }
                 current?.let { updated -> MindSourceEvidence.website(target, updated, 0) }?.let { count ->
                     MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
@@ -314,7 +314,9 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
         if (!configuredPublic) runCatching { setForeground(foregroundInfo()) }
         val before = targets.associate { it.id to ContextStore.webItems(context, it.id) }
         // lastTriedAt now: a run that dies (a renderer crash) still waits a full interval before the next try.
-        targets.forEach { target -> WebSources.update(context, target.id) { it.copy(state = WebSourceState.SYNCING, lastTriedAt = started) } }
+        targets.forEach { target -> WebSources.update(context, target.id) {
+            if (it.addedAt != target.addedAt || it.url != target.url) it else it.beginRefresh(started)
+        } }
         LumoBus.publish(WEB_SOURCES_EVENT, "count" to targets.size.toString())
         val timeout = targets.sumOf { target ->
             WebSites.match(profiles, target.url).let { WEB_PAGE_TIMEOUT_MS + it.keepAliveSeconds * 1000L + it.extract.followMax * ConnectorWebRunner.FOLLOW_TIMEOUT_MS }
@@ -364,12 +366,12 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
                 ?.takeIf { AuthoredConnectors.eligible(target.url, WebSites.match(profiles, target.url)) }
             if (liveReader != readers[target.id] || MessageReaders.forSource(liveConfig, target.id, target.url) != messageReaders[target.id]) {
                 // Do not promote observations from a prior rule or leave the source permanently Syncing.
-                WebSources.update(context, target.id) { it.copy(state = target.state, lastTriedAt = target.lastTriedAt) }
+                WebSources.update(context, target.id) { if (it.refreshStartedAt != started) it else it.copy(lastTriedAt = target.lastTriedAt, refreshStartedAt = 0L) }
                 return@forEach
             }
             if (outcome != null && outcome.state == null) {
                 // Not started (the user opened the site in Lumo meanwhile): keep its state; due again next check.
-                WebSources.update(context, target.id) { it.copy(state = target.state, lastTriedAt = target.lastTriedAt, error = target.error) }
+                WebSources.update(context, target.id) { if (it.refreshStartedAt != started) it else it.copy(lastTriedAt = target.lastTriedAt, refreshStartedAt = 0L) }
                 return@forEach
             }
             val state = outcome?.state ?: WebSourceState.FAILED
@@ -387,11 +389,13 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             WebSourceIndex.apply(diff.copy(added = after, changed = emptyList()), { hit, ts -> SearchIndex.upsert(context, hit, ts) }, { SearchIndex.delete(context, it) })
             val currentReaderRevision = AuthoredConnectors.revision(liveReader)
             val changed = diff.added.size + diff.changed.size + diff.removed.size
+            var committedResult = false
             val committed = WebSources.update(context, target.id) {
-                if (job != null && !MindSourceJobs.matches(job, it) ||
-                    publicOutcomes.containsKey(target.id) && it.addedAt != target.addedAt) return@update it
+                if (it.refreshStartedAt != started || it.addedAt != target.addedAt || it.url != target.url ||
+                    job != null && !MindSourceJobs.matches(job, it)) return@update it
+                committedResult = true
                 val refreshed = it.copy(
-                    state = state, title = outcome?.title?.takeIf(String::isNotBlank) ?: it.title, items = after.size, error = reason,
+                    state = state, refreshStartedAt = 0L, title = outcome?.title?.takeIf(String::isNotBlank) ?: it.title, items = after.size, error = reason,
                     readerRevision = if (state == WebSourceState.WAITING_FOR_NETWORK) it.readerRevision else AuthoredConnectors.revision(readers[target.id]),
                     messageReaderRevision = if (state == WebSourceState.SYNCED) MessageReaders.revision(messageReaders[target.id]) else it.messageReaderRevision,
                     repairedReader = if (state == WebSourceState.SYNCED) outcome?.reason == AuthoredConnectors.FALLBACK else it.repairedReader,
@@ -414,7 +418,7 @@ class ConnectorSyncWorker(context: Context, params: WorkerParameters) : Coroutin
             }
             LumoLog.record(LogEvent.WEB_PAGE, count = after.size, state = state)
             fresh += changed
-            if (committed != null && committed.state == state) {
+            if (committedResult && committed != null) {
                 MindSourceEvidence.website(target, committed, changed)?.let { count ->
                     MindSourceEvidence.committed(MindSourceEvidence.Kind.WEBSITE, target.id, count)
                 }

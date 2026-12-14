@@ -54,7 +54,8 @@ internal data class FocusConnectorSource(val id: String, val grant: String, val 
                 w.state == WebSourceState.NEEDS_SIGN_IN -> FocusSyncStep.AUTH
                 w.state == WebSourceState.FAILED -> FocusSyncStep.FAILED
                 w.state == WebSourceState.WAITING_FOR_NETWORK -> FocusSyncStep.RETRY
-                w.state == WebSourceState.SYNCING && w.lastSyncAt > 0 -> FocusSyncStep.RUNNING
+                w.lastSyncAt > 0 && (w.state == WebSourceState.SYNCING ||
+                    w.refreshInProgress(System.currentTimeMillis(), SourceRegistry.STALE_SYNC_MS)) -> FocusSyncStep.RUNNING
                 else -> FocusSyncStep.UNAVAILABLE
             }
             return FocusConnectorSource(w.id, key(listOf(w.id, w.addedAt.toString())), w.lastSyncAt, step)

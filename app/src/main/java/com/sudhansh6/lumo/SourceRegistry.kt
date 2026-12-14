@@ -147,13 +147,14 @@ internal object SourceRegistry {
         val qr = profile.qr
         // Known sites (a sites.json profile) are used signed in; any other page is just followed.
         val needsAccount = profile.host.isNotBlank()
-        val publicOnly = source.state == WebSourceState.SYNCED && source.signInAvailable
+        val reading = source.refreshInProgress(now, STALE_SYNC_MS)
+        val publicOnly = !reading && source.state == WebSourceState.SYNCED && source.signInAvailable
         val link = if (qr) SourceAction.LINK_QR else SourceAction.SIGN_IN
         val stale = source.state == WebSourceState.SYNCING && now - source.lastTriedAt > STALE_SYNC_MS
         val crashed = source.state == WebSourceState.FAILED && source.error == WebFailure.CRASHED && source.crashedAt > 0
         val (status, label, reason) = when {
             stale -> Triple(SourceStatus.ERROR, "Error", "The last sync stopped before it finished.")
-            source.state == WebSourceState.SYNCING -> Triple(SourceStatus.SYNCING, "Syncing…", "")
+            reading || source.state == WebSourceState.SYNCING -> Triple(SourceStatus.SYNCING, "Syncing…", "")
             source.state == WebSourceState.WAITING_FOR_NETWORK -> Triple(SourceStatus.WAITING, "Waiting for internet", WebFailure.WAITING_FOR_INTERNET)
             crashed -> Triple(SourceStatus.ERROR, "Reader crashed", WebFailure.CRASHED)
             source.state == WebSourceState.NEEDS_SIGN_IN -> Triple(SourceStatus.NOT_LINKED, "Waiting for login",
