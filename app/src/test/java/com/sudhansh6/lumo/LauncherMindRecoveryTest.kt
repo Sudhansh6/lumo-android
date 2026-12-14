@@ -31,6 +31,8 @@ class LauncherMindRecoveryTest {
             calls++
             assertEquals(setOf(LauncherWake.SOURCE), reasons)
             ledger.request(LauncherWake.CONFIG)
+            ledger.request(LauncherWake.CONFIG)
+            assertEquals(2L, ledger.state().generation)
             true
         }
         assertEquals(LauncherMaintenance.Progress.WAITING, queued)
@@ -46,6 +48,28 @@ class LauncherMindRecoveryTest {
         assertEquals(now, reopened.state().mindAppliedAt)
         assertTrue(reopened.state().generation > reopened.state().completed)
         assertEquals(1, calls)
+        assertEquals(LauncherMaintenance.Progress.ADVANCED, reopened.runInMind(config, { true }, ::at,
+            step = { wake -> if (wake.kind == MindCompanionWire.Kind.HOME_BEGIN) MindCompanionWire.Outcome.RUN_LOCAL
+                else MindCompanionWire.Outcome.HOME_APPLIED }) { _, reasons ->
+            assertEquals(setOf(LauncherWake.CONFIG), reasons)
+            true
+        })
+        assertEquals(reopened.state().generation, reopened.state().completed)
+    }
+
+    @Test fun sameSignalAfterClaimIsKeptButDuplicatesStillFold() = runBlocking {
+        val ledger = LauncherMaintenance(folder.newFolder())
+        val config = UiConfigStore(folder.root)
+        ledger.request(LauncherWake.SOURCE)
+        ledger.request(LauncherWake.HEARTBEAT)
+        assertTrue(ledger.runNext(config) { _, reasons ->
+            assertEquals(setOf(LauncherWake.SOURCE, LauncherWake.HEARTBEAT), reasons)
+            ledger.request(LauncherWake.SOURCE)
+            ledger.request(LauncherWake.SOURCE)
+        })
+        assertEquals(3L, ledger.state().generation)
+        assertTrue(ledger.runNext(config) { _, reasons -> assertEquals(setOf(LauncherWake.SOURCE), reasons) })
+        assertFalse(ledger.runNext(config) { _, _ -> error("duplicate follow-up wake") })
     }
 
     @Test fun lockDoesNotConsumeOrAdmitPendingWork() = runBlocking {

@@ -23,7 +23,9 @@ internal class LauncherMaintenance(private val directory: File) {
     @Serializable
     data class State(
         val generation: Long = 0, val completed: Long = 0, val reasons: Set<LauncherWake> = emptySet(),
-        val verifiedRevision: Long? = null, val active: Active? = null, val mindAppliedAt: Long? = null, val quietBackoff: Boolean = false
+        val verifiedRevision: Long? = null, val active: Active? = null, val mindAppliedAt: Long? = null, val quietBackoff: Boolean = false,
+        // Older checkpoints saved only the union. Preserve that union on recovery rather than guessing which wakes are new.
+        val queuedReasons: Set<LauncherWake>? = null
     )
     @Serializable
     data class Active(val generation: Long, val reasons: Set<LauncherWake>, val id: String, val created: Long,
@@ -41,8 +43,10 @@ internal class LauncherMaintenance(private val directory: File) {
         // After a restart an active job may have already committed its local effects. A new
         // event can't join that job even when its in-process lease hasn't been reacquired.
         val captured = maxOf(running ?: before.completed, before.active?.generation ?: before.completed)
-        if (before.generation > captured && reason in before.reasons) return
-        save(before.copy(generation = before.generation + 1, reasons = before.reasons + reason))
+        val pending = if (before.generation > captured) before.queuedReasons ?: before.reasons else emptySet()
+        if (reason in pending) return
+        save(before.copy(generation = before.generation + 1, reasons = before.reasons + reason,
+            queuedReasons = (pending + reason).takeIf { captured > before.completed }))
     }
 
     @Synchronized fun begin(): Work? {
@@ -59,7 +63,8 @@ internal class LauncherMaintenance(private val directory: File) {
         save(before.copy(completed = work.generation,
             verifiedRevision = revision.takeIf { it >= 0 } ?: before.verifiedRevision, active = null,
             mindAppliedAt = appliedAt ?: before.mindAppliedAt, quietBackoff = quietBackoff,
-            reasons = if (work.generation == before.generation) emptySet() else before.reasons))
+            reasons = if (work.generation == before.generation) emptySet() else before.queuedReasons ?: before.reasons,
+            queuedReasons = null))
         running = null
     }
 
@@ -148,7 +153,8 @@ internal class LauncherMaintenance(private val directory: File) {
         check(running == work.generation)
         val before = state()
         return before.active ?: Active(work.generation, work.reasons, UUID.randomUUID().toString(), at, revision).also {
-            save(before.copy(active = it))
+            save(before.copy(active = it,
+                queuedReasons = before.queuedReasons.takeIf { before.generation > work.generation }))
         }
     }
 

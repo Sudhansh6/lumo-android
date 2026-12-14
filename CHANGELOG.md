@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new context change no longer inherits the heartbeat or other wake reasons of an older job that finishes or recovers just before it.
+
 - Mind → Clients and wakes shows recent client activity and what woke the Mind, including heartbeats and context changes. It records outcomes locally without storing prompts, messages, or source names. Ordinary search and UI redraws do not create a wake.
 
 - Website and mail updates now wake the same Mind-to-Home path when committed evidence appears or is withdrawn, including an unchanged sync after reconnect. Routine progress and duplicate reads do not trigger another review.
