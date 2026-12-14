@@ -179,7 +179,8 @@ internal object WebDiff {
             val sameMessage = prev != null && prev.from == item.from && prev.preview == item.preview && prev.url == item.url
             val sourceMessageAt = item.sourceMessageAt ?: prev?.sourceMessageAt?.takeIf { sameMessage }
             val same = sameContent && prev.sourceMessageAt == sourceMessageAt && prev.previewDirection == item.previewDirection && prev.previewSender == item.previewSender &&
-                prev.listScope == item.listScope && prev.messageReaderRevision == item.messageReaderRevision
+                prev.listScope == item.listScope && prev.messageReaderRevision == item.messageReaderRevision &&
+                prev.sourceRecordAt == item.sourceRecordAt
             // Direction and membership corrections must persist without making an old preview recent.
             val final = item.copy(ts = if (sameContent) prev.ts else if (item.ts > 0) item.ts else now,
                 sourceMessageAt = sourceMessageAt)

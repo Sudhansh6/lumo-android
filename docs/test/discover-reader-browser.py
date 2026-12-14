@@ -34,6 +34,18 @@ with sync_playwright() as pw:
     assert "Synthetic" not in json.dumps(learned) and "/record/" not in json.dumps(learned)
     assert probe("discover", grant=origin+"/another") is None
     assert probe("discover", grant="not-a-url") is None
+    def dated_page(ids, date):
+        return page_of(ids).replace('</h2>', '</h2><time datetime="' + date + '">Publication date</time>')
+    date = "2026-12-13T10:55:00Z"
+    page.set_content(dated_page(["01","02","03"], date))
+    timed = probe("discover")
+    assert timed["recipe"]["primary"]["time"] == "time"
+    assert date not in json.dumps(timed)
+    assert all(row["time"] == date for row in probe("read", timed["recipe"]["primary"])["rows"])
+    page.set_content(page_of(["01","02","03"]))
+    assert all("time" not in row for row in probe("read", timed["recipe"]["primary"])["rows"])
+    page.set_content(dated_page(["01","02","03"], "12/13/26"))
+    assert probe("discover")["recipe"]["primary"]["time"] == ""
     page.set_content(page_of(["04","05","06","07"]))
     assert probe("verify", learned["recipe"]["primary"]) == dict(version=1,verified=4)
     extracted = page.evaluate("var LUMO_HINTS = "+json.dumps({"reader":learned["recipe"]})+";\n"+read)

@@ -53,6 +53,8 @@ data class WebContextItem(
     /** Source-provided time for the latest message; [ts] can be a search/index observation time. */
     val sourceMessageAt: Long? = null,
     val messageReaderRevision: String = "",
+    /** A dated record from an approved reader; observation time is never a substitute for Home. */
+    val sourceRecordAt: Long? = null,
 )
 
 /** Pure bounds for stored web items. ContextStore/WebItemFiles own the I/O and encryption. */

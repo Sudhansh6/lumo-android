@@ -206,7 +206,7 @@ internal data class ReaderBrowserProof(val version: Int, val recipe: AuthoredCon
 
 @Serializable
 internal data class ReaderBrowserRows(val version: Int, val rows: List<Row>) {
-    @Serializable data class Row(val title: String, val href: String)
+    @Serializable data class Row(val title: String, val href: String, val time: String = "")
     companion object {
         fun decode(wire: String?, allowed: (String) -> Boolean = { PublicReaderSnapshot.target(it) != null }): ReaderBrowserRows? {
             if (wire == null || wire.length !in 2..65_536) return null
@@ -214,7 +214,8 @@ internal data class ReaderBrowserRows(val version: Int, val rows: List<Row>) {
                 Json.decodeFromString<ReaderBrowserRows>(wire).also { result ->
                     require(result.version == 1 && result.rows.size in 3..50 &&
                         result.rows.map(Row::href).distinct().size == result.rows.size &&
-                        result.rows.all { it.title.length in 1..180 && allowed(it.href) })
+                        result.rows.all { it.title.length in 1..180 && allowed(it.href) &&
+                            (it.time.isEmpty() || AuthoredConnectors.recordTime(it.time) != null) })
                 }
             }.getOrNull()
         }

@@ -48,7 +48,7 @@ internal object ReaderBrowser {
             val extracted = ReaderBrowserRows.decode(inspect(app, source.url, html, reader))
             val records = extracted?.let {
                 AuthoredConnectors.items(source.id, source.url, it.rows.map { row ->
-                    WebRow(row.title, "", "", 0, row.href)
+                    WebRow(row.title, "", row.time, 0, row.href)
                 }, System.currentTimeMillis(), ZoneId.systemDefault(), monthFirst = false)
             }
             if (records != null || !canPrepareRepair || !current(app, source)) Refresh(records)

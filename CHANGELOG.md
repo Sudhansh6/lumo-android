@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Learned website readers preserve a verified record date for Home. Reading an undated or older page again no longer makes it look new.
+
 - Eligible public websites can open the Mind’s read-only reader review from Sources, using the same Apply and Undo rules as Agent.
 
 - Website and mail changes reach the durable Mind queue even when no screen is listening for updates.

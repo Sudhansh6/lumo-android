@@ -87,6 +87,30 @@ class MindSourceEvidenceTest {
         assertEquals(0, MindSourceEvidence.website(rechecking, website, 0))
     }
 
+    @Test fun homeUsesOriginalRecordTimeAndWithdrawsWhenThatEvidenceIsLost() {
+        val now = ZonedDateTime.parse("2026-12-13T11:00:00Z")
+        val at = now.toInstant().toEpochMilli()
+        val parsed = AuthoredConnectors.items(website.id, website.url,
+            listOf(WebRow("Dated synthetic item", "", "2026-12-13T10:55:00Z", 0, "/one"),
+                WebRow("Undated synthetic item", "", "", 0, "/two")), at, now.zone, false)!!
+        val linked = WebDiff.apply(emptyList(), parsed, at).items
+        val dated = linked.first()
+        val undated = linked.last()
+        assertEquals(at, undated.ts) // Available in Search, but never use observation time on Home.
+        assertNull(AuthoredConnectors.homeItem(website, undated, at))
+        assertNull(AuthoredConnectors.homeItem(website, dated.copy(sourceRecordAt = at + 1), at))
+        val item = AuthoredConnectors.homeItem(website, dated, at)!!
+        assertEquals(at - 300_000L, item.at)
+        val rule = Skill("dates", "Dated source", listOf(SkillMatch(source = "web", facts = setOf("authored_record"))),
+            SkillShow("updates", maxAge = 900), group = "item")
+        assertEquals(listOf(item.id), HomeFloor.compose(listOf(item), listOf(rule), now).skills.map { it.item.id })
+        assertTrue(HomeFloor.compose(listOf(item), listOf(rule), now.plusMinutes(20)).skills.isEmpty())
+        val withdrawn = WebDiff.apply(linked, parsed.map { it.copy(sourceRecordAt = null, ts = 0) }, at + 1000)
+        assertEquals(listOf(dated.thread), withdrawn.changed.map { it.thread })
+        assertNull(AuthoredConnectors.homeItem(website, withdrawn.changed.single(), at + 1000))
+        assertEquals(1, MindSourceEvidence.website(website, website, withdrawn.changed.size))
+    }
+
     @Test fun mailIgnoresDuplicateSyncButReportsExactChangeAndRemoval() {
         val mail = EmailMessage("INBOX", 1, "sender@example.org", subject = "Reminder", date = 100, text = "Synthetic")
         val other = mail.copy(uid = 2)

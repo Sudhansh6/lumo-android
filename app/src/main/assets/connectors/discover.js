@@ -57,9 +57,17 @@
       return dest.href;
     } catch (_) { return null; }
   };
+  // A row timestamp is evidence only when a single visible machine-readable time is present.
+  const recordTime = row => {
+    const shown = [...row.querySelectorAll('time')].filter(presented);
+    if (shown.length !== 1) return '';
+    const t = shown[0].getAttribute('datetime') || '';
+    return /^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(t) &&
+      Number.isFinite(Date.parse(t)) ? t : '';
+  };
   function verify(mapping, records = false) {
     if (!mapping || !rowSelector.test(mapping.row || '') || !oneSelector.test(mapping.title || '') ||
-        !oneSelector.test(mapping.link || '') || mapping.preview || mapping.time) return null;
+        !oneSelector.test(mapping.link || '') || mapping.preview || (mapping.time && mapping.time !== 'time')) return null;
     const rows = [...evidence.querySelectorAll(mapping.row)];
     if (rows.length < 3 || rows.length > 50 || rows.some(el => !presented(el))) return null;
     let parent;
@@ -76,7 +84,12 @@
       const id = strictLink(links[0]);
       if (!id || ids.has(id) || links.some(link => strictLink(link) !== id)) return null;
       ids.add(id);
-      if (records) extracted.push({title:title[0].textContent.trim().slice(0, 180),href:id.slice(0, 512)});
+      if (records) {
+        const item = {title:title[0].textContent.trim().slice(0, 180),href:id.slice(0, 512)};
+        const time = mapping.time === 'time' ? recordTime(row) : '';
+        if (time) item.time = time;
+        extracted.push(item);
+      }
     }
     return records ? extracted : rows.length;
   }
@@ -104,7 +117,8 @@
     if (title.length !== 1 || !links.length || links.length > 3 || !strictLink(links[0])) continue;
     for (const rowSel of selectors(first)) for (const titleSel of selectors(title[0])) {
       const row = root.tagName === 'MAIN' ? 'main ' + rowSel : rowSel;
-      const primary = {row, title: titleSel, link: 'a', preview: '', time: ''};
+      const time = entries.filter(recordTime).length >= 3 ? 'time' : '';
+      const primary = {row, title: titleSel, link: 'a', preview: '', time};
       const key = JSON.stringify(primary);
       if (tested.has(key)) continue;
       tested.add(key);

@@ -44,6 +44,12 @@ internal object AuthoredConnectors {
     private val json = Json { encodeDefaults = true }
     private val ABSOLUTE_DATE = Regex("""(?:^|[^0-9])20[0-9]{2}(?:[^0-9]|$)""")
 
+    private val RECORD_TIME = Regex("""20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})""")
+
+    fun recordTime(value: String): Long? = value.takeIf(RECORD_TIME::matches)?.let {
+        runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
+    }
+
     fun encode(reader: AuthoredConnector?): String = reader?.let { json.encodeToString(AuthoredConnector.serializer(), it).let { wire ->
         if (it.publicLinkedAt == 0L) wire.replace(",\"publicLinkedAt\":0", "") else wire
     } }.orEmpty()
@@ -66,9 +72,11 @@ internal object AuthoredConnectors {
             val address = runCatching { URI(sourceUrl).resolve(row.href).toString() }.getOrNull()
                 ?.takeIf { row.href.isNotBlank() && atSourceOrigin(sourceUrl, it) }?.let(WebUrls::normalize) ?: return null
             if (row.title.isBlank() || address == sourceUrl) return null
+            val evidenceTime = recordTime(row.time)
             WebContextItem(sourceId, "r:" + WebHash.short(address), row.title.take(180), row.preview.ifBlank { row.title }.take(800),
-                row.time.takeIf { ABSOLUTE_DATE.containsMatchIn(it) }
-                    ?.let { WebLists.parseTime(it, now, zone, monthFirst) } ?: 0L, 0, address)
+                evidenceTime ?: row.time.takeIf { ABSOLUTE_DATE.containsMatchIn(it) }
+                    ?.let { WebLists.parseTime(it, now, zone, monthFirst) } ?: 0L, 0, address,
+                sourceRecordAt = evidenceTime)
         }
         return items.takeIf { it.map(WebContextItem::thread).distinct().size == it.size }
     }
@@ -86,14 +94,19 @@ internal object AuthoredConnectors {
 
     fun homeItems(context: Context, config: UiConfig): List<Item> {
         if (config.authoredConnectors.isEmpty()) return emptyList()
+        val now = System.currentTimeMillis()
         return WebSources.all(context).flatMap { source ->
             val reader = config.authoredConnectors[source.id]
             if (reader == null || reader.publicLinkedAt > 0 && reader.publicLinkedAt != source.addedAt || source.state != WebSourceState.SYNCED || source.readerRevision != revision(reader)) emptyList()
-            else ContextStore.webItems(context, source.id).asSequence().filter { it.thread.startsWith("r:") && atSourceOrigin(source.url, it.url) }
-                .take(50).map {
-                    Item(WebSourceIndex.id(it), "web", title = it.from, text = it.preview, at = it.ts, facts = setOf("authored_record"))
-                }.toList()
+            else ContextStore.webItems(context, source.id).asSequence()
+                .mapNotNull { homeItem(source, it, now) }.take(50).toList()
         }
+    }
+
+    internal fun homeItem(source: WebSource, row: WebContextItem, now: Long): Item? {
+        if (source.id != row.source || !row.thread.startsWith("r:") || !atSourceOrigin(source.url, row.url)) return null
+        val at = row.sourceRecordAt?.takeIf { it in 1..now } ?: return null
+        return Item(WebSourceIndex.id(row), "web", title = row.from, text = row.preview, at = at, facts = setOf("authored_record"))
     }
 
     private val recordId = Regex("^web:(w-[a-f0-9]{24}):[a-f0-9]{24}$")
